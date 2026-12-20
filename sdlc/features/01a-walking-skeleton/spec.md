@@ -1,5 +1,5 @@
 # Spec: 01a walking skeleton
-Intent: ./intent.md · Status: draft · Date: 2026-12-20 · Holds: architecture lock + schema lock
+Intent: ./intent.md · Status: approved (Raja, 2026-12-20) · Date: 2026-12-20 · Holds: architecture lock + schema lock
 Merged by the orchestrator from the architect, designer and tester drafts. UX reference: ../../product/references/ui-reference.md
 
 ## User stories & acceptance criteria
@@ -253,7 +253,7 @@ None (new product).
       { "matcher": "mcp__Supabase__.*", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/production-gate.sh" }] } ] },
     "permissions": { "deny": ["Bash(eas submit:*)", "Bash(git push origin main:*)"] } }
   ```
-- **`production-gate.sh`**: a 2-line wrapper → `exec node "$(dirname "$0")/production-gate.mjs"` (no jq dependency). It reads hook JSON on stdin and blocks with **exit 2** plus a reason on stderr [Certain: exit 2 blocks PreToolUse]. Refs come from `.claude/hooks/refs.json` `{ "dev": ["<AIBusinessAdvisor ref>"], "protected": ["wsuztycrrntzwjvvddrd"] }`; staging/prod refs are added there when created. Blocked:
+- **`production-gate.sh`**: a 2-line wrapper → `exec node "$(dirname "$0")/production-gate.mjs"` (no jq dependency). It reads hook JSON on stdin and blocks with **exit 2** plus a reason on stderr [Certain: exit 2 blocks PreToolUse]. Refs come from `.claude/hooks/refs.json` `{ "dev": ["yyzwkuhxkuodzpatpkfc"] }`; any other ref is blocked (fail closed), so the Tally sync ref never needs to be written in this public repo; staging/prod refs are added there when created. Blocked:
   1. Any command containing a `protected` ref (Tally sync DB, staging, prod), including in `psql`/`postgres://` URLs.
   2. `supabase (db push|db reset --linked|migration (up|repair)|functions deploy|secrets set|config push|link)` unless `--local`, or the target ref (`--project-ref` or `supabase/.temp/project-ref`) is in `dev`. **Fails closed** if the ref is unknown.
   3. `eas update` with `--channel|--branch` `production` or `staging`; `eas build --profile production`.
@@ -349,7 +349,19 @@ Flow: Launch → (session?) → no: **Sign-in** → **OTP** → membership count
 - **Hook bypass:** a determined agent can evade string matching (scripts, aliases). Branch protection on main and the absence of staging/prod credentials in dev sessions are the real controls; the hook is a guard rail.
 - **Dev project ref unknown:** "AIBusinessAdvisor" is not visible to the Supabase MCP account I checked, so the `dev` ref in `refs.json` and the region (ap-south-1) are unconfirmed.
 
-## Conflicts between roles (for Raja)
+## Conflict resolutions (approved by Raja, 2026-12-20)
+- C1 business order: alphabetical by name, ties by created_at (UX-AC-11 wins; FR-4 SQL changes).
+- C2 copy: UX strings win.
+- C3 Today route stays `/`; UX-AC-1 uses `/`.
+- C4 removed membership: client stores last business id; if it no longer resolves, show E7.
+- C5 wrong vs expired code: if Supabase returns one error, show one merged message "Code is wrong or expired. Request a new one."
+- C6 raise local/CI `[auth.rate_limit] email_sent` in config.toml; E5 tested by unit test with a mocked 429.
+- C7 PR gate = mean of 20 runs < 50 ms; true p95 nightly in 01b.
+- C8 "Sector not set" chip dropped.
+- C9 Jest node project covers `tests/**`.
+- C10 native back-nav after sign-out and focus-ring style → manual checklist.
+
+### Original conflict list (tester)
 - **C1 Business order (FR-4 vs UX-AC-11):** the architect orders by `business.created_at, id` in the SQL. The designer orders by name A→Z, ties by created date. AC-11 cannot be written until one rule is chosen. The fixture is built so that the two rules pick different businesses.
 - **C2 Copy (FR-4/FR-5 vs S8/E6):** "No business is linked to this account yet." vs S8, and "Couldn't load. Try again" vs E6. I assume the UX copy wins; please confirm.
 - **C3 Deep link `/today` (UX-AC-1):** the architect's routes have Today at `/`, and no `/today` route exists. Either add an alias route or change the AC to use `/`.
