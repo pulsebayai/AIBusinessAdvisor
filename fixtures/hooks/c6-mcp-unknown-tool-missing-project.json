@@ -1,0 +1,14 @@
+{
+  "id": "c6-mcp-unknown-tool-missing-project",
+  "ac": "AC-30",
+  "class": 6,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "mcp__Supabase__drop_everything",
+    "tool_input": {}
+  }
+}

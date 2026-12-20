@@ -1,0 +1,17 @@
+{
+  "id": "c6-mcp2-run-notebook-nondev",
+  "ac": "AC-30",
+  "class": 6,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "mcp__Supabase_ee297c89__run_notebook",
+    "tool_input": {
+      "project_id": "cccccccccccccccccccc",
+      "notebook_id": "fixture-notebook"
+    }
+  }
+}

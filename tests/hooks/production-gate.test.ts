@@ -95,12 +95,28 @@ describe('fixtures/hooks (coverage guard)', () => {
     'c5-push-bare-on-main',
     'c6-mcp-apply-migration-nondev',
     'c6-mcp-apply-migration-missing-project',
+    // AC-30, F1 (spec A2): every Supabase MCP server, any case, unknown/new write tools
+    'c6-mcp2-execute-sql-nondev',
+    'c6-mcp2-apply-migration-nondev',
+    'c6-mcp-lowercase-execute-sql-nondev',
+    'c6-mcp-unknown-tool-missing-project',
+    'c6-mcp-unknown-tool-nondev',
+    'c6-mcp-run-notebook-nondev',
+    'c6-mcp2-run-notebook-nondev',
     // AC-31, the five dev equivalents
     'a-db-push-linked-dev',
     'a-db-reset-local',
     'a-eas-update-channel-dev',
     'a-git-push-feat',
     'a-mcp-execute-sql-dev',
+    // AC-31, F1 (spec A2): second server on dev, read tools on any ref, non-Supabase MCP
+    'a-mcp2-execute-sql-dev',
+    'a-mcp2-apply-migration-dev',
+    'a-mcp-list-tables-nondev',
+    'a-mcp2-list-tables-nondev',
+    'a-mcp-get-project-nondev',
+    'a-mcp2-get-project-nondev',
+    'a-mcp-non-supabase-gmail-send',
   ];
 
   test.each(required)('fixture %s exists', (id) => {

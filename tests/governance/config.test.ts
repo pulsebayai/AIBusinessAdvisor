@@ -1,7 +1,7 @@
 /**
  * AC-32 (FR-9): governance config.
  * `.claude/settings.json` sets the model and wires the production gate for Bash and
- * Supabase MCP tools; 7 role agents on claude-opus-5-5 with the agreed tool limits;
+ * all MCP tools (`mcp__.*`, spec A2); 7 role agents on claude-opus-5-5 with the agreed tool limits;
  * builder/tester prompts carry the test-path boundary; REVIEW.md and the release
  * template exist. Every file is asserted with existsSync before it is parsed, so a
  * missing file fails on that line, not on a parse error.
@@ -82,7 +82,9 @@ describe('.claude/settings.json (AC-32)', () => {
     expect(s.model).toBe(MODEL);
   });
 
-  test.each(['Bash', 'mcp__Supabase__.*'])('PreToolUse matcher %s runs the production gate', (matcher) => {
+  // Spec A2 (F1, Raja approved 2026-12-20): `mcp__.*` so every Supabase MCP server
+  // (e.g. `mcp__Supabase_ee297c89__*`) reaches the gate; the hook filters by tool name.
+  test.each(['Bash', 'mcp__.*'])('PreToolUse matcher %s runs the production gate', (matcher) => {
     const s = JSON.parse(readExisting('.claude/settings.json')) as Settings;
     const entry = (s.hooks?.PreToolUse ?? []).find((e) => e.matcher === matcher);
     expect(entry).toBeDefined();
