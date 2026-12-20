@@ -362,6 +362,8 @@ Flow: Launch → (session?) → no: **Sign-in** → **OTP** → membership count
 - **C10 Untestable as an automated AC:** "Back/forward does not return to Today" on native, and focus-ring colour/width (A11Y-1 "2px blue"), are manual checklist items only.
 
 ## Open questions
+**Resolved 2026-12-20:** dev project = "Dev-aibusinessadvisor", ref `yyzwkuhxkuodzpatpkfc`, ap-south-1, Postgres 17 (separate Supabase account; the Tally sync DB is in neither connected account). Use this as the `dev` ref in `refs.json`.
+
 1. **AIBusinessAdvisor project ref and region.** It is not listed under the Supabase account connected here. (a) Paste the project ref from Settings → General, and confirm it is in Mumbai (ap-south-1) — **recommended**; (b) connect the account/org that owns it to the Supabase connector. The production gate fails closed until a dev ref is recorded.
 2. **Sign-ups on hosted dev.** (a) Open in dev; new users see "No business linked" until a business is linked by hand — **recommended for 01a**; (b) closed, users created by admin only. Pilot/prod will be invite-only either way (later roadmap item).
 
