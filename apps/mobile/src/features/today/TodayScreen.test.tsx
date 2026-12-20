@@ -139,6 +139,33 @@ function textOf(node: unknown): string {
 const brandShown = () =>
   screen.queryAllByLabelText(APP).length + screen.queryAllByText(APP).length > 0;
 
+/**
+ * Cold-start warm-up (CI fix, 2026-12-20). react-native exports its components through lazy
+ * getters; `Modal` (used by AppMenu) costs ~3.7 s to require on a cold, 2-core runner with no
+ * transform cache. Without this, that cost lands inside the first test, which then exceeds the
+ * 5 s test timeout; its still-pending act() overlaps later tests ("overlapping act() calls") and
+ * they all fail. One throw-away render here (RPC pending, its timers cleared) loads every module the
+ * subject touches before any test's clock starts. The hook gets its own budget because it does
+ * only module loading; the tests keep Jest's default 5 s.
+ */
+beforeAll(async () => {
+  jest.useFakeTimers();
+  client.rpc.mockReturnValue(new Promise(() => {}));
+  store.get.mockResolvedValue(null);
+  mockUseSession.mockReturnValue({
+    status: 'signedIn',
+    session: { user: { id: OWNER_ID, email: 'owner@nexa.test' } },
+    notice: null,
+    signOut,
+  });
+  await render(<TodayScreen />);
+  await act(async () => {
+    screen.unmount();
+  });
+  jest.clearAllTimers();
+  jest.useRealTimers();
+}, 60_000);
+
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();

@@ -228,6 +228,31 @@ async function expectOnToday() {
   expect(screen.queryByText('Sign in')).not.toBeOnTheScreen();
 }
 
+/**
+ * Cold-start warm-up (CI fix, 2026-12-20). react-native exports its components through lazy
+ * getters (e.g. ActivityIndicator ~0.75 s cold), and the first render also pulls in the sign-in
+ * route's module graph. On a cold, 2-core runner with no transform cache this put the first
+ * test at 3.8–5.2 s against Jest's 5 s limit. Rendering the loading state and the sign-in
+ * route once here loads those modules before any test's clock starts; the hook gets its own
+ * budget because it only loads modules, and the tests keep the default 5 s.
+ */
+beforeAll(async () => {
+  auth.onAuthStateChange.mockImplementation((cb: AuthCallback) => {
+    authCallback = cb;
+    return { data: { subscription: { id: 'sub-1', callback: cb, unsubscribe } } };
+  });
+  const pending = deferred<unknown>();
+  auth.getSession.mockReturnValue(pending.promise);
+  await renderApp('/');
+  await act(async () => {
+    pending.resolve({ data: { session: null }, error: null });
+  });
+  await screen.findByText('Sign in');
+  await act(async () => {
+    screen.unmount();
+  });
+}, 60_000);
+
 beforeEach(() => {
   jest.clearAllMocks();
   authCallback = null;
