@@ -1,0 +1,240 @@
+/**
+ * 01b AC-26: `scrubEvent` / `scrubBreadcrumb` (`./scrub`, pure, never throw; on an internal error they
+ * return `null`, i.e. the event/breadcrumb is dropped).
+ * Replaced with "[redacted]": email addresses; any `\b\d{6}\b`; JWT-shaped strings; `sb_publishable_…` /
+ * `sb_secret_…`; values of keys matching
+ * /(e-?mail|otp|code|token|access_token|refresh_token|apikey|authorization|password|cookie|session)/i
+ * at any depth in `request`, `extra`, `contexts`, `tags`, `breadcrumbs[].data`. Query strings of every
+ * URL (`request.url`, breadcrumb `data.url`, `data.to`/`data.from`) are removed, except the
+ * `sentry_canary` nonce. `event.user` is deleted; `request.data` and `request.cookies` are dropped.
+ * Messages, exception values and breadcrumb messages are scrubbed in place. The canary nonce and
+ * non-PII text ("TypeError: x is undefined") survive.
+ * Synthetic values only, built at run time (no email/JWT/key literals; 01a AC-25 rule).
+ */
+import { scrubBreadcrumb, scrubEvent } from './scrub';
+
+type Ev = Parameters<typeof scrubEvent>[0];
+type Bc = Parameters<typeof scrubBreadcrumb>[0];
+
+const R = '[redacted]';
+const email = (local: string) => [local, ['nexa', 'test'].join('.')].join('@');
+/** JWT-shaped (header.payload.signature, each segment base64url); assembled at run time. */
+const jwt = () => [`eyJ${'hbGciOiJIUzI1NiJ9'}`, `eyJ${'zdWIiOiJ1MSIsInJvbGUiOiJhdXRoZW50aWNhdGVkIn0'}`, 'c2lnbmF0dXJlLWZha2U'].join('.');
+const sbKey = (kind: 'publishable' | 'secret') => ['sb', kind, `Tq${'k'.repeat(20)}9Z`].join('_');
+const hex16 = () => Array.from({ length: 16 }, (_, i) => '0123456789abcdef'[(i * 7 + 3) % 16]).join('');
+const code6 = () => String(100000 + 23456 * 3); // 170368, a 6-digit number
+
+const deepClone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const asText = (v: unknown) => JSON.stringify(v);
+
+describe('scrubEvent: patterns in messages and exception values (AC-26)', () => {
+  test.each([
+    ['email', () => email('owner')],
+    ['6-digit number', code6],
+    ['JWT', jwt],
+    ['sb_publishable key', () => sbKey('publishable')],
+    ['sb_secret key', () => sbKey('secret')],
+  ])('%s is redacted in message and exception value', (_n, make) => {
+    const secret = make();
+    const ev = {
+      message: `sign-in failed for ${secret} (retry)`,
+      exception: { values: [{ type: 'Error', value: `boom ${secret} end` }] },
+    } as unknown as Ev;
+    const out = scrubEvent(deepClone(ev));
+    expect(out).not.toBeNull();
+    const text = asText(out);
+    expect(text).not.toContain(secret);
+    expect(out?.message).toBe(`sign-in failed for ${R} (retry)`);
+    expect(out?.exception?.values?.[0]?.value).toBe(`boom ${R} end`);
+  });
+
+  test('a JWT payload segment does not survive on its own', () => {
+    const token = jwt();
+    const out = scrubEvent({ message: `t=${token}` } as unknown as Ev);
+    expect(asText(out)).not.toContain(token.split('.')[1]);
+  });
+
+  test('non-PII text survives unchanged', () => {
+    const out = scrubEvent({
+      message: 'TypeError: x is undefined',
+      exception: { values: [{ type: 'TypeError', value: 'x is undefined' }] },
+    } as unknown as Ev);
+    expect(out?.message).toBe('TypeError: x is undefined');
+    expect(out?.exception?.values?.[0]?.value).toBe('x is undefined');
+  });
+});
+
+describe('scrubEvent: sensitive keys at any depth (AC-26)', () => {
+  const KEYS = [
+    'email',
+    'e-mail',
+    'userEmail',
+    'otp',
+    'code',
+    'token',
+    'access_token',
+    'refresh_token',
+    'apikey',
+    'Authorization',
+    'password',
+    'cookie',
+    'session',
+  ];
+
+  test.each(KEYS)('key "%s" is redacted in request, extra, contexts, tags and breadcrumbs[].data', (key) => {
+    const v = `plain-value-${key.length}-zz`;
+    const ev = {
+      request: { headers: { [key]: v }, env: { deep: { [key]: v } } },
+      extra: { a: { b: { c: { [key]: v } } } },
+      contexts: { app: { nested: [{ [key]: v }] } },
+      tags: { [key]: v },
+      breadcrumbs: [{ category: 'fetch', data: { level1: { [key]: v } } }],
+    } as unknown as Ev;
+    const out = scrubEvent(ev) as unknown as {
+      request: { headers: Record<string, string>; env: { deep: Record<string, string> } };
+      extra: { a: { b: { c: Record<string, string> } } };
+      contexts: { app: { nested: Record<string, string>[] } };
+      tags: Record<string, string>;
+      breadcrumbs: { data: { level1: Record<string, string> } }[];
+    };
+    expect(out).not.toBeNull();
+    expect(asText(out)).not.toContain(v);
+    expect(out.request.headers[key]).toBe(R);
+    expect(out.request.env.deep[key]).toBe(R);
+    expect(out.extra.a.b.c[key]).toBe(R);
+    expect(out.contexts.app.nested[0][key]).toBe(R);
+    expect(out.tags[key]).toBe(R);
+    expect(out.breadcrumbs[0].data.level1[key]).toBe(R);
+  });
+
+  test('non-sensitive keys keep their non-PII values', () => {
+    const out = scrubEvent({ extra: { screen: 'Today', count: 3 }, tags: { route: 'today' } } as unknown as Ev) as unknown as {
+      extra: Record<string, unknown>;
+      tags: Record<string, string>;
+    };
+    expect(out.extra).toEqual({ screen: 'Today', count: 3 });
+    expect(out.tags.route).toBe('today');
+  });
+});
+
+describe('scrubEvent: user, request body and cookies (AC-26)', () => {
+  test('event.user is deleted entirely; request.data and request.cookies are dropped', () => {
+    const ev = {
+      user: { id: 'u1', email: email('owner'), ip_address: '{{auto}}' },
+      request: { url: 'https://app.example.invalid/today', data: { email: email('owner') }, cookies: { sb: 'x' } },
+    } as unknown as Ev;
+    const out = scrubEvent(ev) as unknown as Record<string, Record<string, unknown> | undefined>;
+    expect(out).not.toBeNull();
+    expect('user' in out).toBe(false);
+    expect(out.request && 'data' in out.request).toBe(false);
+    expect(out.request && 'cookies' in out.request).toBe(false);
+    expect(asText(out)).not.toContain(email('owner'));
+  });
+});
+
+describe('URL query strings (AC-26)', () => {
+  test('request.url loses its query string', () => {
+    const url = `https://app.example.invalid/sign-in?email=${encodeURIComponent(email('owner'))}&step=otp&n=1`;
+    const out = scrubEvent({ request: { url } } as unknown as Ev);
+    const u = out?.request?.url ?? '';
+    expect(u.startsWith('https://app.example.invalid/sign-in')).toBe(true);
+    expect(u).not.toContain('step=otp');
+    expect(u).not.toContain('owner');
+  });
+
+  test('request.url keeps only the sentry_canary nonce', () => {
+    const nonce = hex16();
+    const payload = encodeURIComponent(`${email('canary')} ${code6()} ${jwt()}`);
+    const url = `https://app.example.invalid/?sentry_canary=${nonce}&sentry_payload=${payload}&x=1`;
+    const out = scrubEvent({ request: { url } } as unknown as Ev);
+    const u = out?.request?.url ?? '';
+    expect(u).toContain(`sentry_canary=${nonce}`);
+    expect(u).not.toContain('sentry_payload');
+    expect(u).not.toContain('x=1');
+  });
+
+  test('canary tag survives', () => {
+    const nonce = hex16();
+    const out = scrubEvent({ tags: { canary: nonce } } as unknown as Ev);
+    expect(out?.tags?.canary).toBe(nonce);
+  });
+
+  test('breadcrumb data.url, data.to and data.from lose their query strings (inside an event)', () => {
+    const q = `?email=${encodeURIComponent(email('owner'))}&k=v`;
+    const out = scrubEvent({
+      breadcrumbs: [
+        { category: 'fetch', data: { url: `https://api.example.invalid/auth/v1/otp${q}`, method: 'POST' } },
+        { category: 'navigation', data: { from: `/sign-in${q}`, to: `/otp${q}` } },
+      ],
+    } as unknown as Ev) as unknown as { breadcrumbs: { data: Record<string, string> }[] };
+    expect(out.breadcrumbs[0].data.url.startsWith('https://api.example.invalid/auth/v1/otp')).toBe(true);
+    expect(out.breadcrumbs[1].data.from.startsWith('/sign-in')).toBe(true);
+    expect(out.breadcrumbs[1].data.to.startsWith('/otp')).toBe(true);
+    const text = asText(out);
+    expect(text).not.toContain('k=v');
+    expect(text).not.toContain('owner');
+    expect(out.breadcrumbs[0].data.method).toBe('POST');
+  });
+});
+
+describe('scrubBreadcrumb (AC-26)', () => {
+  test('message patterns, sensitive data keys and URL queries are scrubbed', () => {
+    const token = jwt();
+    const b = {
+      category: 'console',
+      message: `sent code ${code6()} to ${email('owner')} with ${token}`,
+      data: { url: `https://api.example.invalid/x?token=${token}`, nested: { refresh_token: 'rt-plain', note: 'ok' } },
+    } as unknown as Bc;
+    const out = scrubBreadcrumb(b) as unknown as { message: string; data: { url: string; nested: Record<string, string> } };
+    expect(out).not.toBeNull();
+    expect(out.message).toBe(`sent code ${R} to ${R} with ${R}`);
+    expect(out.data.url.startsWith('https://api.example.invalid/x')).toBe(true);
+    expect(out.data.nested.refresh_token).toBe(R);
+    expect(out.data.nested.note).toBe('ok');
+    expect(asText(out)).not.toContain(token);
+  });
+
+  test('navigation to/from keep the path only', () => {
+    const out = scrubBreadcrumb({
+      category: 'navigation',
+      data: { from: '/?from=smoke&e=1', to: '/today?x=2' },
+    } as unknown as Bc) as unknown as { data: Record<string, string> };
+    expect(out.data.from.startsWith('/')).toBe(true);
+    expect(out.data.to.startsWith('/today')).toBe(true);
+    expect(asText(out)).not.toMatch(/e=1|x=2|from=smoke/);
+  });
+
+  test('non-PII breadcrumb text survives', () => {
+    const out = scrubBreadcrumb({ category: 'ui', message: 'TypeError: x is undefined' } as unknown as Bc);
+    expect(out?.message).toBe('TypeError: x is undefined');
+  });
+});
+
+describe('internal error → null, never throws (AC-26)', () => {
+  const throwing = (field: string) => {
+    const o: Record<string, unknown> = {};
+    Object.defineProperty(o, field, {
+      enumerable: true,
+      get() {
+        throw new Error('synthetic getter failure');
+      },
+    });
+    return o;
+  };
+
+  test('scrubEvent returns null when reading the event throws', () => {
+    let out: unknown = 'unset';
+    expect(() => {
+      out = scrubEvent(throwing('message') as unknown as Ev);
+    }).not.toThrow();
+    expect(out).toBeNull();
+  });
+
+  test('scrubBreadcrumb returns null when reading the breadcrumb throws', () => {
+    let out: unknown = 'unset';
+    expect(() => {
+      out = scrubBreadcrumb(throwing('message') as unknown as Bc);
+    }).not.toThrow();
+    expect(out).toBeNull();
+  });
+});

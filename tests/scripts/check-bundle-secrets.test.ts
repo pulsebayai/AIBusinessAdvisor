@@ -165,3 +165,46 @@ describe('check-bundle-secrets: A7 service-role JWT and redacted output', () => 
     expect(out).not.toContain('PLACEHOLDER');
   });
 });
+
+/**
+ * 01b AC-29: marker type `sentry_token` = /sntry[su]_[A-Za-z0-9_+/=-]{20,}/ (org `sntrys_` and user
+ * `sntryu_` tokens), same redacted output as A7 (type + first 10 chars + "…"). The DSN is public by
+ * design and stays allowed. Tokens are built here at run time, never committed as literals.
+ */
+describe('check-bundle-secrets: 01b AC-29 sentry_token', () => {
+  const SENTRY_FILE = '_expo/static/js/web/entry-sentry-n4o5p6.js';
+  const token = (kind: 's' | 'u') => `${['sntry', kind].join('')}_${'eyJpYXQiOjE3'}${'Ab9_+/='.repeat(5)}Xy`;
+
+  test.each(['s', 'u'] as const)('sntry%s_ token → exit 1, names file + type, never the token', (kind) => {
+    const t = token(kind);
+    writeCleanBundle();
+    writeDistFile(SENTRY_FILE, `var cfg={authToken:"${t}"};`);
+    const res = runCheck(distDir);
+    const out = res.stdout + res.stderr;
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(SENTRY_FILE));
+    expect(res.stderr).toContain('sentry_token');
+    expect(out).not.toContain(t);
+    expect(out).not.toContain(t.slice(0, 11));
+  });
+
+  test('short sntrys_ prefix (< 20 chars after it) → exit 0', () => {
+    writeCleanBundle();
+    writeDistFile(SENTRY_FILE, `var p="${['sntry', 's'].join('')}_";var q="${['sntry', 's'].join('')}_abc";`);
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(0);
+  });
+
+  test('a Sentry DSN (public by design) → exit 0', () => {
+    writeCleanBundle();
+    writeDistFile(
+      SENTRY_FILE,
+      'var dsn="https://0123456789abcdef0123456789abcdef@o0.ingest.de.sentry.example.invalid/0";',
+    );
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(0);
+  });
+});
