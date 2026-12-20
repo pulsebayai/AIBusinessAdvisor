@@ -21,3 +21,7 @@ supabase/.branches/
 
 # personal Claude settings
 .claude/settings.local.json
+
+# Expo prebuild output (01b): generated on EAS or a runner, never committed
+apps/mobile/android/
+apps/mobile/ios/
