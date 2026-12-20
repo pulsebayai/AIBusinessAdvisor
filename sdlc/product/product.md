@@ -1,5 +1,5 @@
 # Product: AI Business Advisor
-Owner: Raja · Mode: new · Status: draft · Updated: 2026-12-20
+Owner: Raja · Mode: new · Status: approved · Updated: 2026-12-20
 Source: PRD v2.0 (rev. 20 Dec 2026), `sdlc/product/references/` · UX reference: prototype v2 (actions)
 
 ## Vision

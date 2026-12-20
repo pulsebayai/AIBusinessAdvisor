@@ -1,5 +1,5 @@
 # Architecture: AI Business Advisor
-Status: draft · Updated: 2026-12-20
+Status: approved · Updated: 2026-12-20
 
 ## Stack
 - **Mobile app:** Expo (React Native) + TypeScript, Expo Router. Reason: Android + iOS, native push with action buttons (FR-141), which iOS web push does not offer.
