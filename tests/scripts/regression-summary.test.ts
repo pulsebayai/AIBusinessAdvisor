@@ -165,3 +165,74 @@ describe('regression-summary failure modes (AC-30)', () => {
     expect(r.stderr).toContain('broken.xml');
   });
 });
+
+/**
+ * 01b AC-30 amendment A1: the excluded `@local-only` count comes from every `**\/local-only.list.json`
+ * under the artifacts dir (raw stdout of `playwright test --list --grep @local-only --reporter=json`).
+ * Count = entries in `tests[]` of every `specs[]` element, walking `suites[]` recursively, summed over
+ * files. Line exactly `Excluded @local-only tests: <n>`; no file → `... not reported` (exit 0); file not
+ * JSON or without a top-level `suites` array → exit 1 naming the file; the file alone is not a report.
+ * Fixture `fixtures/junit/e2e/local-only.list.json`: 3 specs over 2 nested suite levels, 5 tests
+ * (1 + 2 projects + 2 projects).
+ */
+describe('regression-summary excluded @local-only count (AC-30, A1)', () => {
+  const listName = 'local-only.list.json';
+  const listFixture = path.join(goodDir, 'e2e', listName);
+  const countLine = (n: number | string) => new RegExp(`^[^\\n]*Excluded @local-only tests: ${n}(?![\\w])[^\\n]*$`, 'm');
+
+  test('the good fixture set prints the count line with n = 5', () => {
+    const r = run(goodDir);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(countLine(5));
+    expect(r.stdout).not.toMatch(/not reported/);
+  });
+
+  test('counts are summed over every local-only.list.json at any depth', () => {
+    cpSync(goodDir, tmp, { recursive: true });
+    mkdirSync(path.join(tmp, 'e2e-reports', 'reports', 'e2e'), { recursive: true });
+    cpSync(listFixture, path.join(tmp, 'e2e-reports', 'reports', 'e2e', listName));
+    const r = run(tmp);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(countLine(10));
+  });
+
+  test('no list file → "not reported", exit 0, tables still printed', () => {
+    cpSync(goodDir, tmp, { recursive: true });
+    rmSync(path.join(tmp, 'e2e', listName));
+    const r = run(tmp);
+    expect(r.out).not.toMatch(/Cannot find module/);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(countLine('not reported'));
+    expect(suiteRows(r.stdout, 'jest')).toEqual([{ passed: 5, failed: 1, skipped: 1, errors: 0 }]);
+  });
+
+  test.each([
+    ['not JSON', '{ "suites": [ truncated'],
+    ['JSON without a top-level suites array', `${JSON.stringify({ config: {}, errors: [], stats: {} })}\n`],
+    ['suites is not an array', `${JSON.stringify({ suites: { title: 'x' } })}\n`],
+  ])('a broken list file (%s) → exit 1 and stderr names it', (_n, body) => {
+    cpSync(goodDir, tmp, { recursive: true });
+    rmSync(path.join(tmp, 'e2e', listName));
+    mkdirSync(path.join(tmp, 'e2e-reports'), { recursive: true });
+    writeFileSync(path.join(tmp, 'e2e-reports', listName), body);
+    const r = run(tmp);
+    expect(r.out).not.toMatch(/Cannot find module/);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(listName);
+  });
+
+  test('a dir holding only a list file has no report → exit 1', () => {
+    mkdirSync(path.join(tmp, 'e2e'), { recursive: true });
+    cpSync(listFixture, path.join(tmp, 'e2e', listName));
+    const r = run(tmp);
+    expect(r.out).not.toMatch(/Cannot find module/);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/report/i);
+  });
+
+  test('the list file does not add a suite row', () => {
+    const r = run(goodDir);
+    expect(r.status).toBe(0);
+    expect(suiteRows(r.stdout, 'local-only')).toEqual([]);
+  });
+});

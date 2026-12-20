@@ -1,0 +1,198 @@
+{
+  "config": {
+    "argv": [
+      "node",
+      "/work/aiba/node_modules/.bin/playwright",
+      "test",
+      "--list",
+      "--grep",
+      "@local-only",
+      "--reporter=json"
+    ],
+    "configFile": "/work/aiba/playwright.config.ts",
+    "rootDir": "/work/aiba/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {},
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/work/aiba/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "id": "web",
+        "name": "web",
+        "testDir": "/work/aiba/e2e",
+        "testIgnore": [
+          "**/api/**",
+          "**/smoke/**",
+          "**/hosted/**",
+          "**/*.setup.ts"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/work/aiba/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "id": "web-narrow",
+        "name": "web-narrow",
+        "testDir": "/work/aiba/e2e",
+        "testIgnore": [
+          "**/api/**",
+          "**/smoke/**",
+          "**/hosted/**",
+          "**/*.setup.ts"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "shard": null,
+    "updateSnapshots": "missing",
+    "version": "1.57.0",
+    "workers": 1
+  },
+  "suites": [
+    {
+      "title": "auth/otp-mail.spec.ts",
+      "file": "auth/otp-mail.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "synthetic OTP mail via local inbox",
+          "file": "auth/otp-mail.spec.ts",
+          "line": 10,
+          "column": 6,
+          "specs": [
+            {
+              "title": "synthetic: code arrives in local inbox",
+              "ok": true,
+              "tags": [
+                "@local-only"
+              ],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "web",
+                  "projectName": "web",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "000000000000000000012-synthetic",
+              "file": "auth/otp-mail.spec.ts",
+              "line": 12,
+              "column": 5
+            }
+          ],
+          "suites": [
+            {
+              "title": "synthetic resend",
+              "file": "auth/otp-mail.spec.ts",
+              "line": 30,
+              "column": 8,
+              "specs": [
+                {
+                  "title": "synthetic: resend sends a second code",
+                  "ok": true,
+                  "tags": [
+                    "@local-only"
+                  ],
+                  "tests": [
+                    {
+                      "timeout": 30000,
+                      "annotations": [],
+                      "expectedStatus": "passed",
+                      "projectId": "web",
+                      "projectName": "web",
+                      "results": [],
+                      "status": "skipped"
+                    },
+                    {
+                      "timeout": 30000,
+                      "annotations": [],
+                      "expectedStatus": "passed",
+                      "projectId": "web-narrow",
+                      "projectName": "web-narrow",
+                      "results": [],
+                      "status": "skipped"
+                    }
+                  ],
+                  "id": "000000000000000000032-synthetic",
+                  "file": "auth/otp-mail.spec.ts",
+                  "line": 32,
+                  "column": 5
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "auth/real-send.spec.ts",
+      "file": "auth/real-send.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "synthetic: real send reaches the local inbox",
+          "ok": true,
+          "tags": [
+            "@local-only"
+          ],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "web",
+              "projectName": "web",
+              "results": [],
+              "status": "skipped"
+            },
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "web-narrow",
+              "projectName": "web-narrow",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "00000000000000000008-synthetic",
+          "file": "auth/real-send.spec.ts",
+          "line": 8,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-20T00:00:00.000Z",
+    "duration": 0,
+    "expected": 0,
+    "skipped": 5,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

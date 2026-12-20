@@ -238,3 +238,73 @@ describe('internal error → null, never throws (AC-26)', () => {
     expect(out).toBeNull();
   });
 });
+
+/**
+ * AC-26 amendment A4: the patterns (email, `\b\d{6}\b`, JWT, `sb_publishable_…`/`sb_secret_…`) apply to
+ * every string value at any depth (objects and arrays) under `request`, `extra`, `contexts`, `tags` and
+ * `breadcrumbs[].data`, whatever the key. Only the matched substring is replaced; keys are never
+ * rewritten; numbers and booleans under non-sensitive keys are kept.
+ */
+describe('scrubEvent: free text under any key (AC-26, A4)', () => {
+  type Loose = Record<string, any>;
+
+  test('extra.note: email replaced, surrounding text kept', () => {
+    const e = email('owner');
+    const out = scrubEvent({ extra: { note: `failed for ${e} today` } } as unknown as Ev) as unknown as Loose;
+    expect(out).not.toBeNull();
+    expect(out.extra.note).toBe(`failed for ${R} today`);
+  });
+
+  test('tags.t holding a JWT is redacted', () => {
+    const token = jwt();
+    const out = scrubEvent({ tags: { t: token } } as unknown as Ev) as unknown as Loose;
+    expect(out.tags.t).toBe(R);
+    expect(asText(out)).not.toContain(token.split('.')[1]);
+  });
+
+  test('nested contexts.app.detail with a 6-digit number is redacted', () => {
+    const c = code6();
+    const out = scrubEvent({ contexts: { app: { detail: `entered ${c} twice` } } } as unknown as Ev) as unknown as Loose;
+    expect(out.contexts.app.detail).toBe(`entered ${R} twice`);
+  });
+
+  test('breadcrumbs[0].data.note with an sb_secret key is redacted', () => {
+    const k = sbKey('secret');
+    const out = scrubEvent({
+      breadcrumbs: [{ category: 'console', data: { note: `key=${k};` } }],
+    } as unknown as Ev) as unknown as Loose;
+    expect(out.breadcrumbs[0].data.note).toBe(`key=${R};`);
+  });
+
+  test('sb_publishable key under request free text is redacted', () => {
+    const k = sbKey('publishable');
+    const out = scrubEvent({
+      request: { url: 'https://app.example.invalid/today', env: { hint: `using ${k}` } },
+    } as unknown as Ev) as unknown as Loose;
+    expect(out.request.env.hint).toBe(`using ${R}`);
+  });
+
+  test('array element string under extra.list[1] with an email is redacted; neighbours kept', () => {
+    const e = email('acct');
+    const out = scrubEvent({ extra: { list: ['first', `to ${e}`, 'third'] } } as unknown as Ev) as unknown as Loose;
+    expect(out.extra.list).toEqual(['first', `to ${R}`, 'third']);
+  });
+
+  test('scrubBreadcrumb also scrubs free text in data at depth', () => {
+    const e = email('owner');
+    const out = scrubBreadcrumb({
+      category: 'console',
+      data: { level1: { items: [{ text: `hi ${e}` }] } },
+    } as unknown as Bc) as unknown as Loose;
+    expect(out.data.level1.items[0].text).toBe(`hi ${R}`);
+  });
+
+  test('numbers, booleans and non-PII strings under non-sensitive keys are kept; keys untouched', () => {
+    const out = scrubEvent({
+      extra: { count: 123456, ok: true, label: 'screen=today' },
+      tags: { route: 'today' },
+    } as unknown as Ev) as unknown as Loose;
+    expect(out.extra).toEqual({ count: 123456, ok: true, label: 'screen=today' });
+    expect(out.tags).toEqual({ route: 'today' });
+  });
+});
