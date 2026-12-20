@@ -417,3 +417,8 @@ Manual checklist (C10 + not automatable in 01a; into `sdlc/releases/_template.md
 - State: `actionlint` 0 findings, `@action-validator/cli` OK. `npm run lint` 0 · `npm run typecheck` 0 · `npm run test` 13/13 suites, 260/260. Locally on a fresh stack with the db job's `-x` list: `npm run test:db` PASS 98/98; gen:types drift none; pgTAP→JUnit loop produced 5 files, 98 testcases, 0 failures; summary `sed` lines checked on real jest/tap-junit XML. Stack stopped (`--no-backup`). The workflow itself is not run yet (needs push + draft PR).
 - Assumptions / open issues: (1) Known red: e2e `a11y.spec.ts` AC-36 OTP axe `label-content-name-mismatch` (resend label, pending Raja's WCAG 2.5.3 call) → its shard and `ci-gate` will be red until resolved. (2) `psql` is assumed on `ubuntu-latest` (it is on the current images). (3) Supabase CLI telemetry calls (PostHog) may log a warning in CI; harmless. (4) AC-29 wall time ≤ 10 min unmeasured until runs exist.
 - Next: orchestrator — push, open draft PR to `main`, record run URL + wall time (AC-28/29); a docs-only canary PR for the `docs-only` path.
+
+#### verifier · steps 10–11 · 2026-12-20 (recorded by orchestrator)
+- State: PASS except known AC-36 red (resend label-in-name, awaiting Raja). lint/typecheck 0; test 260/260; build OK; test:db 98/98; e2e 46/47 ×2 (no flakes); ci-gate logic correct; scope clean; public scan clean.
+- Advisory → reviewer/architect: `failOnFlakyTests` in CI; `pipefail` in pgTAP→JUnit loop; e2e gap: E8 must not show on a clean signed-out launch.
+- Draft PR #1 opened for the first CI run.
