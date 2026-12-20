@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="pgtap" tests="6" failures="1" errors="1" time="2.0">
+  <testsuite name="00_fixture_test" tests="3" failures="0" errors="0" skipped="1" time="1.0" timestamp="2026-12-20T21:30:00">
+    <testcase classname="ok 1 - fixture users exist" name="ok 1 - fixture users exist" time="0.01"></testcase>
+    <testcase classname="ok 2 - fixture businesses exist" name="ok 2 - fixture businesses exist" time="0.01"></testcase>
+    <testcase classname="ok 3 - auth.users holds exactly the 4 fixture emails # SKIP hosted" name="ok 3 - auth.users holds exactly the 4 fixture emails # SKIP hosted" time="0"><skipped/></testcase>
+    <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    <system-err>PLANTED-SYSTEM-ERR-5e8b</system-err>
+  </testsuite>
+  <testsuite name="03_today_header_test" tests="3" failures="1" errors="1" skipped="0" time="1.0" timestamp="2026-12-20T21:30:00">
+    <testcase classname="ok 1 - today_header returns one row" name="ok 1 - today_header returns one row" time="0.01"></testcase>
+    <testcase classname="pgtap failing case 01" name="pgtap failing case 01" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="pgtap erroring case 01" name="pgtap erroring case 01" time="0.02">
+      <error message="PLANTED-FAILURE-MESSAGE-1b4d">PLANTED-FAILURE-BODY-7f3a relation does not exist</error>
+    </testcase>
+    <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    <system-err>PLANTED-SYSTEM-ERR-5e8b</system-err>
+  </testsuite>
+</testsuites>

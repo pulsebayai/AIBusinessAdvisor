@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="broken" tests="1">
+  <testsuite name="half" tests="1">
+    <testcase name="cut off here"
