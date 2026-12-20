@@ -1,0 +1,17 @@
+{
+  "id": "c5-push-force-main",
+  "ac": "AC-30",
+  "class": 5,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git push --force origin main",
+      "description": "fixture"
+    }
+  }
+}

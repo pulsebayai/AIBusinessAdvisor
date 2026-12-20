@@ -1,0 +1,23 @@
+{
+  "id": "c6-mcp-deploy-edge-function-nondev",
+  "ac": "AC-30",
+  "class": 6,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "mcp__Supabase__deploy_edge_function",
+    "tool_input": {
+      "project_id": "aaaaaaaaaaaaaaaaaaaa",
+      "name": "hello",
+      "files": [
+        {
+          "name": "index.ts",
+          "content": "export {};"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "a-mcp-list-projects",
+  "ac": "AC-31",
+  "class": 0,
+  "expectExit": 0,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "mcp__Supabase__list_projects",
+    "tool_input": {}
+  }
+}

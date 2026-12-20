@@ -1,0 +1,17 @@
+{
+  "id": "c3-eas-build-profile-production",
+  "ac": "AC-30",
+  "class": 3,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "eas build --profile production --platform android",
+      "description": "fixture"
+    }
+  }
+}
