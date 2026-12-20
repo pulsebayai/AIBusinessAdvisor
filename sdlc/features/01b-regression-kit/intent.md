@@ -1,5 +1,5 @@
 # Intent: Regression kit (01b): nightly regression, prod smoke, Sentry and the first dev deploy
-Author: Claude (sdlc-planner) for Raja · Status: draft · Date: 2026-12-20
+Author: Claude (sdlc-planner) for Raja · Status: approved (Raja, 2026-12-20, with the planner's recommendations) · Date: 2026-12-20
 Roadmap item: 01b-regression-kit (split from 01; follows 01a, shipped in PR #1) · Release: R1 · Moves product metric: enabler, none directly. Trust depends on 02–07 shipping through the Release & regression policy. 01a built step 1 of that policy (PR CI). 01b builds steps 2–4 (nightly, release gate tooling, evidence) and the first hosted environment they run against.
 
 ## Problem
@@ -69,7 +69,13 @@ Raja (failure notices, release sign-off, account setup). Owners on the dev build
 | 9 | Branch protection on `main` requiring `ci-gate` (carried from 01a) | repo setting |
 | — | Later (not 01b): staging/prod projects and their `STAGING_*` / `PROD_*` secrets; Apple Developer before the R1 gate | — |
 
-## Questions for Raja
+## Decisions (Raja, 2026-12-20: approved with the planner's recommendations)
+1. **Failure notice:** a failed `regression.yml` run opens (or comments on) a GitHub issue assigned to Raja. Uses the workflow's `GITHUB_TOKEN` only; no webhook secret (`REGRESSION_WEBHOOK_URL` is not created).
+2. **Staging/prod provisioning stays out of 01b.** It becomes a future roadmap row "01c staging-env" (staging Supabase + EAS staging channel + staging regression proof), before the R1 release gate. The `staging`/`prod` dispatch targets exist in 01b and fail closed.
+3. **Split rule:** if 01b runs past 2 weeks, Maestro and the native checks move to 01c; the rest of 01b ships.
+4. **Sentry on web and native** (one Sentry project, both platforms).
+
+## Questions for Raja (answered above under Decisions)
 1. Failure notice: (a) the workflow opens or updates a GitHub issue assigned to you (no secret; recommended), (b) GitHub's default email for scheduled-run failures only, or (c) a Slack/Discord/email webhook?
 2. Agree that staging/prod provisioning stays out of 01b, with a separate "staging-env" roadmap item before the R1 gate?
 3. If 01b runs over 2 weeks, may Maestro + native checks split off into a 01c?
