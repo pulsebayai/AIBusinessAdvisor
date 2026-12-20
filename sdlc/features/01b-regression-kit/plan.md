@@ -302,3 +302,9 @@ Raja changed D4: Android package id is `ai.business.advisor` (replaces `ai.pulse
 - Assumptions: hermesc in `node_modules/hermes-compiler` is executable on the CI runner (linux64). If it is not, the suite fails and does not skip, as the spec requires.
 - Open issues: none for Raja.
 - Next: builder: step 4 `scripts/check-bundle-secrets.mjs` per A5 points 1–5, then the build proof.
+
+#### builder · step 4 finish: Hermes string-table bundle scan (A5) · 2026-12-20
+- Read: spec AC-29 + Amendments A5; plan architect A5 / tester A5 entries; `scripts/check-bundle-secrets.mjs`, `tests/scripts/check-bundle-secrets.test.ts`; pinned hermesc dump layout (bytecode v99) checked in /tmp.
+- Produced (SHA: the `build: 01b step 4 …` commit carrying this entry): `scripts/check-bundle-secrets.mjs` only. A5 (1) Hermes detected by the 8-byte magic; (2) hermesc resolved apps/mobile → react-native → hermes-compiler, per-platform binary, no override; `spawnSync(-b -dump-bytecode)` latin1, 512 MiB buffer, 120 s timeout; (3) `String count:` + `Global String Table:` parse with the spec line regex; ASCII scanned verbatim and `\xHH`-decoded; UTF-16 hex-validated, even length, decoded UTF-16LE; (4) every marker per string, `literal`/`sentry_token`/service-role JWT also on raw bytes, `sb_secret` not on raw `.hbc` bytes, one finding per type per file; (5) every dump/parse problem → exit 1 `cannot read Hermes string table (<fixed phrase>)`, never echoes hermesc output. Non-Hermes files keep the raw scan. A6 comment naming a packed example replaced.
+- State: `check-bundle-secrets` suite 27/27; `env -u SENTRY_AUTH_TOKEN -u SENTRY_ORG -u SENTRY_PROJECT -u SENTRY_URL npm run build` → exit 0 (`check-bundle-secrets: OK (dist)`, Sentry plugin only warns org/project fall back to env; no upload line). Lint 0, typecheck 0; `npm run test` only the 2 step-5 `playwright-config` reds. Fix attempts: 1 (A5 restart), passed first time.
+- Next: step 5.
