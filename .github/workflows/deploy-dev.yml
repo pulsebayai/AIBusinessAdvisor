@@ -1,0 +1,178 @@
+# Dev deploy (01b FR-1, AC-3–AC-6; spec "deploy-dev.yml"). On every code merge to main:
+# preflight → migrate (apply migrations to dev) → drift check → app (EAS update on channel dev, Sentry source
+# maps, EAS dev build only when the native fingerprint changed). Target is always dev (no inputs).
+# Secrets live in the GitHub Environment `dev` (deployment branch main only) and reach steps via env.
+# First run: repo variable DEPLOY_DEV_DRY_RUN=true → migrate only prints what it would apply; drift and app
+# are skipped; Raja removes the variable afterwards.
+name: Deploy dev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Shared with regression.yml on dev: a migration never interleaves with a test run.
+concurrency:
+  group: hosted-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+
+jobs:
+  # Same two-filter job as ci.yml (docs-only merges deploy nothing, AC-4).
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      code: ${{ steps.filter.outputs.code == 'true' || steps.governance.outputs.governance == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # token '' → paths-filter diffs with git (no API call), so `contents: read` is enough.
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          token: ''
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!sdlc/**'
+              - '!**/*.md'
+      # A7: agent/governance files steer the agents and are asserted by tests/governance, so they
+      # always count as code. A single `every` filter cannot re-include paths, hence a second step.
+      - id: governance
+        uses: dorny/paths-filter@v3
+        with:
+          token: ''
+          filters: |
+            governance:
+              - '.claude/**'
+              - 'CLAUDE.md'
+              - 'REVIEW.md'
+
+  preflight:
+    name: preflight
+    needs: changes
+    # A8 R3: a dispatch always deploys (whatever paths-filter computes); a push keeps the filter (AC-4).
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Preflight (target dev, mode deploy)
+        env:
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/preflight.mjs --target dev --mode deploy
+
+  migrate:
+    name: migrate
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Migration list, then apply migrations (dry-run while DEPLOY_DEV_DRY_RUN is true)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DRY_RUN: ${{ vars.DEPLOY_DEV_DRY_RUN }}
+        run: |
+          supabase migration list --remote="$SUPABASE_DB_URL" --output-format json
+          if [ "$DRY_RUN" = "true" ]; then
+            supabase db push --remote="$SUPABASE_DB_URL" --skip-vault --dry-run
+          else
+            supabase db push --remote="$SUPABASE_DB_URL" --skip-vault --yes
+          fi
+
+  drift:
+    name: drift
+    needs: migrate
+    # Skipped on the dry-run deploy (nothing was applied, so the files are ahead of dev by design).
+    if: vars.DEPLOY_DEV_DRY_RUN != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Drift check (AC-14)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: scripts/hosted/check-drift.sh
+
+  app:
+    name: app (EAS update, source maps, dev build on fingerprint change)
+    needs: drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: 28.5.0
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: EAS update on channel dev
+        working-directory: apps/mobile
+        run: eas update --channel dev --environment development --message "${GITHUB_SHA::7}" --non-interactive
+      - name: Upload source maps to Sentry
+        working-directory: apps/mobile
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_URL: ${{ vars.SENTRY_URL }}
+        run: npx sentry-expo-upload-sourcemaps dist
+      - name: Fingerprint gate (AC-6)
+        id: gate
+        working-directory: apps/mobile
+        run: node ../../scripts/eas-fingerprint-gate.mjs
+      - name: EAS dev build (native fingerprint changed)
+        if: steps.gate.outputs.build == 'true'
+        working-directory: apps/mobile
+        run: eas build --profile dev --platform android --non-interactive --no-wait

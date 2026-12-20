@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="7" failures="1" errors="0" time="2.0">
+  <testsuite name="apps/mobile/src/lib/scrub.test.ts" tests="4" failures="1" errors="0" skipped="1" time="1.0" timestamp="2026-12-20T21:30:00">
+    <testcase classname="scrubEvent redacts an email in message" name="scrubEvent redacts an email in message" time="0.01"></testcase>
+    <testcase classname="scrubEvent drops request.data" name="scrubEvent drops request.data" time="0.01"></testcase>
+    <testcase classname="jest failing case 01" name="jest failing case 01" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="scrubEvent pending case" name="scrubEvent pending case" time="0"><skipped/></testcase>
+    <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    <system-err>PLANTED-SYSTEM-ERR-5e8b</system-err>
+  </testsuite>
+  <testsuite name="tests/scripts/ci-timing.test.ts" tests="3" failures="0" errors="0" skipped="0" time="1.0" timestamp="2026-12-20T21:30:00">
+    <testcase classname="median odd count" name="median odd count" time="0.01"></testcase>
+    <testcase classname="median even count" name="median even count" time="0.01"></testcase>
+    <testcase classname="median docs-only excluded" name="median docs-only excluded" time="0.01"></testcase>
+    <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    <system-err>PLANTED-SYSTEM-ERR-5e8b</system-err>
+  </testsuite>
+</testsuites>

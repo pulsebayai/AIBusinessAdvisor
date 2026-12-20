@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest hosted" tests="4" failures="1" errors="0" time="2.0">
+  <testsuite name="tests/hosted/config.hosted.ts" tests="4" failures="1" errors="0" skipped="0" time="1.0" timestamp="2026-12-20T21:30:00">
+    <testcase classname="drift: migration history matches files" name="drift: migration history matches files" time="0.01"></testcase>
+    <testcase classname="auth config: no findings" name="auth config: no findings" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="exposure: db_schema is metrics" name="exposure: db_schema is metrics" time="0.01"></testcase>
+    <testcase classname="perf: today_header p95 under threshold" name="perf: today_header p95 under threshold" time="0.01"></testcase>
+    <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    <system-err>PLANTED-SYSTEM-ERR-5e8b</system-err>
+  </testsuite>
+</testsuites>

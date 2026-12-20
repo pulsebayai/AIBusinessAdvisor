@@ -1,0 +1,407 @@
+# Regression (01b FR-2/FR-3/FR-4, AC-8–AC-22, AC-30/31, AC-35; spec "regression.yml").
+# Nightly 03:00 IST against dev (full) and on dispatch (target × mode). `preflight` fails closed for
+# unconfigured or forbidden combinations (prod accepts smoke only; staging full ships with 01c).
+# smoke = preflight, smoke, summary, notify (read-only, no secrets); full adds static, prepare,
+# hosted-checks, db, e2e (dev only; A8: serial prepare → hosted-checks → db → e2e). No maestro job in
+# 01b (moved to 01c). Every job using the DB URL runs db-guard.mjs first (A8).
+# A scheduled run has no inputs: every read of an input carries its default (dev, full).
+# Secrets live in GitHub Environments (deployment branch main only) and reach steps via env.
+name: Regression
+
+on:
+  schedule:
+    - cron: '30 21 * * *'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment to test
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      mode:
+        description: full (dev only) or smoke (read-only, any target)
+        type: choice
+        options: [full, smoke]
+        default: full
+      canary:
+        description: Add a deliberately failing job (proves the failure notice, AC-13)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-${{ inputs.target || 'dev' }}
+  cancel-in-progress: false
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  E2E_TARGET: ${{ inputs.target || 'dev' }}
+
+jobs:
+  preflight:
+    name: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.target || 'dev' }}
+    outputs:
+      target: ${{ steps.check.outputs.target }}
+      mode: ${{ steps.check.outputs.mode }}
+      ref: ${{ steps.check.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Preflight (AC-9)
+        id: check
+        env:
+          TARGET: ${{ inputs.target || 'dev' }}
+          MODE: ${{ inputs.mode || 'full' }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          # A8: full mode checks the DB URL's ref; empty for staging/prod smoke and ignored there.
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/preflight.mjs --target "$TARGET" --mode "$MODE"
+
+  canary:
+    name: canary (deliberate failure)
+    needs: preflight
+    if: inputs.canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail on purpose (AC-13)
+        run: |
+          echo "deliberate canary failure"
+          exit 1
+
+  static:
+    name: static (lint, typecheck, unit, build)
+    needs: preflight
+    if: needs.preflight.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      # A8 V2: static runs the local unit/governance suite, whatever the run's target.
+      E2E_TARGET: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: static-junit
+          path: reports/junit/
+          retention-days: 90
+          if-no-files-found: warn
+
+  prepare:
+    name: prepare (purge, hosted fixture)
+    needs: preflight
+    if: needs.preflight.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      # A8 N6: clear a pgTAP left behind by a killed `db` job.
+      - name: Drop a leftover pgTAP (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'drop extension if exists pgtap'
+      - name: Purge per-run test users (AC-35)
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/hosted/purge-test-data.mjs --target dev
+      - name: Load the hosted fixture (AC-18, idempotent)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          E2E_NATIVE_EMAIL: ${{ vars.E2E_NATIVE_EMAIL }}
+        run: psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -v native_email="$E2E_NATIVE_EMAIL" -f fixtures/hosted/tenancy.sql
+
+  hosted-checks:
+    name: hosted-checks (drift, auth config, exposure, perf)
+    needs: [preflight, prepare]
+    if: needs.preflight.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Drift check (AC-14)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: scripts/hosted/check-drift.sh
+      - name: Hosted tests (AC-15–AC-18)
+        if: always()
+        env:
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          E2E_NATIVE_EMAIL: ${{ vars.E2E_NATIVE_EMAIL }}
+        run: npm run test:hosted
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hosted-reports
+          path: |
+            reports/junit/hosted.xml
+            reports/hosted/
+          retention-days: 90
+          if-no-files-found: warn
+
+  db:
+    name: db (pgTAP on dev)
+    # A8 R4: serial after hosted-checks (perf on a quiet DB); runs even if hosted-checks failed.
+    needs: [preflight, prepare, hosted-checks]
+    if: ${{ !cancelled() && needs.preflight.outputs.mode == 'full' && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      # psql directly, not `supabase test db`: the CLI runs pg_prove in a container and does not pass
+      # PGOPTIONS through (checked with CLI 3.7.0), so the AC-19 hosted skips would not fire.
+      - name: pgTAP → JUnit (AC-19, hosted skips)
+        shell: bash
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          mkdir -p reports/junit
+          psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'create extension if not exists pgtap with schema extensions'
+          rc=0
+          for f in supabase/tests/*_test.sql; do
+            n="$(basename "$f" .sql)"
+            PGOPTIONS='-c search_path=public,extensions -c app.test_target=hosted' \
+              psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$f" 2>&1 \
+              | npx --yes tap-junit@6.0.0 -o reports/junit -n "pgtap-$n" -s pgtap -c "$n" || rc=1
+          done
+          exit "$rc"
+      - name: Drop pgTAP
+        if: always()
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'drop extension if exists pgtap'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: db-junit
+          path: reports/junit/
+          retention-days: 90
+          if-no-files-found: warn
+
+  e2e:
+    name: e2e (hosted, dev)
+    # A8 R4: last of the serial DB suites (longest; purges last); runs even if db failed.
+    needs: [preflight, prepare, db]
+    if: ${{ !cancelled() && needs.preflight.outputs.mode == 'full' && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # A1: count of excluded @local-only tests. Listed in local mode, because hosted mode already
+      # drops @local-only through the config's grepInvert (the list would be empty).
+      - name: List @local-only tests (A1)
+        env:
+          E2E_TARGET: local
+        run: |
+          mkdir -p reports/e2e
+          npx playwright test --list --grep @local-only --reporter=json > reports/e2e/local-only.list.json
+      - name: test:e2e against dev (AC-20)
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          EXPO_PUBLIC_APP_ENV: dev
+          EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SENTRY_API_READ_TOKEN: ${{ secrets.SENTRY_API_READ_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_URL: ${{ vars.SENTRY_URL }}
+          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+        run: npm run test:e2e -- --grep-invert @local-only --workers=1
+      - name: Purge per-run test users (AC-35)
+        if: always()
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/hosted/purge-test-data.mjs --target dev
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-reports
+          path: reports/
+          retention-days: 90
+          if-no-files-found: warn
+
+  smoke:
+    name: smoke (read-only, no secrets)
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.target || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Web build with the target's URL and publishable key, Sentry off (no DSN): smoke never emits events.
+      - name: test:smoke (AC-21, AC-22)
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          EXPO_PUBLIC_APP_ENV: ${{ (inputs.target || 'dev') == 'prod' && 'production' || (inputs.target || 'dev') }}
+          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+        run: npm run test:smoke
+      # A7: smoke evidence comes from the test report; JUnit only (never the HTML report or test-results/).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-reports
+          path: reports/junit/e2e.xml
+          retention-days: 90
+          if-no-files-found: warn
+
+  summary:
+    name: summary
+    needs: [preflight, canary, static, prepare, hosted-checks, db, e2e, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Evidence summary (AC-30, AC-31)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET: ${{ inputs.target || 'dev' }}
+          MODE: ${{ inputs.mode || 'full' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p artifacts
+          node scripts/ci-timing.mjs --json > ci-median.json || true
+          node scripts/regression-summary.mjs artifacts --run-url "$RUN_URL" --target "$TARGET" --mode "$MODE" \
+            --sha "$GITHUB_SHA" --ci-median ci-median.json --out summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-summary
+          path: summary.md
+          retention-days: 90
+          if-no-files-found: warn
+
+  notify:
+    name: notify
+    needs: [preflight, canary, static, prepare, hosted-checks, db, e2e, smoke, summary]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the failure issue (AC-13)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TARGET: ${{ inputs.target || 'dev' }}
+          ASSIGNEE: ${{ vars.REGRESSION_ASSIGNEE }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          EVENT: ${{ github.event_name }}
+          PREFLIGHT: ${{ needs.preflight.result }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$TARGET" != "dev" ] && [ "$PREFLIGHT" = "failure" ]; then echo "Preflight refused ${TARGET} on a dispatch; no issue opened or closed."; exit 0; fi
+          title="Regression failing: ${TARGET}"
+          label="regression-failure"
+          gh label create "$label" --color B60205 --description "Nightly/dispatched regression failed" 2>/dev/null || true
+          number="$(gh issue list --state open --label "$label" --limit 100 --json number,title \
+            --jq "map(select(.title == \"${title}\")) | .[0].number // empty")"
+          if [ "$FAILED" = "true" ]; then
+            body="Run failed: ${RUN_URL} (summary: ${RUN_URL}#summary)"
+            if [ -n "$number" ]; then
+              gh issue comment "$number" --body "$body"
+            else
+              assignee=()
+              if [ -n "$ASSIGNEE" ]; then assignee=(--assignee "$ASSIGNEE"); fi
+              gh issue create --title "$title" --label "$label" "${assignee[@]}" --body "$body"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue comment "$number" --body "Recovered: ${RUN_URL}"
+            gh issue close "$number"
+          else
+            echo "All green; no open failure issue for ${TARGET}."
+          fi

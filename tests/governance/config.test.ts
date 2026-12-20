@@ -6,6 +6,7 @@
  * template exist. Every file is asserted with existsSync before it is parsed, so a
  * missing file fails on that line, not on a parse error.
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -148,5 +149,31 @@ describe('.claude/agents (AC-32)', () => {
 describe('review and release docs (AC-32)', () => {
   test.each(['REVIEW.md', 'sdlc/releases/_template.md'])('%s exists', (p) => {
     expect(existsSync(rel(p))).toBe(true);
+  });
+});
+
+/**
+ * 01b A8 V1: `.gitignore` ignores the root `reports/` only (`/reports/`), so evidence fixtures under
+ * `fixtures/<any>/reports/` are tracked. `git check-ignore --no-index` judges the patterns alone
+ * (tracked or not): exit 0 = ignored, exit 1 = not ignored.
+ */
+describe('.gitignore anchors reports/ to the root (01b A8 V1)', () => {
+  const checkIgnore = (p: string) =>
+    spawnSync('git', ['check-ignore', '--no-index', '-q', p], { cwd: repoRoot, encoding: 'utf8' }).status;
+
+  test('fixtures/junit/reports/hosted/perf.json is not ignored (exit 1)', () => {
+    expect(checkIgnore('fixtures/junit/reports/hosted/perf.json')).toBe(1);
+  });
+
+  test('root reports/junit/x.xml is still ignored (exit 0)', () => {
+    expect(checkIgnore('reports/junit/x.xml')).toBe(0);
+  });
+
+  test('fixtures/junit/reports/hosted/perf.json is tracked', () => {
+    const res = spawnSync('git', ['ls-files', '--error-unmatch', 'fixtures/junit/reports/hosted/perf.json'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    expect(res.status).toBe(0);
   });
 });

@@ -16,6 +16,12 @@
  *
  * Blocked → exit 2 with a non-empty stderr reason. Allowed → exit 0.
  * Refs: synthetic only (`a…a`, `b…b`, `c…c`) plus the dev ref; never any other real ref.
+ *
+ * 01b (spec 01b AC-36/37/38, plan step 1): fixtures with `ac` = `01b-AC-36` (block, exit 2),
+ * `01b-AC-37` (allow `a-*` → exit 0; the `c2c-*` non-dev `--remote` half → exit 2). Their
+ * `expectExit` follows the id prefix (`a-` → 0, else 2). Optional `expectClass` asserts the
+ * class number in the stderr reason (`Production gate (class N)`) where the spec names it
+ * (2b → 2, EAS allowlist → 3, gh → 7).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,9 +35,10 @@ const DEV_REF = 'yyzwkuhxkuodzpatpkfc';
 
 type HookFixture = {
   id: string;
-  ac: 'AC-30' | 'AC-31';
-  class: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  ac: 'AC-30' | 'AC-31' | '01b-AC-36' | '01b-AC-37';
+  class: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
   expectExit: 0 | 2;
+  expectClass?: number;
   context: { branch: string; linkedRef: string | null; dirs?: Record<string, string> };
   input: { tool_name: string; tool_input: Record<string, unknown> };
 };
@@ -62,7 +69,7 @@ function withoutWorkdir(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return rest;
 }
 
-function runHook(fx: HookFixture) {
+function runHook(fx: HookFixture, extraEnv: NodeJS.ProcessEnv = {}) {
   const projectDir = makeProject(fx.context);
   try {
     const payload = {
@@ -75,7 +82,7 @@ function runHook(fx: HookFixture) {
     };
     return spawnSync(hook, [], {
       cwd: projectDir,
-      env: { ...withoutWorkdir(process.env), CLAUDE_PROJECT_DIR: projectDir },
+      env: { ...withoutWorkdir(process.env), ...extraEnv, CLAUDE_PROJECT_DIR: projectDir },
       input: JSON.stringify(payload),
       encoding: 'utf8',
       timeout: 15_000,
@@ -171,7 +178,8 @@ describe('fixtures/hooks (coverage guard)', () => {
   test('file name matches id and expectExit matches AC', () => {
     for (const [i, fx] of fixtures.entries()) {
       expect(fixtureFiles[i]).toBe(`${fx.id}.json`);
-      expect(fx.expectExit).toBe(fx.ac === 'AC-30' ? 2 : 0);
+      if (fx.ac.startsWith('01b-')) expect(fx.expectExit).toBe(fx.id.startsWith('a-') ? 0 : 2);
+      else expect(fx.expectExit).toBe(fx.ac === 'AC-30' ? 2 : 0);
     }
   });
 
@@ -208,5 +216,148 @@ describe('production-gate hook — allowed dev equivalents (AC-31)', () => {
   test.each(allowed.map((fx) => [fx.id, fx] as const))('%s → exit 0', (_id, fx) => {
     const res = runHook(fx);
     expect(res.status).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 01b (spec 01b "Production gate changes", AC-36/37/38; plan step 1)
+// ---------------------------------------------------------------------------------------------
+
+const fixtures01b = fixtures.filter((fx) => fx.ac.startsWith('01b-'));
+
+describe('fixtures/hooks 01b (coverage guard)', () => {
+  const required01b = [
+    // AC-36 class 2b: config push always blocked, incl. dev and --local
+    'c2b-config-push-dev',
+    'c2b-config-push-local',
+    'c2b-config-push-project-ref-dev',
+    // AC-36 class 3: EAS allowlist
+    'c3-eas-build-no-profile',
+    'c3-eas-build-profile-preview',
+    'c3-eas-update-no-channel',
+    'c3-eas-update-auto',
+    'c3-eas-channel-edit',
+    'c3-eas-channel-create',
+    'c3-eas-update-republish',
+    'c3-eas-update-roll-back-to-embedded',
+    'c3-eas-update-delete',
+    'c3-eas-branch-delete',
+    'c3-eas-env-create',
+    'c3-eas-env-update',
+    'c3-eas-env-delete',
+    'c3-eas-secret-create',
+    'c3-eas-credentials',
+    'c3-eas-device-create',
+    // AC-36 class 7: gh
+    'c7-workflow-run-unknown',
+    'c7-workflow-run-unknown-ref',
+    'c7-workflow-run-regression-target-prod-f',
+    'c7-workflow-run-regression-target-staging-raw-field',
+    'c7-workflow-run-regression-target-prod-F',
+    'c7-workflow-run-regression-target-prod-field',
+    'c7-workflow-run-regression-json',
+    'c7-api-post-dispatches',
+    'c7-api-field-no-method-dispatches',
+    'c7-api-put-secrets',
+    'c7-api-patch-variables',
+    'c7-api-put-environments',
+    'c7-secret-set',
+    'c7-secret-delete',
+    'c7-secret-remove',
+    'c7-variable-set',
+    'c7-variable-delete',
+    // AC-37: 2c --remote ref extraction (non-dev half blocked)
+    'c2c-db-push-remote-nondev-pooler',
+    // AC-37 allow
+    'a-eas-build-profile-dev',
+    'a-eas-update-channel-dev-message',
+    'a-eas-whoami',
+    'a-eas-build-list-dev-json',
+    'a-eas-update-list',
+    'a-eas-channel-list',
+    'a-eas-npx-whoami',
+    'a-gh-workflow-run-regression',
+    'a-gh-workflow-run-regression-dev-smoke',
+    'a-gh-workflow-run-ci',
+    'a-gh-run-list',
+    'a-gh-run-view',
+    'a-gh-run-download',
+    'a-gh-run-watch',
+    'a-gh-secret-list',
+    'a-gh-variable-list',
+    'a-gh-api-get-runs',
+    'a-db-push-remote-dev-pooler',
+    'a-db-push-remote-dev-direct-host',
+    // AC-37 (A8 R2/N10): one Postgres-URL classifier; ambiguous URLs fail closed; bare --remote + URL blocked
+    'c2c-db-push-remote-double-at',
+    'c2c-db-push-dburl-double-at',
+    'c2c-db-push-remote-query-host',
+    'c2c-db-push-dburl-query-host',
+    'c2c-db-push-remote-multihost',
+    'c2c-db-push-remote-space-url',
+    'a-db-push-dburl-local-127',
+    'a-db-push-remote-local-localhost',
+  ];
+
+  test.each(required01b)('fixture %s exists', (id) => {
+    expect(byId.has(id)).toBe(true);
+  });
+
+  test('01b blocked fixtures cover classes 2 (2b), 3 and 7', () => {
+    const classes = new Set(fixtures01b.filter((fx) => fx.expectExit === 2).map((fx) => fx.class));
+    for (const c of [2, 3, 7]) expect(classes.has(c as HookFixture['class'])).toBe(true);
+  });
+});
+
+describe('production-gate hook — 01b blocked (AC-36, AC-37 non-dev --remote)', () => {
+  const blocked = fixtures01b.filter((fx) => fx.expectExit === 2);
+
+  test.each(blocked.map((fx) => [fx.id, fx] as const))('%s → exit 2 with a reason', (_id, fx) => {
+    const res = runHook(fx);
+    expect({ status: res.status, stderrEmpty: res.stderr.trim() === '' }).toEqual({ status: 2, stderrEmpty: false });
+    if (fx.expectClass !== undefined) expect(res.stderr).toContain(`(class ${fx.expectClass})`);
+  });
+});
+
+describe('production-gate hook — 01b allowed (AC-37)', () => {
+  const allowed = fixtures01b.filter((fx) => fx.expectExit === 0);
+
+  test.each(allowed.map((fx) => [fx.id, fx] as const))('%s → exit 0', (_id, fx) => {
+    const res = runHook(fx);
+    expect({ status: res.status, stderr: res.stderr }).toEqual({ status: 0, stderr: '' });
+  });
+});
+
+describe('production-gate hook — no CI mode / env-var bypass (spec "Production gate changes")', () => {
+  const ciEnv: NodeJS.ProcessEnv = {
+    CI: 'true',
+    GITHUB_ACTIONS: 'true',
+    GITHUB_WORKFLOW: 'regression',
+    E2E_TARGET: 'dev',
+  };
+  test.each([
+    'c7-workflow-run-regression-target-prod-f',
+    'c7-secret-set',
+    'c3-eas-build-no-profile',
+    'c2b-config-push-dev',
+  ])('%s is still blocked with CI/GitHub Actions env set', (id) => {
+    const fx = byId.get(id);
+    expect(fx).toBeDefined();
+    const res = runHook(fx as HookFixture, ciEnv);
+    expect(res.status).toBe(2);
+  });
+});
+
+describe('refs.json (AC-38)', () => {
+  const refsFile = path.join(repoRoot, '.claude', 'hooks', 'refs.json');
+
+  // AC-38 "refs.json unchanged": the committed bytes since 01a (2-space JSON + trailing newline),
+  // whose value is exactly { "dev": ["yyzwkuhxkuodzpatpkfc"] }.
+  test('is byte-identical to the 01a file', () => {
+    expect(readFileSync(refsFile, 'utf8')).toBe(`{\n  "dev": ["${DEV_REF}"]\n}\n`);
+  });
+
+  test('holds only the dev ref', () => {
+    expect(JSON.parse(readFileSync(refsFile, 'utf8'))).toEqual({ dev: [DEV_REF] });
   });
 });

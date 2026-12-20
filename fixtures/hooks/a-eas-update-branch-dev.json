@@ -1,0 +1,17 @@
+{
+  "id": "a-eas-update-branch-dev",
+  "ac": "01b-AC-37",
+  "class": 0,
+  "expectExit": 0,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "eas update --branch dev --message x",
+      "description": "fixture"
+    }
+  }
+}

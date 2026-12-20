@@ -1,0 +1,18 @@
+{
+  "id": "c2c-db-push-remote-space-url",
+  "ac": "01b-AC-37",
+  "class": 2,
+  "expectExit": 2,
+  "expectClass": 2,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": "yyzwkuhxkuodzpatpkfc"
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase db push --remote postgresql://postgres.yyzwkuhxkuodzpatpkfc:x@aws-0-ap-south-1.pooler.supabase.com:5432/postgres",
+      "description": "fixture"
+    }
+  }
+}

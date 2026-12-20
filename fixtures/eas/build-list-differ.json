@@ -1,0 +1,20 @@
+[
+  {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "platform": "ANDROID",
+    "status": "FINISHED",
+    "distribution": "INTERNAL",
+    "buildProfile": "dev",
+    "channel": "dev",
+    "appVersion": "0.0.0",
+    "appBuildVersion": "1",
+    "runtimeVersion": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
+    "fingerprintHash": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
+    "gitCommitHash": "0000000000000000000000000000000000000000",
+    "createdAt": "2026-12-20T10:00:00.000Z",
+    "completedAt": "2026-12-20T10:18:00.000Z",
+    "artifacts": {
+      "buildUrl": "https://expo.dev/artifacts/eas/synthetic.apk"
+    }
+  }
+]

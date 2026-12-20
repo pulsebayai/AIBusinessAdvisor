@@ -15,9 +15,13 @@
     "test": "jest --ci",
     "test:db": "supabase db reset --local && supabase db lint --local --schema app,metrics,cdm,src_tally --level error --fail-on error && supabase test db",
     "test:e2e": "playwright test",
+    "test:smoke": "playwright test --project=smoke",
+    "test:hosted": "jest -c jest.hosted.config.js --ci",
     "build": "npm run build --workspaces --if-present",
     "build:web": "npm run build:web -w apps/mobile",
-    "gen:types": "supabase gen types typescript --local --schema metrics > packages/shared/src/database.types.ts"
+    "gen:types": "supabase gen types typescript --local --schema metrics > packages/shared/src/database.types.ts",
+    "regression:summary": "node scripts/regression-summary.mjs",
+    "purge:dev": "node scripts/hosted/purge-test-data.mjs --target dev"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -31,6 +35,7 @@
     "serve": "14.2.8",
     "supabase": "3.7.0",
     "ts-jest": "29.4.15",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   }
 }

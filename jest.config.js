@@ -25,6 +25,8 @@ module.exports = {
       rootDir: '<rootDir>',
       testEnvironment: 'node',
       testMatch: ['<rootDir>/tests/**/*.test.ts'],
+      // 01b step 6: hosted tests run only via `npm run test:hosted`; pure helpers in tests/hosted/lib stay.
+      testPathIgnorePatterns: ['/node_modules/', '/tests/hosted/(?!lib/)'],
       transform: {
         '^.+\\.tsx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.tests.json' }],
       },

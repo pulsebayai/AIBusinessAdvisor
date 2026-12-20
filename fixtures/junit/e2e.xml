@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="" tests="26" failures="23" errors="0" time="2.0">
+  <testsuite name="auth.spec.ts" tests="26" failures="23" errors="0" skipped="1" time="1.0" timestamp="2026-12-20T21:30:00">
+    <testcase classname="auth.spec.ts" name="sign-in shows OTP screen" time="0.01"></testcase>
+    <testcase classname="auth.spec.ts" name="sign-out lands on Sign-in" time="0.01"></testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 01" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 02" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 03" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 04" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 05" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 06" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 07" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 08" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 09" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 10" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 11" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 12" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 13" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 14" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 15" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 16" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 17" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 18" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 19" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 20" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 21" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 22" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="auth.spec.ts" name="e2e failing case 23" time="0.02">
+      <failure message="PLANTED-FAILURE-MESSAGE-1b4d" type="failure">PLANTED-FAILURE-BODY-7f3a expected 2 received 0</failure>
+      <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    </testcase>
+    <testcase classname="mailpit delivery @local-only" name="mailpit delivery @local-only" time="0"><skipped/></testcase>
+    <system-out>PLANTED-SYSTEM-OUT-9c2e</system-out>
+    <system-err>PLANTED-SYSTEM-ERR-5e8b</system-err>
+  </testsuite>
+</testsuites>
