@@ -94,3 +94,5 @@ export const copy = {
     business: 'Loading your business',
   },
 } as const;
+
+export const canaryLeak = "service_role";
