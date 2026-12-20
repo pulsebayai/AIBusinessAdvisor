@@ -141,6 +141,8 @@ Full suite green on the last code commit (6 commands locally and `ci-gate` in CI
 
 - 2026-12-20 (builder, step 8a): `production-gate.mjs` `checkBash` now runs the per-command checks before the whole-text foreign-ref scan (class 1), so a malformed Postgres URL that also names a non-dev ref (the `c2c-db-push-*-double-at`/`-query-host`/`-multihost` fixtures, `expectClass: 2`) reports class 2. Both still block; only the class label of a doubly-blocked command changes. `REF_PATTERNS` untouched (plain array literal).
 
+- 2026-12-20 (builder, step 10a; orchestrator decision): the `migrate` `mode` step sits **after** the DB target guard (and before `supabase/setup-cli` and the push step), not as the first step after `actions/checkout@v4` as A9 R1(a) says. The A8 test requires that only checkout/setup-node precede the guard in `migrate`; the A9 tests require only "before the push step". Architect to align the A9 wording.
+
 ## Session log
 
 #### architect · spec draft (technical sections + 39 ACs) · 2026-12-20
@@ -534,3 +536,11 @@ Verifier PASS on 5a–8a after F1 (6a54e17): clean-worktree lint 0, typecheck 0,
 - **Builder note (conflict in A9 R1(a)):** spec says `mode` is the first step after `actions/checkout@v4`, but the existing A8 test requires that in `migrate` only checkout/setup-node steps (no `run:`) precede the `db-guard.mjs` step. Place `mode` **after the DB target guard** and before `supabase/setup-cli`/the push step; the A9 tests only require "before the push step". Architect to confirm the wording; no test change needed.
 - Assumptions: `summarize()` returns lines without the `check-drift: ` prefix and includes the `drift:` lines (tests filter on `drift: `; header/footer asserted via the CLI); a diff with a non-string `diff` or `{}` → "unexpected output"; trailing spaces after a cut are trimmed (e.g. `COMMENT ON TABLE app.business IS`).
 - Next: builder — step 10a (`deploy-dev.yml` A9 R1(a)–(d), `scripts/hosted/drift-summary.mjs`, `check-drift.sh` stdin wiring, releases README sentence); then the 6 commands + actionlint.
+
+#### builder · step 10a first-deploy fixes (spec A9) · 2026-12-20
+- Read: CLAUDE.md (+ product, architecture, roadmap), spec.md A9, plan.md step 10a + tester entry (88affb4), `deploy-dev.yml`, `check-drift.sh`, `tests/scripts/drift-summary.test.ts`, A9 part of `tests/governance/workflows.test.ts`.
+- Produced (SHA: the `build: 01b step 10a` commit carrying this entry): `deploy-dev.yml` (header comment per R1(d); `migrate` `outputs.dry_run` from new step `mode` after the DB guard, the only reader of `vars.DEPLOY_DEV_DRY_RUN`; push step `DRY_RUN` from `steps.mode.outputs.dry_run`; `drift.if: needs.migrate.outputs.dry_run != 'true'`; `app` unchanged); new `scripts/hosted/drift-summary.mjs` (`summarize(sql)`, `run(stdin)`, stdin-only CLI; splitter honours `'…'`, `"…"`, `$tag$` and `--`); `check-drift.sh` pipes `<<< "$diff_json"` to it (inline summarizer removed); `sdlc/releases/README.md` sentence. Deviation: `mode` placement (see Deviations).
+- State: actionlint clean; lint 0, typecheck 0, `npm run test` 1041/1041, `npm run build` OK (SENTRY_* unset, bundle check OK). test:db/test:e2e not run (no workflow/DB/app change touching them).
+- Assumptions: a comments-only diff counts as "no differences" (no statements); `summarize()` returns the direction and count lines too (CLI prints them prefixed).
+- Open issues: architect to align A9 R1(a) wording with the guard-first placement.
+- Next: verifier/reviewer on 10a; PR to main; after merge record the deploy-dev run (`migrate` dry-run green, `drift`/`app` skipped); then Raja deletes `DEPLOY_DEV_DRY_RUN` and dispatches.
