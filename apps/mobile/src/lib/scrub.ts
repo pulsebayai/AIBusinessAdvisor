@@ -9,6 +9,11 @@
  * - URL query strings are removed (request.url, breadcrumb data.url/to/from), except the
  *   dev canary nonce `sentry_canary=<16 hex>`.
  * - event.user is deleted; request.data and request.cookies are dropped.
+ * A6: `message` (string), `logentry.message`/`formatted` and exception values are pattern-scrubbed; an
+ *   object `message` gets the logentry treatment; any other `message`/`logentry` type is deleted.
+ *   `logentry.params` are deep-scrubbed and 6-digit integer params redacted (non-array params
+ *   deleted). Stack-frame `vars` are deleted (exception and thread stacktraces).
+ *   `request.query_string` is deleted in any form.
  */
 import type { Breadcrumb, ErrorEvent } from '@sentry/react-native';
 
@@ -82,20 +87,68 @@ function scrubBreadcrumbInPlace(b: Breadcrumb): Breadcrumb {
   return b;
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function scrubParam(p: unknown): unknown {
+  if (typeof p === 'number' && Number.isInteger(p) && p >= 100000 && p <= 999999) return R;
+  return scrubDeep(p);
+}
+
+/** A6 logentry treatment (also used for an object-form `message`). Mutates. */
+function scrubLogentry(entry: Record<string, unknown>): Record<string, unknown> {
+  for (const key of Object.keys(entry)) {
+    const v = entry[key];
+    if (key === 'message' || key === 'formatted') {
+      if (typeof v === 'string') entry[key] = scrubText(v);
+      else delete entry[key];
+    } else if (key === 'params') {
+      if (Array.isArray(v)) entry.params = v.map(scrubParam);
+      else delete entry.params;
+    } else {
+      entry[key] = SENSITIVE_KEY.test(key) ? R : scrubDeep(v);
+    }
+  }
+  return entry;
+}
+
+function dropFrameVars(holder: unknown): void {
+  const values = isPlainObject(holder) ? holder.values : undefined;
+  if (!Array.isArray(values)) return;
+  for (const v of values) {
+    const frames = isPlainObject(v) && isPlainObject(v.stacktrace) ? v.stacktrace.frames : undefined;
+    if (!Array.isArray(frames)) continue;
+    for (const f of frames) if (isPlainObject(f)) delete f.vars;
+  }
+}
+
 export function scrubEvent(event: ErrorEvent): ErrorEvent | null {
   try {
     const e = event as ErrorEvent & Record<string, unknown>;
     delete e.user;
-    if (typeof e.message === 'string') e.message = scrubText(e.message);
+    if ('message' in e) {
+      const m: unknown = e.message;
+      if (typeof m === 'string') e.message = scrubText(m);
+      else if (isPlainObject(m)) (e as Record<string, unknown>).message = scrubLogentry(m);
+      else delete e.message;
+    }
+    if ('logentry' in e) {
+      const l: unknown = e.logentry;
+      if (isPlainObject(l)) (e as Record<string, unknown>).logentry = scrubLogentry(l);
+      else delete e.logentry;
+    }
     for (const ex of e.exception?.values ?? []) {
       if (typeof ex.value === 'string') ex.value = scrubText(ex.value);
     }
+    dropFrameVars(e.exception);
+    dropFrameVars(e.threads);
     if (e.request && typeof e.request === 'object') {
       const req = e.request as Record<string, unknown>;
       delete req.data;
       delete req.cookies;
       if (typeof req.url === 'string') req.url = stripQuery(req.url);
-      if (typeof req.query_string === 'string') delete req.query_string;
+      delete req.query_string;
       for (const k of Object.keys(req)) {
         if (k === 'url') continue;
         req[k] = SENSITIVE_KEY.test(k) ? R : scrubDeep(req[k]);
