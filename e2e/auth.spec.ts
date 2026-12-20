@@ -10,7 +10,9 @@ const s2 = (email: string) =>
   `We sent a 6-digit code to ${email}. It can take a minute to arrive. Check your spam folder too.`;
 
 test.describe('Sign-in with email OTP', () => {
-  test('AC-1: known and unknown emails get the same OTP screen; one request with create_user', async ({
+  // @local-only (01b AC-20): proves a real email with a code was sent (Mailpit); hosted runs
+  // intercept the send, so this case runs on the local stack only.
+  test('AC-1: known and unknown emails get the same OTP screen; one request with create_user', { tag: '@local-only' }, async ({
     page,
     secrets,
   }) => {

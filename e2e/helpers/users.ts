@@ -2,15 +2,18 @@ import path from 'node:path';
 
 import type { BrowserContextOptions } from '@playwright/test';
 
+import { assertAdminTarget, devRefs } from './target';
+
 /**
- * Test users and sessions for e2e (step 10). Local stack only.
+ * Test users and sessions for e2e (step 10; 01b AC-20 hosted mode).
  *
  * - Fixture users come from `fixtures/nexa/seed.sql` (synthetic, `.test` emails).
  * - Per-run users (`e2e-<runId>-<tag>-<n>@nexa.test`) are for flows that request codes
  *   repeatedly, so OTP rate limits (1 code / email / 60 s) never collide across tests.
- * - Admin calls use the local secret/service key, read from the environment at runtime
- *   (`eval "$(supabase status -o env)"` exports SECRET_KEY / SERVICE_ROLE_KEY). Never a
- *   literal, never a committed file. Every admin call refuses a non-loopback Supabase URL.
+ * - Admin calls use the secret key, read from the environment at runtime: locally
+ *   `eval "$(supabase status -o env)"` exports SECRET_KEY / SERVICE_ROLE_KEY; on dev the
+ *   `regression.yml` e2e job sets SUPABASE_SECRET_KEY. Never a literal, never a committed file.
+ *   Every admin call first passes `assertAdminTarget` (loopback, or E2E_TARGET=dev + dev ref).
  * - Nothing here logs an email, a code or a token (AC-27).
  */
 
@@ -61,18 +64,23 @@ export function isLocalSupabase(): boolean {
   }
 }
 
-/** Throws unless the Supabase URL is the local stack: admin helpers never touch a hosted project. */
-export function assertLocalSupabase(): void {
-  if (!isLocalSupabase()) {
-    throw new Error('e2e admin helpers run against the local Supabase stack (127.0.0.1) only.');
-  }
+/**
+ * Throws unless admin helpers may run against this Supabase URL (01b AC-20): the local stack, or
+ * E2E_TARGET=dev with the dev ref from `.claude/hooks/refs.json`. Never a staging/prod project.
+ */
+export function assertAdminAllowed(): void {
+  assertAdminTarget(supabaseUrl(), process.env, devRefs());
 }
 
 function secretKey(): string {
-  assertLocalSupabase();
-  const key = process.env.E2E_SUPABASE_SECRET_KEY ?? process.env.SECRET_KEY ?? process.env.SERVICE_ROLE_KEY;
+  assertAdminAllowed();
+  const key =
+    process.env.E2E_SUPABASE_SECRET_KEY ??
+    process.env.SUPABASE_SECRET_KEY ??
+    process.env.SECRET_KEY ??
+    process.env.SERVICE_ROLE_KEY;
   if (!key) {
-    throw new Error('Export the local secret key: eval "$(supabase status -o env)" (SECRET_KEY).');
+    throw new Error('Export the secret key: eval "$(supabase status -o env)" (SECRET_KEY), or SUPABASE_SECRET_KEY on dev.');
   }
   return key;
 }
@@ -131,21 +139,31 @@ export type AuthSession = {
 };
 
 /**
- * A new, independent session for an existing user, without email: admin `generate_link`
- * returns the OTP, which is verified directly. Used by tests that end their session
- * (sign-out) so they never revoke the shared setup sessions. Note: it resets the user's
- * OTP send window, so never mint for a user whose UI sign-in may be in flight.
+ * Mints a sign-in code for `email` with admin `generate_link` (`type: magiclink`, field
+ * `email_otp`); no email is sent. Hosted e2e types it into the UI (01b AC-20). Never logged.
+ * Note: it resets the user's OTP send window.
  */
-export async function mintSession(email: string): Promise<AuthSession> {
+export async function mintOtp(email: string): Promise<string> {
   const link = (await call('/auth/v1/admin/generate_link', {
     method: 'POST',
     admin: true,
     body: { type: 'magiclink', email },
   })) as { email_otp?: string };
   if (!link.email_otp) throw new Error('generate_link returned no OTP');
+  return link.email_otp;
+}
+
+/**
+ * A new, independent session for an existing user, without email: admin `generate_link`
+ * returns the OTP, which is verified directly. Used by tests that end their session
+ * (sign-out) so they never revoke the shared setup sessions. Note: it resets the user's
+ * OTP send window, so never mint for a user whose UI sign-in may be in flight.
+ */
+export async function mintSession(email: string): Promise<AuthSession> {
+  const token = await mintOtp(email);
   return (await call('/auth/v1/verify', {
     method: 'POST',
-    body: { type: 'email', email, token: link.email_otp },
+    body: { type: 'email', email, token },
   })) as AuthSession;
 }
 

@@ -85,3 +85,94 @@ describe('Playwright project "web"', () => {
     expect(files.filter((f) => /^(smoke|hosted)\/|selftest/.test(f))).toEqual([]);
   });
 });
+
+/**
+ * 01b AC-20 (step 6): hosted mode. `E2E_TARGET` ≠ local → every project resolves `trace: 'off'` and
+ * `video: 'off'`, and tests tagged `@local-only` (need Mailpit or real sends) are excluded by the
+ * config; `e2e/hosted/**` (tagged `@hosted-only`) runs only in hosted mode. Local → `@hosted-only`
+ * is excluded and `@local-only` tests still run.
+ */
+type ListedSpec = { file?: string; title?: string; tags?: string[]; tests?: { projectName?: string }[] };
+type ListedSuite = { file?: string; specs?: ListedSpec[]; suites?: ListedSuite[] };
+
+function listSpecs(env: NodeJS.ProcessEnv, extraArgs: string[] = []): { specs: ListedSpec[]; error: string } {
+  const res = spawnSync('npx', ['playwright', 'test', '--list', '--reporter=json', ...extraArgs], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    timeout: 110_000,
+    env: { ...withoutJestVars(process.env), CI: '', DO_NOT_TRACK: '1', E2E_TARGET: '', ...env },
+  });
+  let parsed: { suites?: ListedSuite[]; errors?: { message?: string }[] } = {};
+  try {
+    parsed = JSON.parse(res.stdout) as typeof parsed;
+  } catch {
+    return { specs: [], error: `no JSON from playwright --list (status ${res.status}): ${res.stderr.split('\n')[0] ?? ''}` };
+  }
+  const specs: ListedSpec[] = [];
+  const walk = (s: ListedSuite, file?: string) => {
+    const f = s.file ?? file;
+    for (const sp of s.specs ?? []) specs.push({ ...sp, file: (sp.file ?? f ?? '').split(path.sep).join('/') });
+    (s.suites ?? []).forEach((c) => walk(c, f));
+  };
+  (parsed.suites ?? []).forEach((s) => walk(s));
+  return { specs, error: (parsed.errors ?? []).map((e) => e.message ?? '').join(' | ') };
+}
+
+const hasTag = (s: ListedSpec, tag: string) => (s.tags ?? []).some((t) => t === tag || `@${t}` === tag) || (s.title ?? '').includes(tag);
+
+type UseOpts = { trace?: unknown; video?: unknown };
+type FullProject = Project & { use?: UseOpts };
+type FullConfig = { use?: UseOpts; projects?: FullProject[] };
+
+function loadConfigWith(target: string): FullConfig {
+  const prev = process.env.E2E_TARGET;
+  process.env.E2E_TARGET = target;
+  try {
+    let cfg: FullConfig = {};
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require(path.join(repoRoot, 'playwright.config.ts')) as { default?: FullConfig };
+      cfg = mod.default ?? {};
+    });
+    return cfg;
+  } finally {
+    if (prev === undefined) delete process.env.E2E_TARGET;
+    else process.env.E2E_TARGET = prev;
+  }
+}
+
+describe('Playwright hosted mode (AC-20)', () => {
+  test('E2E_TARGET=dev: every project resolves trace "off" and video "off"', () => {
+    const cfg = loadConfigWith('dev');
+    const projects = cfg.projects ?? [];
+    expect(projects.length).toBeGreaterThan(0);
+    const resolved = projects.map((p) => ({
+      name: p.name,
+      trace: p.use?.trace ?? cfg.use?.trace,
+      video: p.use?.video ?? cfg.use?.video,
+    }));
+    expect(resolved).toEqual(projects.map((p) => ({ name: p.name, trace: 'off', video: 'off' })));
+  });
+
+  test('E2E_TARGET=dev: no @local-only test is listed, and the @hosted-only Sentry canary is', () => {
+    const { specs, error } = listSpecs({ E2E_TARGET: 'dev' });
+    expect(error).toBe('');
+    expect(specs.filter((s) => hasTag(s, '@local-only')).map((s) => `${s.file} › ${s.title}`)).toEqual([]);
+    expect(specs.some((s) => s.file === 'hosted/sentry-canary.spec.ts' && hasTag(s, '@hosted-only'))).toBe(true);
+  });
+
+  test('local: no @hosted-only test is listed in any project', () => {
+    const { specs, error } = listSpecs({});
+    expect(error).toBe('');
+    expect(specs.length).toBeGreaterThan(0);
+    expect(specs.filter((s) => hasTag(s, '@hosted-only') || s.file?.startsWith('hosted/')).map((s) => s.file)).toEqual([]);
+  });
+
+  test('local: @local-only tests are listed (they still run on the local stack)', () => {
+    const { specs, error } = listSpecs({}, ['--grep', '@local-only']);
+    expect(error).toBe('');
+    expect(specs.map((s) => `${s.file} › ${s.title}`)).toContain(
+      'auth.spec.ts › AC-1: known and unknown emails get the same OTP screen; one request with create_user',
+    );
+  });
+});
