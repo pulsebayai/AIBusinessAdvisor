@@ -132,7 +132,6 @@ function flagValue(args, names) {
 }
 
 const hasFlag = (args, name) => args.some((a) => a === name || a.startsWith(`${name}=`));
-const positionals = (args) => args.filter((a) => !a.startsWith('-'));
 
 // ---------- class 1: any Supabase ref that is not dev ----------
 
@@ -261,6 +260,45 @@ function linkedRef(dir) {
   return ref || undefined;
 }
 
+/** Value of --remote=<v>, or of `--remote <v>` when <v> is a URL. */
+function remoteValue(rest) {
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i].startsWith('--remote=')) return rest[i].slice('--remote='.length);
+    if (rest[i] === '--remote' && rest[i + 1]?.includes('://')) return rest[i + 1];
+  }
+  return undefined;
+}
+
+/**
+ * 01b 2c: Supabase ref of a hosted Postgres URL, read from the pooler user `postgres.<ref>`
+ * (host `*.pooler.supabase.com`) or the direct host `db.<ref>.supabase.co`. Undefined when
+ * neither applies or the two disagree (fail closed).
+ */
+function refFromPostgresUrl(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (!/^postgres(?:ql)?:$/.test(u.protocol)) return undefined;
+  let user;
+  try {
+    user = decodeURIComponent(u.username);
+  } catch {
+    return undefined;
+  }
+  const host = u.hostname.toLowerCase();
+  const fromHost = /^db\.([a-z]{20})\.supabase\.co$/.exec(host)?.[1];
+  const fromUser = /^postgres\.([a-z]{20})$/.exec(user)?.[1];
+  if (fromHost !== undefined) {
+    if (fromUser !== undefined && fromUser !== fromHost) return undefined;
+    return fromHost;
+  }
+  if (fromUser !== undefined && /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(host)) return fromUser;
+  return undefined;
+}
+
 function isLocalDbUrl(url) {
   return /@(?:localhost|127\.0\.0\.1|\[?::1\]?|host\.docker\.internal)[:/]/.test(url);
 }
@@ -293,16 +331,27 @@ function checkSupabase(args, dev, envAssign, shell) {
     throw new Block(2, `supabase ${rest[0]}: unrecognised flag "${rest[1].split('=')[0]}" before the subcommand; failing closed`);
   }
   const [a, b] = rest;
+  // 01b class 2b: hosted auth/API config is dashboard-managed; never pushed from a session.
+  if (a === 'config' && b === 'push') {
+    throw new Block(
+      2,
+      'supabase config push (hosted auth/API config is dashboard-managed; config.jsonc holds local-only values (C6 rate limit))',
+    );
+  }
   if (isLocalSupabase(a, b, rest)) return;
 
   // Everything else is a hosted write (A8): it needs a target ref in dev.
   const kind = b !== undefined && !b.startsWith('-') && GROUPS.has(a) ? `${a} ${b}` : a;
   const dbUrl = flagValue(rest, ['--db-url']);
   if (dbUrl !== undefined && !isLocalDbUrl(dbUrl)) throw new Block(2, `supabase ${kind} with a non-local --db-url`);
-  const remote = rest.find((x) => x.startsWith('--remote='))?.slice('--remote='.length);
+  const remote = remoteValue(rest);
   if (remote !== undefined && remote.includes('://')) {
     if (isLocalDbUrl(remote)) return;
-    throw new Block(2, `supabase ${kind} with a non-local --remote URL`);
+    // 01b class 2c: a hosted Postgres URL is allowed only when its ref is a dev ref.
+    const urlRef = refFromPostgresUrl(remote);
+    if (urlRef === undefined) throw new Block(2, `supabase ${kind} with a non-local --remote URL whose project ref cannot be read`);
+    if (!dev.has(urlRef)) throw new Block(2, `supabase ${kind} --remote targets "${urlRef}", which is not a dev ref`);
+    return;
   }
   let ref = flagValue(rest, ['--project-ref']) ?? (remote || undefined);
   if (ref === undefined && kind !== 'link') ref = linkedRef(supabaseWorkdir(workdir, envAssign, shell));
@@ -312,27 +361,147 @@ function checkSupabase(args, dev, envAssign, shell) {
   if (!dev.has(ref)) throw new Block(2, `supabase ${kind} targets "${ref}", which is not a dev ref`);
 }
 
-// ---------- classes 3 and 4: EAS ----------
+// ---------- classes 3 and 4: EAS (01b: allowlist) ----------
 
-const PROTECTED_EAS = new Set(['production', 'staging']);
+// Read-only subcommands (spec 01b "Production gate changes" class 3). Everything not listed,
+// and every write other than `build --profile dev` / `update --channel|--branch dev`, is blocked.
+const EAS_READ = new Set([
+  'whoami',
+  'login',
+  'logout',
+  'help',
+  'diagnostics',
+  'config',
+  'project:info',
+  'build:list',
+  'build:view',
+  'build:run',
+  'update:list',
+  'update:view',
+  'channel:list',
+  'channel:view',
+  'branch:list',
+  'branch:view',
+  'fingerprint:compare',
+]);
+const EAS_DEV = 'dev';
 
-function checkEas(args) {
-  const p = positionals(args);
-  if (p[0] === 'submit' || p[0]?.startsWith('submit:')) {
-    throw new Block(4, 'eas submit sends a build to the app stores (release only, Stage 5b)');
-  }
-  if (p[0] === 'update') {
-    for (const flag of ['--channel', '--branch']) {
-      const v = flagValue(args, [flag]);
-      if (v !== undefined && PROTECTED_EAS.has(v)) {
-        throw new Block(3, `eas update ${flag} ${v} ships to a protected channel (release only, Stage 5b)`);
-      }
+/** All values given for a flag (`--f v`, `--f=v`). */
+function flagValues(args, names) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    for (const n of names) {
+      if (args[i] === n) out.push(args[i + 1] ?? '');
+      else if (args[i].startsWith(`${n}=`)) out.push(args[i].slice(n.length + 1));
     }
   }
-  if (p[0] === 'build') {
-    const profile = flagValue(args, ['--profile', '-e']);
-    if (profile === 'production') {
-      throw new Block(3, 'eas build --profile production (release only, Stage 5b)');
+  return out;
+}
+
+function checkEas(args) {
+  const sub = args.find((a) => !a.startsWith('-'));
+  if (sub === 'submit' || sub?.startsWith('submit:')) {
+    throw new Block(4, 'eas submit sends a build to the app stores (release only, Stage 5b)');
+  }
+  if (sub === undefined) {
+    // `eas`, `eas --version`, `eas -v`, `eas --help`: no action
+    if (args.every((a) => ['--version', '-v', '--help', '-h'].includes(a))) return;
+    throw new Block(3, `eas ${args.join(' ')}: no subcommand recognised; failing closed`);
+  }
+  if (EAS_READ.has(sub)) return;
+  if (sub === 'env:list') {
+    const envs = flagValues(args, ['--environment', '-e']);
+    if (envs.length > 0 && envs.every((v) => v === 'development')) return;
+    throw new Block(3, 'eas env:list is allowed only with --environment development');
+  }
+  if (sub === 'build') {
+    const profiles = flagValues(args, ['--profile', '-e']);
+    if (profiles.length > 0 && profiles.every((v) => v === EAS_DEV)) return;
+    throw new Block(
+      3,
+      profiles.length === 0
+        ? 'eas build without --profile uses the production profile (release only, Stage 5b); use --profile dev'
+        : `eas build --profile ${profiles.join(',')} (only the dev profile is allowed outside Stage 5b)`,
+    );
+  }
+  if (sub === 'update') {
+    const targets = flagValues(args, ['--channel', '--branch']);
+    if (targets.length > 0 && targets.every((v) => v === EAS_DEV)) return;
+    throw new Block(
+      3,
+      targets.length === 0
+        ? 'eas update without --channel dev or --branch dev (incl. --auto) may ship to a protected channel'
+        : `eas update to ${targets.join(',')} ships outside the dev channel (release only, Stage 5b)`,
+    );
+  }
+  throw new Block(3, `eas ${sub} is not on the EAS allowlist (reads, build --profile dev, update --channel dev)`);
+}
+
+// ---------- class 7: gh (01b) ----------
+
+const GH_WORKFLOWS = new Set(['ci.yml', 'regression.yml', 'deploy-dev.yml']);
+const GH_FIELD_FLAGS = ['-f', '-F', '--field', '--raw-field'];
+const GH_VALUE_FLAGS = new Set(['-R', '--repo', '-r', '--ref', '-X', '--method', '--input', '-H', '--header', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview', ...GH_FIELD_FLAGS]);
+const GH_PROTECTED_API = ['/dispatches', '/actions/secrets', '/actions/variables', '/environments'];
+
+/** Split gh args into positionals and flag (name, value) pairs; handles `--f=v`, `-fv`, `-f v`. */
+function parseGh(args) {
+  const pos = [];
+  const flags = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') {
+      pos.push(...args.slice(i + 1));
+      break;
+    }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq > 0) flags.push([a.slice(0, eq), a.slice(eq + 1)]);
+      else if (GH_VALUE_FLAGS.has(a)) flags.push([a, args[++i] ?? '']);
+      else flags.push([a, true]);
+    } else if (a.startsWith('-') && a.length > 1) {
+      const short = a.slice(0, 2);
+      if (a.length > 2 && GH_VALUE_FLAGS.has(short)) flags.push([short, a.slice(2).replace(/^=/, '')]);
+      else if (GH_VALUE_FLAGS.has(short)) flags.push([short, args[++i] ?? '']);
+      else flags.push([a, true]);
+    } else pos.push(a);
+  }
+  return { pos, flags };
+}
+
+function checkGh(args) {
+  const { pos, flags } = parseGh(args);
+  const [group, sub] = pos;
+  const has = (names) => flags.some(([n]) => names.includes(n));
+  if ((group === 'secret' || group === 'variable') && ['set', 'delete', 'remove'].includes(sub)) {
+    throw new Block(7, `gh ${group} ${sub} changes GitHub Actions configuration (Raja only)`);
+  }
+  if (group === 'workflow' && sub === 'run') {
+    const wf = pos[2];
+    if (wf === undefined || !GH_WORKFLOWS.has(wf)) {
+      throw new Block(7, `gh workflow run ${wf ?? '(none)'}: only ci.yml, regression.yml and deploy-dev.yml may be dispatched`);
+    }
+    if (wf === 'regression.yml') {
+      if (has(['--json'])) throw new Block(7, 'gh workflow run regression.yml --json: inputs cannot be read; failing closed');
+      for (const [n, v] of flags) {
+        if (!GH_FIELD_FLAGS.includes(n) || typeof v !== 'string') continue;
+        const eq = v.indexOf('=');
+        const key = eq >= 0 ? v.slice(0, eq) : v;
+        if (key === 'target' && v.slice(eq + 1) !== 'dev') {
+          throw new Block(7, `gh workflow run regression.yml with ${v}: only target=dev may be dispatched from a session`);
+        }
+      }
+    }
+    return;
+  }
+  if (group === 'api') {
+    const methods = flags.filter(([n]) => n === '-X' || n === '--method').map(([, v]) => String(v).toUpperCase());
+    const writesBody = has([...GH_FIELD_FLAGS, '--input']);
+    const method = methods.length ? methods[methods.length - 1] : writesBody ? 'POST' : 'GET';
+    if (method === 'GET' || method === 'HEAD') return;
+    const target = pos.slice(1).join(' ');
+    if (GH_PROTECTED_API.some((p) => target.includes(p))) {
+      throw new Block(7, `gh api ${method} to a dispatch/secrets/variables/environments path (Raja only)`);
     }
   }
 }
@@ -434,6 +603,7 @@ function checkBash(command, dev, shell, depth = 0) {
     if (name === 'cd' || name === 'pushd' || name === 'popd') trackCd(name, args, shell);
     else if (name === 'supabase') checkSupabase(args, dev, words.env, shell);
     else if (name === 'eas') checkEas(args);
+    else if (name === 'gh') checkGh(args);
     else if (name === 'git') checkGit(args, shell.projectDir);
     else checkProjectRefFlag(args, dev);
   }
