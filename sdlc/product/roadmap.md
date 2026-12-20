@@ -3,7 +3,7 @@ Updated: 2026-12-20 · Architecture lock: none · Schema lock: none
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| 01 | walking-skeleton | Expo app with sign-in, business + membership, Today shell with "as of"; advisor-core dev project; CI + regression workflow + evidence; agents, hooks; deployed to dev | — | — | auth, business, membership, app shell, CI | yes | — | R1 | planned |
+| 01 | walking-skeleton | Expo app with sign-in, business + membership, Today shell with "as of"; advisor-core dev project; CI + regression workflow + evidence; agents, hooks; deployed to dev | — | — | auth, business, membership, app shell, CI | yes | — | R1 | in-progress |
 | 02 | tally-replica | Replicate Tally sync tables into `src_tally` (event + 15-min fallback), freshness and source-vs-replica count checks; per-source consent | Trust | 01 | src_tally, consent, jobs | yes | — | R1 | planned |
 | 03 | cdm-mapping | Map `src_tally` → `cdm` with source/freshness fields; reconciliation after every run; stale figures hidden | Trust | 02 | cdm.*, mapping job | yes | — | R1 | planned |
 | 04 | metrics-and-gates | Certified metric definitions (Ossie YAML), metric snapshots, data gates G1–G4, the 15 Dec audit fixes; Data connection screen | Trust | 03 | metrics.*, Data & team screen | yes | — | R1 | planned |
