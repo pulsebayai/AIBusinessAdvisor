@@ -1,0 +1,18 @@
+{
+  "id": "c3-eas-build-e-preview",
+  "ac": "01b-AC-36",
+  "class": 3,
+  "expectExit": 2,
+  "expectClass": 3,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "eas build -e preview --platform android",
+      "description": "fixture"
+    }
+  }
+}

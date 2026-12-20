@@ -1,0 +1,18 @@
+{
+  "id": "c7-workflow-run-regression-target-prod-f",
+  "ac": "01b-AC-36",
+  "class": 7,
+  "expectExit": 2,
+  "expectClass": 7,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "gh workflow run regression.yml -f target=prod",
+      "description": "fixture"
+    }
+  }
+}
