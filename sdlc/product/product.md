@@ -1,6 +1,6 @@
 # Product: AI Business Advisor
 Owner: Raja · Mode: new · Status: approved · Updated: 2026-12-20
-Source: PRD v2.0 (rev. 20 Dec 2026), `sdlc/product/references/` · UX reference: prototype v2 (actions)
+Source: PRD v2.0 (rev. 20 Dec 2026), kept in the project files, not in this public repo · UX reference: prototype v2 (actions)
 
 ## Vision
 An advisor, not another dashboard: each morning an Indian trading SME owner sees whether the business is healthy, the 1–2 things to do today, what each is worth in rupees and why, and can act on them from the notification.
