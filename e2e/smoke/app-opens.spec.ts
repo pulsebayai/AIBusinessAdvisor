@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './write-guard';
 
 // E8 (spec Copy): shown only after an unrequested sign-out; never on a clean signed-out launch.
 const E8 = 'You were signed out for your security. Sign in again.';
 
-// Smoke (prod-safe, read-only): the app build opens and renders Sign-in for a signed-out
+// Smoke (prod-safe, read-only; 01b AC-21 c, under the AC-22 write guard): the app build opens and renders Sign-in for a signed-out
 // visitor. No sign-in, no data written, no admin key needed.
 test('app opens on Sign-in', async ({ page }) => {
   const errors: string[] = [];

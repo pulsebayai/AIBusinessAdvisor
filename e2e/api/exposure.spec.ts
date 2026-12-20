@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../smoke/write-guard';
 
-// AC-19/20 (HTTP part): the Data API exposes only `metrics`.
+// AC-19/20 (HTTP part): the Data API exposes only `metrics`. 01b AC-21 (f): also in the `smoke` project, under the AC-22 write guard.
 // Anon, read-only: safe for prod smoke. URL and key come from the environment
 // at runtime (`eval "$(supabase status -o env)"` locally, or the EXPO_PUBLIC_*
 // names), never from literals.
