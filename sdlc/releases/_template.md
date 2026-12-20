@@ -16,7 +16,18 @@ Procedure: architecture.md "Release & regression policy" (Stage 5b). Copy this f
 | Jest (unit) | staging | | | | |
 | pgTAP (DB/RLS) | staging | | | | |
 | Playwright (e2e, web) | staging | | | | |
-| Maestro (Android) | staging | | | | |
+| Maestro (Android) | not run (01c) | | | | |
+
+Run summary: `sdlc/releases/<Rn>/evidence/<yyyy-mm-dd>-<target>-<mode>/summary.md` (link) · Last nightly on dev (date + run URL): · Excluded @local-only tests (from summary):
+
+## Hosted checks (nightly / dispatch against dev; from summary.md)
+| Check | Env | Run | Result |
+|---|---|---|---|
+| Drift (migration history + `db diff`) | dev | | |
+| Auth config (AC-15) | dev | | |
+| Exposure (`db_schema` = `metrics`, PostgREST probes) | dev | | |
+| Perf `today_header` p95 < 50 ms (both users) | dev | | |
+| Purge counts before / after | dev | | |
 
 ## Acceptance criteria covered (new in this release)
 | Feature | AC | Test | Result |
@@ -24,6 +35,7 @@ Procedure: architecture.md "Release & regression policy" (Stage 5b). Copy this f
 
 ## Manual checklist (staging, real device: Android + iOS)
 Tester: · Devices / OS versions: · Build / EAS channel:
+Still manual after 01b (intent): focus ring, TalkBack/VoiceOver, OTP autofill, warm start, native back after sign-out (until Maestro in 01c), iOS anything.
 - [ ] Sign in with email OTP, and sign out
 - [ ] Native back after sign-out does not return to Today — Android back button and iOS swipe-back (AC-15 native, C10)
 - [ ] Focus ring is visible: 2 px blue on every focusable control (A11Y-1 / AC-33 style, C10)

@@ -17,7 +17,8 @@
     "test:e2e": "playwright test",
     "build": "npm run build --workspaces --if-present",
     "build:web": "npm run build:web -w apps/mobile",
-    "gen:types": "supabase gen types typescript --local --schema metrics > packages/shared/src/database.types.ts"
+    "gen:types": "supabase gen types typescript --local --schema metrics > packages/shared/src/database.types.ts",
+    "regression:summary": "node scripts/regression-summary.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

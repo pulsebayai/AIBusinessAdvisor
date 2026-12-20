@@ -124,6 +124,8 @@ Full suite green on the last code commit (6 commands locally and `ci-gate` in CI
 ## Deviations from plan
 - 2026-12-20 (Raja, plan approval): Maestro moved to 01c. Steps 9 and 16 of the draft removed and the rest renumbered; AC-23, AC-24, AC-28 and the `maestro` parts of AC-10/AC-11 moved to 01c (see Proof of done). The step-8 Maestro checkpoint is dropped. Native Back after sign-out stays manual.
 
+- 2026-12-20 (builder, step 2): `regression-summary.mjs` uses a small built-in strict JUnit reader instead of an XML library. `sax`/`xml2js` exist only as transitive dependencies in the lockfile (not root deps), so relying on them would break silently on a dependency bump; the plan allowed either and asked for the choice to be logged here.
+
 ## Session log
 
 #### architect · spec draft (technical sections + 39 ACs) · 2026-12-20
@@ -257,3 +259,10 @@ Raja changed D4: Android package id is `ai.business.advisor` (replaces `ai.pulse
 - State: `npx jest tests/hooks tests/governance` → hook suite all green (incl. 01a AC-30/31, no-bypass, refs.json, no-foreign-refs); remaining reds are step 2 (`releases.test.ts`) and step 5 (`playwright-config.test.ts`), as expected. Lint/typecheck: only the 3 known step-4 unresolved-module errors.
 - Assumptions: `eas update --auto --channel dev` is allowed (every given channel/branch is dev); `eas` with no subcommand and any flag other than version/help fails closed.
 - Next: step 2.
+
+#### builder · step 2 evidence scripts + releases docs · 2026-12-20
+- Read: spec AC-2, AC-30 (+ A1), AC-32, `regression.yml` job 10; plan step 2 + tester step 2 / A1 entries; `tests/scripts/{ci-timing,regression-summary}.test.ts`, helpers, `fixtures/{ci,junit,junit-broken}/**`, `tests/governance/releases.test.ts`, intent "Still manual after 01b", `.github/workflows/ci.yml` job names.
+- Produced (SHA: the `build: 01b step 2 …` commit carrying this entry): `scripts/ci-timing.mjs` (`median(runs)` in minutes over `code === true`; `newestCodeRuns`; CLI `--workflow --last --json --from-file`; live mode `gh run list` + `gh api …/jobs`, `code` = a code-path job did not skip, end = last job `completed_at`; CLI only when run directly). `scripts/regression-summary.mjs` (strict JUnit reader; one row per XML file, Env `runner` for Jest/static else target; ≤ 20 failing names, names only; hosted-checks and perf tables; A1 `Excluded @local-only tests: <n|not reported>`; `--ci-median <file>` line; `--out`; exit 1 on no report / unparseable file naming it). `sdlc/releases/README.md` (7 sections per AC-32, names only), `_template.md` (Maestro row `not run (01c)`, `summary.md` link field, hosted-checks table, still-manual line). Root script `regression:summary`.
+- State: step 2 tests 55/55 green; proof command over `fixtures/junit` exit 0 with tables. Full `npm run test`: remaining reds only steps 3–5. Lint/typecheck: only the 3 known step-4 errors.
+- Deviation: XML reader (see Deviations).
+- Next: step 3.
