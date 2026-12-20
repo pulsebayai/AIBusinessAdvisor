@@ -266,3 +266,10 @@ Raja changed D4: Android package id is `ai.business.advisor` (replaces `ai.pulse
 - State: step 2 tests 55/55 green; proof command over `fixtures/junit` exit 0 with tables. Full `npm run test`: remaining reds only steps 3–5. Lint/typecheck: only the 3 known step-4 errors.
 - Deviation: XML reader (see Deviations).
 - Next: step 3.
+
+#### builder · step 3 preflight + purge (fail-closed guards) · 2026-12-20
+- Read: spec AC-9 (+ A3), AC-33/34, GitHub configuration names; plan step 3 + tester step 3 entry; `tests/scripts/{preflight,purge-test-data}.test.ts`, `tests/scripts/helpers/run-with-fetch.mjs`.
+- Produced (SHA: the `build: 01b step 3 …` commit carrying this entry): `scripts/hosted/preflight.mjs` (exports `check`, `run`, `devRefs`; order arguments → missing variables → URL/ref; https + host exactly `<SUPABASE_REF>.supabase.co`, no port; dev ref must be in refs.json, staging/prod must not be; reasons one line, names only, never values or refs; `$GITHUB_OUTPUT` unset → refuse; appends `target/mode/ref` only on success). `scripts/hosted/purge-test-data.mjs` (exports `run(argv, env, fetchImpl)`, `isSelected`; refusals exit 2 before any fetch; lists `per_page=1000` until a short page, deletes after listing, re-lists for `remaining_test_users` (= users the same selection still picks); `apikey` + `Authorization: Bearer` with the secret key; output `key=n` counts only). Root script `purge:dev`.
+- State: `npx jest tests/scripts` → all green except the 2 step-4 bundle-marker cases. Lint/typecheck: only the 3 known step-4 errors.
+- Assumption: sending the `sb_secret_…` key as both `apikey` and `Authorization: Bearer` is accepted by hosted GoTrue admin endpoints (Supabase API-key docs [Likely]); confirmed on the first hosted purge (step 12).
+- Next: step 4.
