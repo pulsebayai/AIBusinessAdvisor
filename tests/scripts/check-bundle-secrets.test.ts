@@ -208,3 +208,217 @@ describe('check-bundle-secrets: 01b AC-29 sentry_token', () => {
     expect(res.status).toBe(0);
   });
 });
+
+/**
+ * 01b A5 (spec Amendments A5): Hermes bytecode (`.hbc`, detected by the 8-byte Hermes magic, not by
+ * name) is scanned per string-table entry from `hermesc -b -dump-bytecode`, not on the packed raw
+ * bytes, because Hermes stores strings back to back (`"sb_secret_"` + `INTERNAL_…` reads as a key).
+ * Fixtures are compiled here at run time with the project's pinned hermesc, resolved the same way
+ * the script must (apps/mobile → react-native → hermes-compiler). Keys are built at run time and are
+ * synthetic (real shape: 22 base64url + `_` + 8). If hermesc cannot be resolved the suite fails.
+ */
+describe('check-bundle-secrets: 01b A5 Hermes', () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { createRequire } = require('node:module') as typeof import('node:module');
+  const { randomBytes } = require('node:crypto') as typeof import('node:crypto');
+  const { readFileSync } = require('node:fs') as typeof import('node:fs');
+  /* eslint-enable @typescript-eslint/no-require-imports */
+
+  const HERMES_MAGIC = Buffer.from([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f]);
+  const HBC_FILE = '_expo/static/js/android/entry-a5hermes0001.hbc';
+  const SB = ['sb', 'secret', ''].join('_'); // "sb_secret_"
+
+  function resolveHermesc(): string {
+    const fromMobile = createRequire(path.join(repoRoot, 'apps', 'mobile', 'package.json'));
+    const rnPkg = fromMobile.resolve('react-native/package.json');
+    const hcPkg = createRequire(rnPkg).resolve('hermes-compiler/package.json');
+    const bin =
+      process.platform === 'darwin'
+        ? 'osx-bin/hermesc'
+        : process.platform === 'win32'
+          ? 'win64-bin/hermesc.exe'
+          : 'linux64-bin/hermesc';
+    return path.join(path.dirname(hcPkg), 'hermesc', bin);
+  }
+
+  let srcDir: string;
+  beforeEach(() => {
+    srcDir = mkdtempSync(path.join(tmpdir(), 'aiba-hermes-src-'));
+  });
+  afterEach(() => {
+    rmSync(srcDir, { recursive: true, force: true });
+  });
+
+  /** Compiles JS (written outside dist) to `<dist>/<HBC_FILE>`; returns the raw bytes. */
+  function compileHbc(js: string): Buffer {
+    const src = path.join(srcDir, 'entry.js');
+    writeFileSync(src, js, 'utf8');
+    const out = path.join(distDir, HBC_FILE);
+    mkdirSync(path.dirname(out), { recursive: true });
+    const res = spawnSync(resolveHermesc(), ['-emit-binary', '-O', '-out', out, src], {
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(0);
+    const bytes = readFileSync(out);
+    // Fixture sanity: the compiled file really is Hermes bytecode.
+    expect(bytes.subarray(0, 8).equals(HERMES_MAGIC)).toBe(true);
+    return bytes;
+  }
+
+  /** Synthetic key body, real shape: 22 base64url + "_" + 8 base64url; fixed 4-char head. */
+  function keyBody(): string {
+    const rnd = (n: number) => randomBytes(n).toString('base64url').replace(/-/g, 'x').slice(0, n);
+    return `Zq7X${rnd(18)}_${rnd(8)}`;
+  }
+
+  const OTHER_CODE =
+    'var t=globalThis.t||"";var ok=t.startsWith("https://");var cfg={INTERNAL_instrumentRequestInterface:1,retries:3};';
+
+  test('(1) packing false positive: "sb_secret_" literal next to INTERNAL_… identifier → exit 0', () => {
+    const raw = compileHbc(
+      `var k=globalThis.k||"";var a=k.startsWith("${SB}");var b={INTERNAL_instrumentRequestInterface:1};print(a,b);`,
+    );
+    // Precondition (not vacuous): the packed raw bytes do look like a key to the A6 regex.
+    expect(raw.toString('latin1')).toMatch(/sb_secret_[A-Za-z0-9_-]{16,}/);
+    writeCleanBundle();
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.stderr).toBe('');
+    expect(res.status).toBe(0);
+  });
+
+  test('(2) real-shaped key in its own string among other strings → exit 1, redacted', () => {
+    const body = keyBody();
+    compileHbc(`${OTHER_CODE}var k="${SB}${body}";var m="hello world";print(ok,cfg,k,m);`);
+    writeCleanBundle();
+    const res = runCheck(distDir);
+    const out = res.stdout + res.stderr;
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(HBC_FILE));
+    expect(res.stderr).toContain('sb_secret marker "sb_secret_…"');
+    expect(out).not.toContain(body.slice(0, 4));
+    expect(out).not.toContain(body);
+  });
+
+  test('(3) key mid-string → exit 1', () => {
+    const body = keyBody();
+    compileHbc(`${OTHER_CODE}var k="auth ${SB}${body} end";print(ok,cfg,k);`);
+    writeCleanBundle();
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(HBC_FILE));
+    expect(res.stderr).toContain('sb_secret marker');
+    expect(res.stdout + res.stderr).not.toContain(body.slice(0, 4));
+  });
+
+  test('(4) key inside a UTF-16 string → exit 1 (A5 new catch)', () => {
+    const body = keyBody();
+    const raw = compileHbc(`${OTHER_CODE}var k="\\u{1F511} ${SB}${body}";print(ok,cfg,k);`);
+    // Precondition: the key is stored as UTF-16LE, so it is not visible as latin1 text.
+    expect(raw.toString('latin1')).not.toContain(`${SB}${body}`);
+    writeCleanBundle();
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(HBC_FILE));
+    expect(res.stderr).toContain('sb_secret marker');
+    expect(res.stdout + res.stderr).not.toContain(body.slice(0, 4));
+  });
+
+  test('(5) sb_secret_ + 16 × "Q" in a Hermes string → exit 1 (A6 threshold kept)', () => {
+    compileHbc(`${OTHER_CODE}var k="${SB}${'Q'.repeat(16)}";print(ok,cfg,k);`);
+    writeCleanBundle();
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(HBC_FILE));
+    expect(res.stderr).toContain('sb_secret marker');
+  });
+
+  test('(6) key used as an object property name (identifier table) → exit 1', () => {
+    const body = keyBody();
+    compileHbc(`${OTHER_CODE}var o={};o.${SB}${body}=1;print(ok,cfg,o);`);
+    writeCleanBundle();
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(HBC_FILE));
+    expect(res.stderr).toContain('sb_secret marker');
+  });
+
+  describe('(7) other marker types inside Hermes strings', () => {
+    test('service_role literal → exit 1, literal type', () => {
+      compileHbc(`${OTHER_CODE}var r="${['service', 'role'].join('_')}";print(ok,cfg,r);`);
+      writeCleanBundle();
+      const res = runCheck(distDir);
+      expect(res.error).toBeUndefined();
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain(path.basename(HBC_FILE));
+      expect(res.stderr).toContain('literal marker');
+    });
+
+    test('service-role JWT → exit 1, service_role_jwt type, token not printed', () => {
+      const token = buildJwt({ iss: 'supabase-demo', role: ['service', 'role'].join('_'), exp: 1983812996 });
+      compileHbc(`${OTHER_CODE}var j="${token}";print(ok,cfg,j);`);
+      writeCleanBundle();
+      const res = runCheck(distDir);
+      const out = res.stdout + res.stderr;
+      expect(res.error).toBeUndefined();
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain(path.basename(HBC_FILE));
+      expect(res.stderr).toContain('service_role_jwt');
+      expect(out).not.toContain(token);
+      expect(out).not.toContain(token.slice(0, 11));
+    });
+
+    test('sntrys_ token → exit 1, sentry_token type, token not printed', () => {
+      const t = `${['sntry', 's'].join('')}_eyJpYXQiOjE3${'Ab9_+/='.repeat(5)}Xy`;
+      compileHbc(`${OTHER_CODE}var s="${t}";print(ok,cfg,s);`);
+      writeCleanBundle();
+      const res = runCheck(distDir);
+      const out = res.stdout + res.stderr;
+      expect(res.error).toBeUndefined();
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain(path.basename(HBC_FILE));
+      expect(res.stderr).toContain('sentry_token');
+      expect(out).not.toContain(t);
+      expect(out).not.toContain(t.slice(0, 11));
+    });
+
+    test('anon JWT (public) → exit 0', () => {
+      const token = buildJwt({ iss: 'supabase-demo', role: 'anon', exp: 1983812996 });
+      compileHbc(`${OTHER_CODE}var j="${token}";print(ok,cfg,j);`);
+      writeCleanBundle();
+      const res = runCheck(distDir);
+      expect(res.error).toBeUndefined();
+      expect(res.stderr).toBe('');
+      expect(res.status).toBe(0);
+    });
+  });
+
+  test('(8) Hermes magic followed by garbage → exit 1, fails closed', () => {
+    writeCleanBundle();
+    const full = path.join(distDir, HBC_FILE);
+    mkdirSync(path.dirname(full), { recursive: true });
+    writeFileSync(full, Buffer.concat([HERMES_MAGIC, Buffer.from('not hermes bytecode at all '.repeat(8), 'latin1')]));
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(HBC_FILE));
+    expect(res.stderr).toContain('cannot read Hermes string table');
+  });
+
+  test('(9) .hbc-named text file without the magic → raw scan, 16-char key → exit 1', () => {
+    writeCleanBundle();
+    writeDistFile(HBC_FILE, `var k="${SB}${'Q'.repeat(16)}";`);
+    const res = runCheck(distDir);
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(path.basename(HBC_FILE));
+    expect(res.stderr).toContain('sb_secret marker');
+  });
+});
