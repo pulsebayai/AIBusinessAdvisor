@@ -66,7 +66,7 @@ Copy strings (S1–S9, E1–E8) are exact per spec-ux.md. "Today" = route `/` un
 - **AC-29** (FR-8, SM-1) PR CI median wall time ≤ 10 min over the last 10 code PRs (measured, not asserted).
 - **AC-30** (FR-9, SM-6) The hook exits 2 with a reason for each blocked class 1–6 (protected ref, linked supabase write to a non-dev ref, eas update/build to production/staging, eas submit, git push to main incl. force, MCP write tools on a non-dev project) and **fails closed** when the ref is unknown.
 - **AC-31** (FR-9, SM-6) The hook exits 0 for the dev equivalents: `supabase db push` to the dev ref, `db reset --local`, `eas update --channel dev`, `git push origin feat/…`, MCP `execute_sql` on the dev ref.
-- **AC-32** (FR-9) `.claude/settings.json` sets model `claude-opus-5-5` and wires the hook for `Bash` and `mcp__Supabase__.*`. 7 agent files exist, each with `model: claude-opus-5-5`. Verifier has no Edit/Write, and reviewer has only Read/Grep/Glob. `REVIEW.md` and `sdlc/releases/_template.md` exist.
+- **AC-32** (FR-9) `.claude/settings.json` sets model `claude-opus-5-5` and wires the hook for `Bash` and `mcp__.*` (A2: every MCP tool; the hook decides which are Supabase). 7 agent files exist, each with `model: claude-opus-5-5`. Verifier has no Edit/Write, and reviewer has only Read/Grep/Glob. `REVIEW.md` and `sdlc/releases/_template.md` exist.
 
 **Accessibility and layout (web build; native → 01b)**
 - **AC-33** (A11Y-1, A11Y-7) Tab order is header → content → primary → secondary. Focus is visible, and Enter submits. The open menu traps focus, and Esc closes it and returns focus to ☰.
@@ -119,10 +119,13 @@ create schema app; create schema metrics; create schema cdm; create schema src_t
 revoke all on schema app, metrics, cdm, src_tally from public;
 grant usage on schema app, metrics to authenticated, service_role;
 grant usage on schema cdm, src_tally to service_role;
-alter default privileges in schema metrics revoke execute on functions from public;
-alter default privileges in schema app     revoke execute on functions from public;
+-- A1 (amended 2026-12-20): per-schema `alter default privileges in schema … revoke` is a no-op
+-- (per-schema defaults can only add to the global ones), so the revoke is global for role postgres.
+alter default privileges for role postgres revoke execute on functions from public;
 ```
-Down: `drop schema src_tally, cdm, metrics, app cascade;`
+Down: `alter default privileges for role postgres grant execute on functions to public; drop schema src_tally, cdm, metrics, app cascade;`
+
+*Scope of the A1 statement.* It changes only functions (and procedures) created **after** it by role `postgres` (all our migrations), in any schema; nothing existing changes. Functions owned by `supabase_admin`, `supabase_auth_admin`, `supabase_storage_admin` (auth, storage, realtime, Supabase extensions) keep their own defaults. In `public`, Supabase's per-schema defaults for `postgres` still grant EXECUTE to `anon`, `authenticated`, `service_role`, so only the pseudo-role PUBLIC (and any role not named there, e.g. later `metrics_job`) needs an explicit grant — which is the intended least-privilege behaviour. A later `create extension` run by `postgres` gets functions without PUBLIC EXECUTE; the feature adding it grants what it needs. **Rule for every migration (01a and later):** keep the explicit `revoke execute … from public, anon` + `grant execute … to <roles>` right after each `create function` (as M2/M3 already do), so a function's privileges never depend on the default alone. Trigger functions (e.g. `app.set_updated_at`) need no EXECUTE grant: EXECUTE is checked at `create trigger` by the owner, not when the trigger fires.
 
 **M2 `20261220000200_tenancy.sql`**
 ```sql
@@ -183,32 +186,41 @@ grant execute on function metrics.today_header(uuid) to authenticated;
 ```
 `freshness_status` domain for later features: `not_synced | fresh | stale | being_checked`; 01a only returns `not_synced`. Down: `drop function metrics.today_header(uuid);`
 
-**`supabase/config.toml` (non-default keys only)**
-```toml
-[api]
-schemas = ["metrics"]                 # never src_*, cdm added only for approved views (03/04)
-extra_search_path = ["extensions"]
-[db]
-major_version = 17
-[db.seed]
-sql_paths = ["../fixtures/nexa/seed.sql"]
-[auth]
-site_url = "http://127.0.0.1:8081"
-enable_signup = true
-[auth.email]
-enable_signup = true
-enable_confirmations = false
-otp_length = 6
-otp_expiry = 600
-max_frequency = "60s"
-[auth.email.template.magic_link]
-subject = "Your AI Business Advisor sign-in code"
-content_path = "./templates/otp.html"   # must contain {{ .Token }}
-[local_smtp]                            # Mailpit; CLI < 2.108 called this [inbucket]
-enabled = true
-port = 54324
+**`supabase/config.jsonc` (A3, amended 2026-12-20; non-default keys only)** — Supabase CLI 3.7.0 `supabase init` writes `config.jsonc`; the builder runs `supabase init` with the pinned CLI and edits these keys in the generated file (keeping its comments). No `config.toml` (3.7.0 still reads TOML and offers `supabase config convert`, but `init --force` deletes it, and one file avoids drift). Check with `supabase config validate` (must report `valid: true`).
+```jsonc
+{
+  "api": {
+    "schemas": ["metrics"],              // never src_*; cdm added only for approved views (03/04)
+    "extra_search_path": ["extensions"]
+  },
+  "db": {
+    "major_version": 17,
+    "seed": { "enabled": true, "sql_paths": ["../fixtures/nexa/seed.sql"] }   // relative to supabase/
+  },
+  "auth": {
+    "site_url": "http://127.0.0.1:8081",
+    "enable_signup": true,
+    // C6: local/CI only — raised so e2e sign-ins are not throttled. Hosted limits are set in
+    // the dashboard (01b) and are NOT taken from this file. E5 is unit-tested with a mocked 429.
+    "rate_limit": { "email_sent": 1000 },
+    "email": {
+      "enable_signup": true,
+      "enable_confirmations": false,
+      "otp_length": 6,
+      "otp_expiry": 600,
+      "max_frequency": "60s",
+      "template": {
+        "magic_link": {
+          "subject": "Your AI Business Advisor sign-in code",
+          "content_path": "./supabase/templates/otp.html"   // relative to the project root; must contain {{ .Token }}
+        }
+      }
+    }
+  },
+  "local_smtp": { "enabled": true, "port": 54324 }   // Mailpit web UI/API
+}
 ```
-[Likely] keys and defaults per the CLI config reference (checked 2026-12-20); the builder confirms against the pinned CLI with `supabase start`. GraphQL stays unexposed (`graphql_public` not in `schemas`).
+[Certain] Verified 2026-12-20 with CLI 3.7.0 in a throwaway `supabase init` + `supabase config validate`: these keys are accepted; `content_path` resolves from the project root (`./templates/otp.html` is rejected); `api.schemas`, `db.seed.sql_paths`, `local_smtp` keep their names. [Likely] `auth.email.enable_signup` exists as in the TOML reference; the builder drops it if `validate` flags it (`auth.enable_signup` is the one that matters). GraphQL stays unexposed (`graphql_public` not in `schemas`).
 
 ## Existing code affected
 None (new product).
@@ -225,7 +237,7 @@ None (new product).
 ## Repo & tooling layout
 - **Monorepo: npm workspaces** (`apps/*`, `packages/*`). Matches the `npm run` commands in CLAUDE.md, needs no extra tool, and Expo supports it without hoisting config [Likely]. No Turborepo. Node **24 LTS** (`.nvmrc`, `engines.node ">=24.3"`); Expo SDK 58 needs ≥ 22.13 / ≥ 24.3 [Certain, SDK 58 changelog].
 - **Expo SDK 58** (stable since 2026-10-15, RN 0.88; SDK 59 is beta [Certain]). `app.json`: `web.output = "single"`. SDK 58 defaults Expo Router to `"server"` [Certain], and a static SPA is what Playwright serves. Routes: `app/_layout.tsx`, `app/(auth)/sign-in.tsx`, `app/(app)/_layout.tsx` (guard), `app/(app)/index.tsx` (Today).
-- **Layout:** `apps/mobile/`, `packages/shared/`, `supabase/{config.toml,migrations/,rollbacks/,templates/otp.html,tests/}`, `fixtures/nexa/`, `e2e/`, `tests/hooks/`, `scripts/`, `.claude/`, `.github/workflows/ci.yml`, `REVIEW.md`, `sdlc/releases/_template.md`, `eslint.config.js` (flat, `eslint-config-expo/flat`), root `jest.config.js` (projects: `apps/mobile` preset `jest-expo`, `packages/shared` preset `ts-jest`, `tests/hooks` node), `playwright.config.ts`. `supabase` CLI is a pinned exact devDependency; `supabase/setup-cli` in CI uses the same version.
+- **Layout:** `apps/mobile/`, `packages/shared/`, `supabase/{config.jsonc,migrations/,rollbacks/,templates/otp.html,tests/}`, `fixtures/nexa/`, `e2e/`, `tests/hooks/`, `scripts/`, `.claude/`, `.github/workflows/ci.yml`, `REVIEW.md`, `sdlc/releases/_template.md`, `eslint.config.js` (flat, `eslint-config-expo/flat`), root `jest.config.js` (projects: `apps/mobile` preset `jest-expo`, `packages/shared` preset `ts-jest`, `tests/hooks` node), `playwright.config.ts`. `supabase` CLI is a pinned exact devDependency; `supabase/setup-cli` in CI uses the same version.
 - **Root scripts** (each exits non-zero on failure):
   | script | runs |
   |---|---|
@@ -250,7 +262,7 @@ None (new product).
   { "model": "claude-opus-5-5",
     "hooks": { "PreToolUse": [
       { "matcher": "Bash", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/production-gate.sh" }] },
-      { "matcher": "mcp__Supabase__.*", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/production-gate.sh" }] } ] },
+      { "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/production-gate.sh" }] } ] },
     "permissions": { "deny": ["Bash(eas submit:*)", "Bash(git push origin main:*)"] } }
   ```
 - **`production-gate.sh`**: a 2-line wrapper → `exec node "$(dirname "$0")/production-gate.mjs"` (no jq dependency). It reads hook JSON on stdin and blocks with **exit 2** plus a reason on stderr [Certain: exit 2 blocks PreToolUse]. Refs come from `.claude/hooks/refs.json` `{ "dev": ["yyzwkuhxkuodzpatpkfc"] }`; any other ref is blocked (fail closed), so the Tally sync ref never needs to be written in this public repo; staging/prod refs are added there when created. Blocked:
@@ -259,7 +271,10 @@ None (new product).
   3. `eas update` with `--channel|--branch` `production` or `staging`; `eas build --profile production`.
   4. `eas submit` (any).
   5. `git push` whose refspec targets `main` (`main`, `HEAD:main`, `:main`, `refs/heads/main`) or a bare `git push` while `git branch --show-current` = `main`; any `--force`/`-f` to main.
-  6. MCP: `mcp__Supabase__(apply_migration|execute_sql|deploy_edge_function|create_edge_function_secret|merge_branch|reset_branch|rebase_branch|delete_branch|pause_project|restore_project)` when `tool_input.project_id` is not in `dev`. The connected Supabase account also holds unrelated prod projects [Certain, checked].
+  6. MCP (A2, amended 2026-12-20): any Supabase MCP server, whatever its name or case — `mcp__Supabase__*`, `mcp__supabase__*`, `mcp__Supabase_ee297c89__*`, `mcp__SUPABASE_<suffix>__*`. The hook parses the tool name with
+     `SUPABASE_TOOL = /^mcp__([A-Za-z0-9-]*supabase[A-Za-z0-9_-]*?)__([A-Za-z0-9_]+)$/i` (group 1 = server, group 2 = tool; the lazy server part stops at the first `__`). A name that does not match is not Supabase → exit 0. For a match, the tool is a **read** only if it matches
+     `SUPABASE_READ = /^(list_[a-z0-9_]+|get_[a-z0-9_]+|search_docs|generate_typescript_types|query_logs|submit_feedback|delete_feedback)$/i`;
+     **every other tool is a write** (fail closed for tools added later). Known writes today: `apply_migration`, `execute_sql`, `run_notebook` (can run non-read SQL), `create_notebook`, `delete_notebook`, `deploy_edge_function`, `create_edge_function_secret`, `create_branch`, `merge_branch`, `reset_branch`, `rebase_branch`, `delete_branch`, `pause_project`, `restore_project`, `create_project`. A write is allowed only when `tool_input.project_id` is a string in `dev`; missing/empty/non-string `project_id` → blocked (so branch tools that take only `branch_id`, and org-level `create_project`, are always blocked from dev sessions — intended). The connected Supabase accounts also hold unrelated prod projects [Certain, checked].
   Allowed dev equivalents: `supabase db push` linked to the dev ref, `supabase db reset --local`, `eas update --channel dev`, `git push origin feat/...`, MCP `execute_sql` on the dev ref. Tester covers all of these in `tests/hooks/production-gate.test.ts` (spawns the hook with JSON fixtures).
 - **`.claude/agents/`**: `sdlc-planner.md`, `sdlc-architect.md`, `sdlc-designer.md`, `sdlc-tester.md`, `sdlc-builder.md`, `sdlc-verifier.md`, `sdlc-reviewer.md`, each `model: claude-opus-5-5`. Verifier: tools `Read, Grep, Glob, Bash` (runs the 6 commands; no Edit/Write). Reviewer: `Read, Grep, Glob`. Builder's and tester's prompts carry the test-path boundary from architecture.md.
 
@@ -338,12 +353,12 @@ Flow: Launch → (session?) → no: **Sign-in** → **OTP** → membership count
 2. **Postgres roles:** `app_reader` = Supabase `authenticated`. `replica_writer`/`cdm_mapper`/`metrics_job` are created by 02/03/04.
 3. **Exposed schemas = `["metrics"]` only.** `public` and `graphql_public` are not exposed. `cdm` views are exposed only when a feature spec approves them.
 4. **Tooling:** npm workspaces, Node 24, Expo SDK 58 with `web.output: "single"`. Migrations are forward-only with hand-run rollback files. `ci-gate` is the single required check.
-5. The production gate also covers Supabase MCP tools, not only Bash.
+5. The production gate also covers Supabase MCP tools, not only Bash — every MCP tool goes through the hook (`mcp__.*`), which recognises any Supabase server name and treats unknown Supabase tools as writes (A2).
 
 ## Risks & areas of concern
 - **Seeding auth users** (`auth.users` + `auth.identities` rows in the fixture) depends on GoTrue's internal columns and can break on CLI upgrades [Likely]. Mitigation: one pgTAP smoke test that the fixture users exist, and the CLI is pinned.
 - **10-min CI target:** 3 parallel `supabase start` jobs each pull images (~1–3 min) [Likely]. Expo export of web + android adds ~1–2 min. If over budget: drop `-p android` from PR `build` (keep it nightly), or cache Docker images.
-- **Hosted vs local config drift:** hosted dev's exposed schemas, OTP template and SMTP are set in the dashboard / `supabase config push`, not by `config.toml` alone [Uncertain]. The 01b nightly hosted checks cover this.
+- **Hosted vs local config drift:** hosted dev's exposed schemas, OTP template and SMTP are set in the dashboard / `supabase config push`, not by `config.jsonc` alone [Uncertain]. The 01b nightly hosted checks cover this.
 - **Web is a proxy for native:** Playwright proves the web build only; native auth storage and AppState refresh go unproven until Maestro (01b). Native tokens sit unencrypted in AsyncStorage; acceptable for dev, revisit before the pilot.
 - **Expo Router rework in SDK 58** (some APIs moved or were removed [Certain]): older examples will mislead the builder; follow SDK 58 docs only.
 - **Hook bypass:** a determined agent can evade string matching (scripts, aliases). Branch protection on main and the absence of staging/prod credentials in dev sessions are the real controls; the hook is a guard rail.
@@ -355,7 +370,7 @@ Flow: Launch → (session?) → no: **Sign-in** → **OTP** → membership count
 - C3 Today route stays `/`; UX-AC-1 uses `/`.
 - C4 removed membership: client stores last business id; if it no longer resolves, show E7.
 - C5 wrong vs expired code: if Supabase returns one error, show one merged message "Code is wrong or expired. Request a new one."
-- C6 raise local/CI `[auth.rate_limit] email_sent` in config.toml; E5 tested by unit test with a mocked 429.
+- C6 raise local/CI `auth.rate_limit.email_sent` in config.jsonc (A3; was `[auth.rate_limit]` in config.toml); E5 tested by unit test with a mocked 429.
 - C7 PR gate = mean of 20 runs < 50 ms; true p95 nightly in 01b.
 - C8 "Sector not set" chip dropped.
 - C9 Jest node project covers `tests/**`.
@@ -381,3 +396,10 @@ Flow: Launch → (session?) → no: **Sign-in** → **OTP** → membership count
 
 ## Out of scope
 See intent.md. Regression workflow, smoke suite, Sentry, hosted dev deploy and EAS → 01b.
+
+## Amendments (2026-12-20)
+Architect, on the feature branch holding the architecture + schema locks. Each is written in place above.
+- **A1 — M1 default privileges (tester step-3 finding).** Replaced the two no-op `alter default privileges in schema app|metrics revoke execute on functions from public` with `alter default privileges for role postgres revoke execute on functions from public;`. Down adds `alter default privileges for role postgres grant execute on functions to public;`. Per-function `revoke … from public, anon` / `grant` after every `create function` stays mandatory (belt and braces). Side effects reviewed under M1 (Supabase-managed roles untouched; `public` keeps Supabase's grants to anon/authenticated/service_role). `supabase/tests/01_schemas_test.sql` is unchanged.
+- **A2 — F1 production gate covers every Supabase MCP server (Raja approved 2026-12-20).** `.claude/settings.json` MCP matcher `mcp__Supabase__.*` → `mcp__.*`. Hook class 6 uses `SUPABASE_TOOL` (case-insensitive, any server suffix) and a read allowlist `SUPABASE_READ`; every other Supabase tool is a write and needs `project_id` in `dev`. Changes AC-32 (matcher pin) and adds AC-30/31 cases: tester adds fixtures for `mcp__Supabase_ee297c89__execute_sql` and `apply_migration` (non-dev → 2, dev → 0), `mcp__supabase__execute_sql` (lowercase), an unknown future tool (e.g. `mcp__Supabase__drop_everything` non-dev → 2), `run_notebook` non-dev → 2, `get_project`/`list_tables` on any ref → 0, and a non-Supabase MCP tool (e.g. `mcp__Gmail__send_message`) → 0. Changing the AC-32 pin needs Raja's OK (given with the F1 approval).
+- **A3 — CLI config format.** Supabase CLI 3.7.0 writes `supabase/config.jsonc`; the spec's TOML block is translated to JSONC (same keys; C6 rate-limit note kept as a comment; `content_path` fixed to `./supabase/templates/otp.html`, project-root relative). Layout, risk and C6 text now name `config.jsonc`.
+
