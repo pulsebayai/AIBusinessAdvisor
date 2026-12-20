@@ -1,4 +1,10 @@
-import { defineConfig, devices } from '@playwright/test';
+// Type-only import from @playwright/test plus `devices` from playwright-core: the config never loads
+// @playwright/test at run time, so governance tests can load it more than once in one process
+// (@playwright/test throws on a second require).
+import type { PlaywrightTestConfig, Project } from '@playwright/test';
+import { devices } from 'playwright-core';
+
+import { isHostedTarget } from './e2e/helpers/target';
 
 // Step 10 (plan): api, setup, web and smoke projects (01b: + local-selftest); the web build is exported with the
 // local stack's EXPO_PUBLIC_* values and served as a static SPA. Export the env first:
@@ -9,10 +15,22 @@ const supabaseUrl =
 const publishableKey =
   process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.PUBLISHABLE_KEY ?? '';
 
+// 01b AC-20: E2E_TARGET ≠ local (dev/staging/prod) = hosted mode: no traces or videos (they could hold
+// codes or tokens), `@local-only` tests (Mailpit, real sends) excluded, `e2e/hosted/**` included.
+// Local: `@hosted-only` tests excluded. An unknown E2E_TARGET throws (fail closed).
+const hosted = isHostedTarget();
+
 // Optional browser override for sandboxed sessions (set in the shell, never a path in this file).
 const executablePath = process.env.PW_CHROMIUM_EXECUTABLE;
 
-export default defineConfig({
+const localSelftest: Project = {
+  name: 'local-selftest',
+  testDir: './e2e/smoke',
+  testMatch: /write-guard\.selftest\.spec\.ts/,
+  use: { ...devices['Desktop Chrome'] },
+};
+
+const config: PlaywrightTestConfig = {
   testDir: './e2e',
   outputDir: 'test-results',
   globalSetup: './e2e/global-setup.ts',
@@ -20,6 +38,7 @@ export default defineConfig({
   // A7: on CI a test that passes only on retry fails the run; the retry stays for diagnosis.
   failOnFlakyTests: !!process.env.CI,
   fullyParallel: false,
+  grepInvert: hosted ? /@local-only/ : /@hosted-only/,
   reporter: [
     ['list'],
     ['junit', { outputFile: 'reports/junit/e2e.xml' }],
@@ -27,6 +46,7 @@ export default defineConfig({
   ],
   use: {
     baseURL,
+    ...(hosted ? { trace: 'off' as const, video: 'off' as const } : {}),
     ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   projects: [
@@ -43,7 +63,9 @@ export default defineConfig({
     {
       name: 'web',
       testDir: './e2e',
-      testIgnore: ['**/api/**', '**/smoke/**', '**/hosted/**', '**/*.setup.ts'],
+      testIgnore: hosted
+        ? ['**/api/**', '**/smoke/**', '**/*.setup.ts']
+        : ['**/api/**', '**/smoke/**', '**/hosted/**', '**/*.setup.ts'],
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'] },
     },
@@ -56,13 +78,8 @@ export default defineConfig({
       testIgnore: /selftest/,
       use: { ...devices['Desktop Chrome'] },
     },
-    // 01b AC-22: the write guard's self-test; local only, never part of `smoke`.
-    {
-      name: 'local-selftest',
-      testDir: './e2e/smoke',
-      testMatch: /write-guard\.selftest\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'] },
-    },
+    // 01b AC-22: the write guard's self-test; local only (it sends writes), never part of `smoke`.
+    ...(hosted ? [] : [localSelftest]),
   ],
   webServer: {
     command: 'npm run build:web && npx serve -s apps/mobile/dist -l 8081',
@@ -72,6 +89,11 @@ export default defineConfig({
     env: {
       EXPO_PUBLIC_SUPABASE_URL: supabaseUrl,
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: publishableKey,
+      // 01b: Sentry only when the run provides it (hosted e2e on dev); unset locally and in PR CI.
+      ...(process.env.EXPO_PUBLIC_APP_ENV ? { EXPO_PUBLIC_APP_ENV: process.env.EXPO_PUBLIC_APP_ENV } : {}),
+      ...(process.env.EXPO_PUBLIC_SENTRY_DSN ? { EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN } : {}),
     },
   },
-});
+};
+
+export default config;
