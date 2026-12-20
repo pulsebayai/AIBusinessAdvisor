@@ -236,3 +236,32 @@ describe('regression-summary excluded @local-only count (AC-30, A1)', () => {
     expect(suiteRows(r.stdout, 'local-only')).toEqual([]);
   });
 });
+
+/**
+ * 01b A7: smoke mode uploads only `smoke-reports` (Playwright JUnit `reports/junit/e2e.xml`), so the
+ * summary job's artifacts dir holds `smoke-reports/e2e.xml` alone. The script must summarise it
+ * (exit 0, Env = target) without any fallback. Fixture kept apart from `fixtures/junit` (like
+ * `junit-broken`) so the good-set row counts above stay unchanged.
+ */
+describe('regression-summary on a smoke-only artifacts dir (01b A7)', () => {
+  const smokeDir = path.join(repoRoot, 'fixtures', 'junit-smoke-only');
+
+  test('only smoke-reports/e2e.xml with --target prod --mode smoke → exit 0, one suite row with Env prod', () => {
+    expect(existsSync(path.join(smokeDir, 'smoke-reports', 'e2e.xml'))).toBe(true);
+    const res = spawnSync(
+      process.execPath,
+      [script, smokeDir, '--run-url', RUN_URL, '--target', 'prod', '--mode', 'smoke', '--sha', SHA],
+      { cwd: repoRoot, encoding: 'utf8', timeout: 20_000 },
+    );
+    expect(res.stderr).toBe('');
+    expect(res.status).toBe(0);
+    for (const s of ['prod', 'smoke', SHA, RUN_URL]) expect(res.stdout).toContain(s);
+    const rows = res.stdout
+      .split('\n')
+      .filter((l) => l.trim().startsWith('|'))
+      .map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()))
+      .filter((cells) => cells.length >= 6 && cells.slice(-4).every((c) => /^\d+$/.test(c)));
+    expect(rows).toEqual([['smoke-reports/e2e.xml', 'prod', '3', '0', '1', '0']]);
+    expect(res.stdout).toMatch(/^[^\n]*Excluded @local-only tests: not reported[^\n]*$/m);
+  });
+});

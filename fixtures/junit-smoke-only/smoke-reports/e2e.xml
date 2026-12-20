@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic Playwright JUnit for a smoke-only run (01b A7). No real hosts, refs or emails. -->
+<testsuites name="" tests="4" failures="0" errors="0" time="1.2">
+  <testsuite name="smoke.spec.ts" tests="4" failures="0" errors="0" skipped="1" time="1.2" timestamp="2026-12-20T21:30:00">
+    <testcase classname="smoke.spec.ts" name="smoke: API health" time="0.20"></testcase>
+    <testcase classname="smoke.spec.ts" name="smoke: auth redirect" time="0.30"></testcase>
+    <testcase classname="smoke.spec.ts" name="smoke: anon RLS denial" time="0.30"></testcase>
+    <testcase classname="smoke.spec.ts" name="smoke: optional check" time="0.00">
+      <skipped/>
+    </testcase>
+  </testsuite>
+</testsuites>

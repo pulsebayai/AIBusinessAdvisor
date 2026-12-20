@@ -292,7 +292,7 @@ function runningJobs(wf: Workflow, sc: Scenario, outputsFor: (job: string) => Re
 const REGRESSION_JOBS = ['preflight', 'canary', 'static', 'prepare', 'hosted-checks', 'db', 'e2e', 'smoke', 'summary', 'notify'];
 const SMOKE_JOBS = ['notify', 'preflight', 'smoke', 'summary'];
 const FULL_JOBS = [...SMOKE_JOBS, 'static', 'prepare', 'hosted-checks', 'db', 'e2e'].sort();
-const ARTIFACTS = ['static-junit', 'db-junit', 'e2e-reports', 'hosted-reports', 'regression-summary'];
+const ARTIFACTS = ['static-junit', 'db-junit', 'e2e-reports', 'hosted-reports', 'smoke-reports', 'regression-summary'];
 const DEPLOY_JOBS = ['changes', 'preflight', 'migrate', 'drift', 'app'];
 
 const dispatch = (target: string, mode: string, canary: boolean): Scenario => ({
@@ -545,6 +545,20 @@ describe('AC-10: regression.yml job graph', () => {
     expect(run).toMatch(/GITHUB_STEP_SUMMARY/);
   });
 
+  test('summary (A7): always runs the script; no PREFLIGHT_RESULT/SMOKE_RESULT fallback; summary.md written only by --out', () => {
+    const job = wf().jobs?.summary;
+    const text = JSON.stringify(job ?? {});
+    expect(text).not.toMatch(/SMOKE_RESULT/);
+    expect(text).not.toMatch(/PREFLIGHT_RESULT/);
+    const run = runText(job);
+    expect(run).toMatch(/--out summary\.md/);
+    // no other writer of summary.md (redirect or tee); reading it (cat summary.md >> …) is fine
+    expect(run).not.toMatch(/(>>?|\btee(\s+-a)?)\s*["']?summary\.md/);
+    // the script call is not behind a mode check
+    expect(run).not.toMatch(/\$\{?MODE\}?"?\s*=+\s*"?smoke/);
+    expect(run).not.toMatch(/inputs\.mode/);
+  });
+
   test('prepare: purge (no flags) before loading fixtures/hosted/tenancy.sql with native_email', () => {
     const run = runText(wf().jobs?.prepare);
     const purge = run.search(/purge-test-data\.mjs --target dev|purge:dev/);
@@ -609,7 +623,7 @@ describe('AC-11 (static): regression.yml artifacts', () => {
         .map((s) => ({ job, name: String(s.with?.name ?? ''), path: String(s.with?.path ?? ''), retention: s.with?.['retention-days'] })),
     );
 
-  test('upload names are exactly static-junit, db-junit, e2e-reports, hosted-reports, regression-summary (no maestro-reports)', () => {
+  test('upload names are exactly static-junit, db-junit, e2e-reports, hosted-reports, smoke-reports, regression-summary (no maestro-reports)', () => {
     expect(uploads().map((u) => u.name).sort()).toEqual([...ARTIFACTS].sort());
   });
 
@@ -629,6 +643,34 @@ describe('AC-11 (static): regression.yml artifacts', () => {
     expect(by['static-junit']?.job).toBe('static');
     expect(by['db-junit']?.job).toBe('db');
   });
+
+  test('smoke-reports (A7): uploaded by smoke with if: always(), path reports/junit/e2e.xml only (no HTML report)', () => {
+    const steps = stepsOf(load('regression.yml').jobs?.smoke).filter(
+      (s) => (s.uses ?? '').startsWith('actions/upload-artifact@') && s.with?.name === 'smoke-reports',
+    );
+    expect(steps).toHaveLength(1);
+    const step = steps[0];
+    expect(String(step.if ?? '')).toMatch(/always\(\)/);
+    const p = String(step.with?.path ?? '');
+    expect(covers(p, 'reports/junit/e2e.xml')).toBe(true);
+    expect(covers(p, 'reports/playwright-html/index.html')).toBe(false);
+    expect(covers(p, 'test-results/trace.zip')).toBe(false);
+    expect(step.with?.['retention-days']).toBe(90);
+    expect(JSON.stringify(step)).not.toMatch(/secrets\./);
+  });
+
+  test.each([dispatch('dev', 'smoke', false), dispatch('staging', 'smoke', false), dispatch('prod', 'smoke', false)])(
+    'A7: $label uploads exactly smoke-reports + regression-summary (running jobs only)',
+    (sc) => {
+      const w = load('regression.yml');
+      const running = new Set(runningJobs(w, sc, regressionOutputs(sc)));
+      const names = uploads()
+        .filter((u) => running.has(u.job))
+        .map((u) => u.name)
+        .sort();
+      expect(names).toEqual(['regression-summary', 'smoke-reports']);
+    },
+  );
 });
 
 // ================================================================== deploy-dev.yml (AC-3, AC-4, AC-6, AC-10 group)

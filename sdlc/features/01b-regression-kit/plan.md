@@ -433,3 +433,15 @@ Architecture lock is HELD by 01b: roadmap.md on main says "Architecture lock: 01
 - Assumptions: [Likely] upload-artifact with a single-file path stores it at the artifact root, so the summary row reads `smoke-reports/e2e.xml`; staging EAS environment name `preview` (01c confirms).
 - Open issues: the hosted-host exposure risk (spec Risks) needs a choice before the first staging/prod smoke (01c or release). Roadmap untouched.
 - Next: tester — step 7a tests; then builder — step 7a (`regression.yml`, `sdlc/releases/README.md`); verifier — steps 5a–8 incl. 7a.
+
+#### tester · step 7a tests (A7 smoke evidence) · 2026-12-20
+- Read: CLAUDE.md (+ product, architecture, roadmap), 01b spec.md A7 + AC-11/AC-31, plan.md step 7a and architect A7 entry (ed2c8a6), `.github/workflows/regression.yml` (smoke, summary), `tests/governance/workflows.test.ts`, `tests/scripts/regression-summary.test.ts`.
+- Produced (SHA: the `test: 01b step 7a smoke evidence` commit carrying this entry):
+  - `tests/governance/workflows.test.ts`: `ARTIFACTS` gains `smoke-reports` and the AC-11 "exactly" test title names six (the only changed assertion; reworded by A7, which changes the AC-11 list). Added: summary (A7) test (no `SMOKE_RESULT`/`PREFLIGHT_RESULT` in the job; `--out summary.md` present; no other `>`/`>>`/`tee` writer of `summary.md`; no mode check around the script); `smoke-reports` owner test (job `smoke`, one upload, `if: always()`, path covers `reports/junit/e2e.xml`, not `reports/playwright-html/index.html` or `test-results/`, 90 days, no secrets); per-scenario test: dev/staging/prod smoke dispatches upload exactly `smoke-reports` + `regression-summary`.
+  - `tests/scripts/regression-summary.test.ts`: smoke-only case (`--target prod --mode smoke` → exit 0, empty stderr, one row `smoke-reports/e2e.xml | prod | 3 | 0 | 1 | 0`, `Excluded @local-only tests: not reported`).
+  - Fixture `fixtures/junit-smoke-only/smoke-reports/e2e.xml` (synthetic Playwright JUnit, 3 pass + 1 skip). **Deviation from A7 path** (`fixtures/junit/smoke-only/…`): a file under `fixtures/junit` joins the good set, adds a second row matching `e2e` and breaks the existing good-set row tests; kept apart like `fixtures/junit-broken`. Architect may note it in the spec.
+- Red run (`npx jest tests/governance/workflows tests/scripts/regression-summary`): 6 failed / 82 passed. Expected reasons: upload list lacks `smoke-reports` (AC-11 exactly, owner test length 0, three smoke-dispatch cases); summary job contains `SMOKE_RESULT` (fallback present). **Flagged green before code:** the regression-summary smoke-only case (script unchanged per A7 point 5), as the plan predicted. Lint and typecheck clean.
+- State: step 7a tests done; builder work pending.
+- Assumptions: [Likely] upload-artifact stores the single file at the artifact root (`smoke-reports/e2e.xml`), per the architect entry.
+- Open issues: fixture path deviation above.
+- Next: builder — step 7a (`regression.yml` smoke upload + remove the summary fallback; `sdlc/releases/README.md` prod-smoke step 4 sentence).
