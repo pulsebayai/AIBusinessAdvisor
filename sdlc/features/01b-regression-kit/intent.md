@@ -64,9 +64,10 @@ Raja (failure notices, release sign-off, account setup). Owners on the dev build
 | 4 | Dev URL + publishable key (build env; public in the bundle anyway) | variables `DEV_SUPABASE_URL`, `DEV_SUPABASE_PUBLISHABLE_KEY` + EAS env (dev) |
 | 5 | Expo account, EAS project, access token | secret `EXPO_TOKEN` (project id goes in `app.json`, public) |
 | 6 | Sentry org + project (React Native), DSN, auth token for source maps | variable `SENTRY_DSN` (+ EAS env), secret `SENTRY_AUTH_TOKEN`, variables `SENTRY_ORG`, `SENTRY_PROJECT` |
-| 7 | SMTP provider (e.g. Resend) + verified domain | key entered in the Supabase dev dashboard (Auth → SMTP), not in GitHub or the repo |
+| 7 | AWS SES (Raja's existing account, D2): verified sending domain + SES SMTP credentials (region endpoint `email-smtp.<region>.amazonaws.com`, port 587, IAM user limited to `ses:SendRawEmail`); production access or verified recipients if still in the sandbox | entered in the Supabase dev dashboard only (Auth → SMTP), never in GitHub, EAS or the repo |
 | 8 | Failure-notification channel (see Q1) | none if GitHub issue/email; else secret `REGRESSION_WEBHOOK_URL` |
 | 9 | Branch protection on `main` requiring `ci-gate` (carried from 01a) | repo setting |
+| — | Final names and scopes: spec.md "API / interfaces → GitHub configuration" supersedes rows 1–6 and 8 (GitHub Environment `dev`; no webhook secret, decision 1). plan.md Phase 2 says which step needs which item | — |
 | — | Later (not 01b): staging/prod projects and their `STAGING_*` / `PROD_*` secrets; Apple Developer before the R1 gate | — |
 
 ## Decisions (Raja, 2026-12-20: approved with the planner's recommendations)
