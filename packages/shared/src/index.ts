@@ -1,2 +1,9 @@
-// @aiba/shared — shared types for the app and backend. Exports are added from step 6.
-export {};
+// @aiba/shared — shared types for the app and backend.
+export type { Database, Json } from './database.types';
+export {
+  toTodayHeader,
+  type FreshnessStatus,
+  type MemberRole,
+  type TodayHeader,
+  type TodayHeaderRow,
+} from './today';
