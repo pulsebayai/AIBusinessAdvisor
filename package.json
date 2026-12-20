@@ -15,6 +15,7 @@
     "test": "jest --ci",
     "test:db": "supabase db reset --local && supabase db lint --local --schema app,metrics,cdm,src_tally --level error --fail-on error && supabase test db",
     "test:e2e": "playwright test",
+    "test:smoke": "playwright test --project=smoke",
     "build": "npm run build --workspaces --if-present",
     "build:web": "npm run build:web -w apps/mobile",
     "gen:types": "supabase gen types typescript --local --schema metrics > packages/shared/src/database.types.ts",

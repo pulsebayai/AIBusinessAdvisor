@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Step 10 (plan): api, setup, web and smoke projects; the web build is exported with the
+// Step 10 (plan): api, setup, web and smoke projects (01b: + local-selftest); the web build is exported with the
 // local stack's EXPO_PUBLIC_* values and served as a static SPA. Export the env first:
 //   set -a; eval "$(npx supabase status -o env)"; set +a
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8081';
@@ -43,13 +43,24 @@ export default defineConfig({
     {
       name: 'web',
       testDir: './e2e',
-      testIgnore: ['**/api/**', '**/smoke/**', '**/*.setup.ts'],
+      testIgnore: ['**/api/**', '**/smoke/**', '**/hosted/**', '**/*.setup.ts'],
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'] },
     },
+    // 01b AC-21: read-only smoke suite for any target; no `setup` dependency (no admin key,
+    // no Mailpit). Every spec runs under the AC-22 write guard.
     {
       name: 'smoke',
+      testDir: './e2e',
+      testMatch: [/smoke\/.*\.spec\.ts/, /api\/exposure\.spec\.ts/],
+      testIgnore: /selftest/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    // 01b AC-22: the write guard's self-test; local only, never part of `smoke`.
+    {
+      name: 'local-selftest',
       testDir: './e2e/smoke',
+      testMatch: /write-guard\.selftest\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
   ],
