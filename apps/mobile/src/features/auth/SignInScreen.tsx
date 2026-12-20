@@ -12,6 +12,8 @@ export type SignInScreenProps = {
   initialEmail?: string;
   /** Called once the code request succeeded. */
   onCodeSent: (email: string) => void;
+  /** Why the user is here: 'signedOut' → S9, 'expired' → E8 (AC-15/16). */
+  notice?: 'signedOut' | 'expired' | null;
 };
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -19,7 +21,7 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type Problem = { message: string; live: 'polite' | 'assertive'; retry: boolean };
 
 /** Step 1 of sign-in: request an email OTP (FR-1, AC-1/2/7/8). */
-export function SignInScreen({ initialEmail = '', onCodeSent }: SignInScreenProps) {
+export function SignInScreen({ initialEmail = '', onCodeSent, notice = null }: SignInScreenProps) {
   const [email, setEmail] = useState(initialEmail);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -58,6 +60,10 @@ export function SignInScreen({ initialEmail = '', onCodeSent }: SignInScreenProp
         <Text ref={titleRef} variant="screenTitle" accessibilityRole="header">
           {copy.signIn.title}
         </Text>
+        {notice === 'signedOut' ? <InlineAlert variant="info" message={copy.signedOut} /> : null}
+        {notice === 'expired' ? (
+          <InlineAlert variant="error" message={copy.errors.sessionExpired} />
+        ) : null}
         <Text variant="body">{copy.signIn.body}</Text>
       </View>
       <View style={styles.field}>
