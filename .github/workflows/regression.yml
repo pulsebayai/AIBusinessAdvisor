@@ -283,6 +283,14 @@ jobs:
           EXPO_PUBLIC_APP_ENV: ${{ (inputs.target || 'dev') == 'prod' && 'production' || (inputs.target || 'dev') }}
           SENTRY_DISABLE_AUTO_UPLOAD: 'true'
         run: npm run test:smoke
+      # A7: smoke evidence comes from the test report; JUnit only (never the HTML report or test-results/).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-reports
+          path: reports/junit/e2e.xml
+          retention-days: 90
+          if-no-files-found: warn
 
   summary:
     name: summary
@@ -308,30 +316,11 @@ jobs:
           TARGET: ${{ inputs.target || 'dev' }}
           MODE: ${{ inputs.mode || 'full' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SMOKE_RESULT: ${{ needs.smoke.result }}
-          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
         run: |
           mkdir -p artifacts
           node scripts/ci-timing.mjs --json > ci-median.json || true
-          # smoke mode uploads no artifact (the five artifact names belong to full mode), so the
-          # script would find no report; record the job results instead of failing the summary.
-          if [ "$MODE" = "smoke" ] && [ -z "$(find artifacts -name '*.xml' -print -quit)" ]; then
-            {
-              echo "# Regression summary"
-              echo
-              echo "Target: ${TARGET} · Mode: ${MODE} · SHA: ${GITHUB_SHA} · Run: ${RUN_URL} · $(date -u '+%Y-%m-%d %H:%M UTC')"
-              echo
-              echo "| Job | Result |"
-              echo "|---|---|"
-              echo "| preflight | ${PREFLIGHT_RESULT} |"
-              echo "| smoke | ${SMOKE_RESULT} |"
-              echo
-              echo "No JUnit artifacts in smoke mode; see the smoke job log."
-            } > summary.md
-          else
-            node scripts/regression-summary.mjs artifacts --run-url "$RUN_URL" --target "$TARGET" --mode "$MODE" \
-              --sha "$GITHUB_SHA" --ci-median ci-median.json --out summary.md
-          fi
+          node scripts/regression-summary.mjs artifacts --run-url "$RUN_URL" --target "$TARGET" --mode "$MODE" \
+            --sha "$GITHUB_SHA" --ci-median ci-median.json --out summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()

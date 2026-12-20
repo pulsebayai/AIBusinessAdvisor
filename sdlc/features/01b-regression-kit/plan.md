@@ -445,3 +445,12 @@ Architecture lock is HELD by 01b: roadmap.md on main says "Architecture lock: 01
 - Assumptions: [Likely] upload-artifact stores the single file at the artifact root (`smoke-reports/e2e.xml`), per the architect entry.
 - Open issues: fixture path deviation above.
 - Next: builder — step 7a (`regression.yml` smoke upload + remove the summary fallback; `sdlc/releases/README.md` prod-smoke step 4 sentence).
+
+#### builder · step 7a smoke evidence (A7) · 2026-12-20
+- Read: CLAUDE.md (+ product, architecture, roadmap), spec A7 + AC-11, plan.md step 7a, architect and tester entries (ed2c8a6, 1c685b1), `regression.yml` smoke/summary, `sdlc/releases/README.md`.
+- Produced (SHA: the `build: 01b step 7a smoke evidence` commit carrying this entry): `.github/workflows/regression.yml` — `smoke` gains a last step `actions/upload-artifact@v4` `smoke-reports` (`if: always()`, path `reports/junit/e2e.xml`, 90 days, `if-no-files-found: warn`, no env/secrets); `summary` drops `SMOKE_RESULT`/`PREFLIGHT_RESULT` and the smoke-mode shell fallback, always runs `regression-summary.mjs … --out summary.md`. `sdlc/releases/README.md` prod-smoke step 4: `smoke-reports` stays in Actions, never copied into the repo (target URL in failure messages).
+- Proof: `npx jest tests/governance/workflows tests/scripts/regression-summary` 88/88; actionlint 1.7.12 clean on `regression.yml`; `npm run lint` 0 errors; `npm run typecheck` 0 errors; `npm run test` 30 suites / 829 tests pass. Not run: `test:db`, `test:e2e`, `build` (no app, DB or e2e change; CI runs them).
+- State: step 7a code done; ready for verifier (steps 5a–8 incl. 7a).
+- Assumptions: [Likely] single-file upload lands at the artifact root, so the summary row reads `smoke-reports/e2e.xml` (Phase 2 proof at step 11).
+- Open issues: tester's fixture path deviation (`fixtures/junit-smoke-only/…`) for the architect to note in the spec; no builder deviation.
+- Next: verifier — steps 5a–8 incl. 7a.

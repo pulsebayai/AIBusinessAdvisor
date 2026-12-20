@@ -36,7 +36,7 @@ After a prod deploy (Stage 5b, Raja's approval):
 1. Actions → `regression.yml` → Run workflow on `main` with `target = prod`, `mode = smoke`, `canary = false`. Agents cannot dispatch a non-dev target (production gate class 7); Raja runs it.
 2. `preflight` checks the `prod` variables and that the ref is not the dev ref; `prod` + `full` is always refused.
 3. The `smoke` job is read-only and uses no secret: API health, auth redirect, anon RPC denial, `src_*`/`cdm`/`app` not exposed, web build opens. Its write guard fails the run on any write request.
-4. Copy the `regression-summary` artifact into `sdlc/releases/<Rn>/evidence/<yyyy-mm-dd>-prod-smoke/` and fill "Prod smoke" in the record.
+4. Copy the `regression-summary` artifact into `sdlc/releases/<Rn>/evidence/<yyyy-mm-dd>-prod-smoke/` and fill "Prod smoke" in the record. Leave `smoke-reports` in Actions (90 days) and never copy it into the repo: its JUnit can hold the target URL in a failure message, and a staging/prod ref must never enter this public repo.
 
 ## Purge how-to
 Removes per-run e2e users (`e2e-<run>-…@….test`) from **dev only**; the fixture users only with `--include-fixture`; a non-`.test` email is never touched.
