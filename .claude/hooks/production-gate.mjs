@@ -296,18 +296,24 @@ function checkBash(command, dev, projectDir, depth = 0) {
 
 // ---------- class 6: Supabase MCP writes ----------
 
-const MCP_WRITE =
-  /^mcp__supabase__(apply_migration|execute_sql|deploy_edge_function|create_edge_function_secret|merge_branch|reset_branch|rebase_branch|delete_branch|pause_project|restore_project)$/i;
+// Spec A2: any Supabase MCP server, whatever its name or case (mcp__Supabase__*, mcp__supabase__*,
+// mcp__Supabase_ee297c89__*). Group 1 = server, group 2 = tool; the lazy server part stops at the first `__`.
+const SUPABASE_TOOL = /^mcp__([A-Za-z0-9-]*supabase[A-Za-z0-9_-]*?)__([A-Za-z0-9_]+)$/i;
+// Read-only tools. Every other Supabase tool is a write (fail closed for tools added later).
+const SUPABASE_READ =
+  /^(list_[a-z0-9_]+|get_[a-z0-9_]+|search_docs|generate_typescript_types|query_logs|submit_feedback|delete_feedback)$/i;
 
 function checkMcp(toolName, input, dev) {
-  const m = MCP_WRITE.exec(toolName);
-  if (!m) return;
+  const m = SUPABASE_TOOL.exec(toolName);
+  if (!m) return; // not a Supabase MCP server
+  const tool = m[2];
+  if (SUPABASE_READ.test(tool)) return;
   const ref = input?.project_id;
   if (typeof ref !== 'string' || ref === '') {
-    throw new Block(6, `${m[1]} with no project_id; failing closed`);
+    throw new Block(6, `${tool} with no project_id; failing closed`);
   }
   if (!dev.has(ref)) {
-    throw new Block(6, `${m[1]} on project "${ref}", which is not a dev ref`);
+    throw new Block(6, `${tool} on project "${ref}", which is not a dev ref`);
   }
 }
 
@@ -328,7 +334,7 @@ function main() {
   const tool = payload.tool_name ?? '';
   const input = payload.tool_input ?? {};
   if (tool === 'Bash') checkBash(input.command, dev, projectDir);
-  else if (/^mcp__supabase__/i.test(tool)) checkMcp(tool, input, dev);
+  else if (tool.startsWith('mcp__')) checkMcp(tool, input, dev);
 }
 
 try {
