@@ -26,7 +26,7 @@ Supabase Auth: email OTP (custom SMTP) for the skeleton; phone OTP before pilot 
 - No PII or secrets in logs; DPDP: per-source consent records.
 
 ## External integrations
-- **Tally sync DB** (existing, operational-only, Supabase project ref `wsuztycrrntzwjvvddrd`, separate org): source for the replica. Fed by the existing local Tally connector (not in this repo).
+- **Tally sync DB** (existing, operational-only, Supabase project in a separate org; ref kept out of this public repo (GitHub Actions secret `TALLY_SYNC_PROJECT_REF`)): source for the replica. Fed by the existing local Tally connector (not in this repo).
 - Replication into advisor core: scheduled pull (pg_cron/Edge Function) or webhook on sync-batch completion; 15-min fallback.
 - LLM provider for Ask AI: R2 decision. Push: Expo Push / FCM / APNs (R2).
 
@@ -61,3 +61,4 @@ Release sign-off: Raja · Evidence retention: 1 year · Regulated data never in 
 | 2026-12-20 | All 7 SDLC roles on Opus 5.5 (`claude-opus-5-5`) | Skill default; builder is the first to move to a smaller model if cost bites | — |
 | 2026-12-20 | Releases: R1 advisor core (electronics), R2 engagement, R3 X1–X4 + cash forecast | Pilot scope too big for one release | — |
 | 2026-12-20 | Split 01 into 01a (skeleton + PR CI + governance) and 01b (regression kit + dev deploy); email OTP sign-in first; Sentry for error tracking; feature branches `feat/<NN-slug>` | Raja accepted planner recommendations; 01 was ~3 weeks and 01b depends on account setup | 01a |
+| 2026-12-20 | Repo stays **public** until after the pilot | Private repos on GitHub Free have limited Actions minutes. Consequences: no secrets, keys, real Tally/GSTIN/PAN data or the PRD in the repo; keys only in GitHub Actions secrets; secret scanning + push protection on; Actions artifact retention max 90 days, so release evidence is copied into `sdlc/releases/` | — |
