@@ -154,3 +154,10 @@ Manual checklist (C10 + not automatable in 01a; into `sdlc/releases/_template.md
   - `governance/config` 20/20 red on `existsSync` (`Expected: true Received: false`), as expected.
 - Assumptions / open issues: [Likely] `git init -b` (git ≥ 2.28) in CI runners — fine on ubuntu-latest. Class 1 blocks *any* non-dev ref-shaped token, including read-only use (`supabase migration list --project-ref b…b`), per the architect's "any ref not in dev". Test asserts `refs.json` holds no `protected` key, matching the architect's fail-closed recommendation; if staging/prod refs are ever added under `dev`'s sibling key, this test needs a planner/architect decision first.
 - Next: builder — step 1b `scripts/check-bundle-secrets.mjs`; then step 2: hook stub (`exit 0`, verifier re-runs and records the assertion red), `production-gate.mjs` + `refs.json`, `settings.json`, 7 agent files, `REVIEW.md`, `sdlc/releases/_template.md`.
+#### builder · step 2 stub red · 2026-12-20
+- Produced: `.claude/hooks/production-gate.sh` as an executable `exit 0` stub only (no settings.json yet, so it guards nothing). Step 1b `scripts/check-bundle-secrets.mjs` landed in the previous `build:` commit (AC-25 4/4 green).
+- Red run `npx jest tests/hooks`: `Tests: 29 failed, 37 passed, 66 total`.
+  - AC-30: all 29 blocked cases (classes 1–6) fail on the assertion `expect(res.status).toBe(2)` → `Expected: 2 Received: 0` (no ENOENT, no config error) — this is the counted red.
+  - AC-31: all 10 allowed cases green on the stub, by design (regression guards).
+  - Coverage guards: 27 green (tester-owned fixture checks).
+- Next: builder — step 2 full (`production-gate.mjs`, `refs.json`, settings.json, agents, REVIEW.md, release template).
