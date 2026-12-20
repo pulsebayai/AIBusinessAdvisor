@@ -79,10 +79,8 @@ export const copy = {
     verify: 'Verify',
     checking: 'Checking…',
     resend: 'Send a new code',
+    /** Visible text and accessible name of the counting resend button (A9, WCAG 2.5.3 Label in Name). */
     resendIn: (seconds: number) => `Send a new code in ${formatMSS(seconds)}`,
-    /** Spoken name of the disabled resend button (A11Y-3). */
-    resendInA11y: (seconds: number) =>
-      `Send a new code, available in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`,
     changeEmail: 'Change email',
     tryAgain: 'Try again',
     signOut: 'Sign out',

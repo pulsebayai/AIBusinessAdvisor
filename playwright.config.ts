@@ -17,6 +17,8 @@ export default defineConfig({
   outputDir: 'test-results',
   globalSetup: './e2e/global-setup.ts',
   retries: process.env.CI ? 1 : 0,
+  // A7: on CI a test that passes only on retry fails the run; the retry stays for diagnosis.
+  failOnFlakyTests: !!process.env.CI,
   fullyParallel: false,
   reporter: [
     ['list'],

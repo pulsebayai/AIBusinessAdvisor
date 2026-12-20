@@ -160,7 +160,6 @@ export function OtpScreen({ email, onChangeEmail }: OtpScreenProps) {
       <Button
         variant="ghost"
         label={counting ? copy.buttons.resendIn(remaining) : copy.buttons.resend}
-        accessibilityLabel={counting ? copy.buttons.resendInA11y(remaining) : undefined}
         disabled={counting || busy !== null}
         loading={busy === 'resend'}
         onPress={() => void resend()}

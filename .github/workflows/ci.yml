@@ -1,7 +1,8 @@
 # PR CI (01a step 11, spec "Repo & tooling layout" → ci.yml; architecture.md Release & regression policy item 1).
 # Full suite on every code PR, each DB/e2e job on its own ephemeral local Supabase built only from
 # migration files. No secrets: the local CLI stack uses fixed demo keys. Docs-only PRs (only
-# `sdlc/**` or `**/*.md`) skip the suites. `ci-gate` is the single required check.
+# `sdlc/**` or `**/*.md`, never `.claude/**`, `CLAUDE.md` or `REVIEW.md`) skip the suites.
+# `ci-gate` is the single required check.
 name: CI
 
 on:
@@ -26,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      code: ${{ steps.filter.outputs.code == 'true' || steps.governance.outputs.governance == 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +43,17 @@ jobs:
               - '**'
               - '!sdlc/**'
               - '!**/*.md'
+      # A7: agent/governance files steer the agents and are asserted by tests/governance, so they
+      # always count as code. A single `every` filter cannot re-include paths, hence a second step.
+      - id: governance
+        uses: dorny/paths-filter@v3
+        with:
+          token: ''
+          filters: |
+            governance:
+              - '.claude/**'
+              - 'CLAUDE.md'
+              - 'REVIEW.md'
 
   docs-only:
     name: docs-only
@@ -128,18 +140,23 @@ jobs:
           git diff --exit-code packages/shared/src/database.types.ts
       # `supabase test db` prints pg_prove's per-file summary, not TAP; re-run each file through
       # psql for raw TAP and convert it with tap-junit (one JUnit file per pgTAP file).
+      # A7: `shell: bash` = -eo pipefail (a failing psql is not masked by the pipe); ON_ERROR_STOP
+      # on every psql; the loop runs every file, then fails if any file failed.
       - name: pgTAP → JUnit
         if: always()
+        shell: bash
         run: |
           mkdir -p reports/junit
           DB_URL="$(supabase status -o json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).DB_URL))')"
-          psql "$DB_URL" -X -q -c 'create extension if not exists pgtap with schema extensions'
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'create extension if not exists pgtap with schema extensions'
+          rc=0
           for f in supabase/tests/*_test.sql; do
             n="$(basename "$f" .sql)"
-            PGOPTIONS='-c search_path=public,extensions' psql "$DB_URL" -X -q -At -f "$f" 2>&1 \
-              | npx --yes tap-junit@6.0.0 -o reports/junit -n "pgtap-$n" -s pgtap -c "$n"
+            PGOPTIONS='-c search_path=public,extensions' psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$f" 2>&1 \
+              | npx --yes tap-junit@6.0.0 -o reports/junit -n "pgtap-$n" -s pgtap -c "$n" || rc=1
           done
-          psql "$DB_URL" -X -q -c 'drop extension if exists pgtap'
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'drop extension if exists pgtap' || rc=1
+          exit "$rc"
       - name: Summary
         if: always()
         run: |

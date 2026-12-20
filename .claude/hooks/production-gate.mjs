@@ -7,6 +7,7 @@
 // staging/prod credentials out of dev sessions are the real controls.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -80,12 +81,21 @@ function parseSegments(cmd) {
 
 const WRAPPERS = new Set(['sudo', 'env', 'time', 'exec', 'command', 'nohup', 'xargs']);
 
-/** Strip env assignments and wrappers (npx, npm exec, sudo, …); return [name, ...args]. */
+/**
+ * Strip env assignments and wrappers (npx, npm exec, sudo, …); return [name, ...args].
+ * Inline VAR=val assignments are handed back on `.env` (A7.7: SUPABASE_WORKDIR=<dir>).
+ */
 function normalize(words) {
+  const env = {};
+  const out = (arr) => Object.assign(arr, { env });
   let w = [...words];
   for (;;) {
-    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w.shift();
-    if (!w.length) return w;
+    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) {
+      const a = w.shift();
+      const eq = a.indexOf('=');
+      env[a.slice(0, eq)] = a.slice(eq + 1);
+    }
+    if (!w.length) return out(w);
     const base = path.basename(w[0]);
     if (WRAPPERS.has(base)) {
       w.shift();
@@ -107,7 +117,7 @@ function normalize(words) {
   // package specs like supabase@3.7.0 / eas-cli@latest
   let name = path.basename(w[0]).replace(/(.)@.*$/, '$1');
   if (name === 'eas-cli') name = 'eas';
-  return [name, ...w.slice(1)];
+  return out([name, ...w.slice(1)]);
 }
 
 /** Value of --flag X or --flag=X (also short aliases). */
@@ -151,10 +161,101 @@ function checkProjectRefFlag(args, dev) {
   }
 }
 
-// ---------- class 2: supabase writes to a non-dev / unknown project ----------
+// ---------- class 2: supabase CLI (A7.7 global flags + workdir, A8 allowlist) ----------
 
-function linkedRef(projectDir) {
-  const file = path.join(projectDir, 'supabase', '.temp', 'project-ref');
+// CLI 3.7.0 GLOBAL FLAGS (`supabase --help`); cobra lets them sit anywhere in argv.
+const GLOBAL_VALUE_FLAGS = new Set([
+  '--workdir',
+  '--profile',
+  '--network-id',
+  '--output',
+  '-o',
+  '--output-format',
+  '--log-level',
+  '--dns-resolver',
+  '--agent',
+  '--completions',
+]);
+const GLOBAL_BOOL_FLAGS = new Set(['--debug', '--experimental', '--yes', '--wizard', '--help', '-h', '--version', '-v']);
+// Command groups whose subcommand is the second word.
+const GROUPS = new Set(['db', 'migration', 'migrations', 'functions', 'secrets', 'config']);
+
+/** Remove global flags anywhere in argv; keep the last --workdir value and whether help was asked. */
+function stripGlobalFlags(args) {
+  const rest = [];
+  let workdir;
+  let help = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const eq = a.indexOf('=');
+    const name = a.startsWith('--') && eq > 0 ? a.slice(0, eq) : a;
+    if (GLOBAL_VALUE_FLAGS.has(name)) {
+      let value;
+      if (name !== a) value = a.slice(eq + 1);
+      else {
+        value = args[i + 1];
+        i++;
+      }
+      if (name === '--workdir') workdir = value ?? '';
+      continue;
+    }
+    if (/^-o./.test(a)) continue; // attached form -ojson
+    if (GLOBAL_BOOL_FLAGS.has(a)) {
+      if (a === '--help') help = true;
+      continue;
+    }
+    rest.push(a);
+  }
+  return { rest, workdir, help };
+}
+
+/** True when the command can only touch the local stack / local files (A8 allowlist). */
+function isLocalSupabase(a, b, rest) {
+  const dbUrl = flagValue(rest, ['--db-url']);
+  const remoteish =
+    hasFlag(rest, '--linked') ||
+    hasFlag(rest, '--remote') ||
+    hasFlag(rest, '--project-ref') ||
+    (dbUrl !== undefined && !isLocalDbUrl(dbUrl));
+  if (remoteish || a === 'link') return false;
+  if (['start', 'stop', 'status', 'init', 'help', 'completion', 'services'].includes(a)) return true;
+  const pair = `${a === 'migrations' ? 'migration' : a} ${b ?? ''}`;
+  // Local by nature, or local by default in CLI 3.7.0 with no remote flag (test db, db query).
+  if (['test db', 'test new', 'migration new', 'config validate', 'functions new', 'functions serve', 'db query'].includes(pair)) {
+    return true;
+  }
+  // Explicit local target: --local (or --local=true) or a local --db-url.
+  if (rest.some((x) => x === '--local' || x === '--local=true')) return true;
+  if (dbUrl !== undefined && isLocalDbUrl(dbUrl)) return true;
+  return false;
+}
+
+const UNRESOLVABLE = /[$`*?[]/;
+
+function expandHome(dir) {
+  if (dir === '~') return os.homedir();
+  if (dir.startsWith('~/')) return path.join(os.homedir(), dir.slice(2));
+  return dir;
+}
+
+/** Resolve a dir word statically, or throw (fail closed). */
+function resolveDir(dir, base, what) {
+  if (dir === undefined || dir === '' || UNRESOLVABLE.test(dir) || (dir.startsWith('~') && !/^~(\/|$)/.test(dir))) {
+    throw new Block(2, `${what} "${dir ?? ''}" cannot be resolved statically; failing closed`);
+  }
+  return path.resolve(base, expandHome(dir));
+}
+
+/** First ancestor (or self) holding a supabase/ folder, as the CLI does without --workdir. */
+function searchUp(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (existsSync(path.join(d, 'supabase'))) return d;
+    if (path.dirname(d) === d) return dir;
+  }
+}
+
+function linkedRef(dir) {
+  const file = path.join(dir, 'supabase', '.temp', 'project-ref');
   if (!existsSync(file)) return undefined;
   const ref = readFileSync(file, 'utf8').trim();
   return ref || undefined;
@@ -164,36 +265,51 @@ function isLocalDbUrl(url) {
   return /@(?:localhost|127\.0\.0\.1|\[?::1\]?|host\.docker\.internal)[:/]/.test(url);
 }
 
-function supabaseWriteKind(args) {
-  const p = positionals(args);
-  const [a, b] = p;
-  if (a === 'db' && b === 'push') return 'db push';
-  if (a === 'db' && b === 'reset' && (hasFlag(args, '--linked') || hasFlag(args, '--db-url'))) return 'db reset --linked';
-  if (a === 'migration' && (b === 'up' || b === 'repair')) return `migration ${b}`;
-  if (a === 'functions' && b === 'deploy') return 'functions deploy';
-  if (a === 'secrets' && b === 'set') return 'secrets set';
-  if (a === 'config' && b === 'push') return 'config push';
-  if (a === 'link') return 'link';
-  return undefined;
+/**
+ * Working dir whose supabase/.temp/project-ref is the target (A7.7), first match wins:
+ * --workdir, inline SUPABASE_WORKDIR, earlier cd/pushd, env SUPABASE_WORKDIR, project dir.
+ */
+function supabaseWorkdir(workdir, envAssign, shell) {
+  if (workdir !== undefined) return resolveDir(workdir, shell.base(), '--workdir');
+  if (envAssign.SUPABASE_WORKDIR !== undefined) {
+    return resolveDir(envAssign.SUPABASE_WORKDIR, shell.base(), 'SUPABASE_WORKDIR');
+  }
+  if (shell.cdUnresolvable) throw new Block(2, `a preceding cd/pushd to "${shell.cdUnresolvable}" cannot be resolved statically; failing closed`);
+  if (shell.cd !== undefined) return searchUp(shell.cd);
+  if (process.env.SUPABASE_WORKDIR) return resolveDir(process.env.SUPABASE_WORKDIR, shell.start, 'SUPABASE_WORKDIR');
+  return searchUp(shell.projectDir);
 }
 
-function checkSupabase(args, dev, projectDir) {
+function checkSupabase(args, dev, envAssign, shell) {
   checkProjectRefFlag(args, dev);
-  const kind = supabaseWriteKind(args);
-  if (!kind) return;
-  if (hasFlag(args, '--local') && kind !== 'link') return;
-  const dbUrl = flagValue(args, ['--db-url']);
-  if (dbUrl !== undefined) {
-    if (isLocalDbUrl(dbUrl)) return;
-    throw new Block(2, `supabase ${kind} with a non-local --db-url`);
+  const { rest, workdir, help } = stripGlobalFlags(args);
+  if (rest.length === 0 || help) return; // `supabase`, `--help`, `--version`: no action
+  const nonFlagAfter = (from) => rest.slice(from).some((x) => !x.startsWith('-'));
+  if (rest[0].startsWith('-')) {
+    if (nonFlagAfter(1)) throw new Block(2, `supabase: unrecognised flag "${rest[0].split('=')[0]}" before the subcommand; failing closed`);
+    return;
   }
-  const ref = flagValue(args, ['--project-ref']) ?? (kind === 'link' ? undefined : linkedRef(projectDir));
+  if (GROUPS.has(rest[0]) && rest[1]?.startsWith('-') && nonFlagAfter(2)) {
+    throw new Block(2, `supabase ${rest[0]}: unrecognised flag "${rest[1].split('=')[0]}" before the subcommand; failing closed`);
+  }
+  const [a, b] = rest;
+  if (isLocalSupabase(a, b, rest)) return;
+
+  // Everything else is a hosted write (A8): it needs a target ref in dev.
+  const kind = b !== undefined && !b.startsWith('-') && GROUPS.has(a) ? `${a} ${b}` : a;
+  const dbUrl = flagValue(rest, ['--db-url']);
+  if (dbUrl !== undefined && !isLocalDbUrl(dbUrl)) throw new Block(2, `supabase ${kind} with a non-local --db-url`);
+  const remote = rest.find((x) => x.startsWith('--remote='))?.slice('--remote='.length);
+  if (remote !== undefined && remote.includes('://')) {
+    if (isLocalDbUrl(remote)) return;
+    throw new Block(2, `supabase ${kind} with a non-local --remote URL`);
+  }
+  let ref = flagValue(rest, ['--project-ref']) ?? (remote || undefined);
+  if (ref === undefined && kind !== 'link') ref = linkedRef(supabaseWorkdir(workdir, envAssign, shell));
   if (ref === undefined) {
-    throw new Block(2, `supabase ${kind}: target project is unknown (no --project-ref, no supabase/.temp/project-ref); failing closed`);
+    throw new Block(2, `supabase ${kind}: target project is unknown (no --project-ref, no linked supabase/.temp/project-ref); failing closed`);
   }
-  if (!dev.has(ref)) {
-    throw new Block(2, `supabase ${kind} targets "${ref}", which is not a dev ref`);
-  }
+  if (!dev.has(ref)) throw new Block(2, `supabase ${kind} targets "${ref}", which is not a dev ref`);
 }
 
 // ---------- classes 3 and 4: EAS ----------
@@ -275,7 +391,35 @@ function checkGit(args, projectDir) {
 
 // ---------- Bash ----------
 
-function checkBash(command, dev, projectDir, depth = 0) {
+/** Shell working-dir state for one Bash command (A7.7: cd/pushd before a supabase call). */
+function newShell(projectDir, start) {
+  return {
+    projectDir,
+    start,
+    cd: undefined, // dir after the last resolvable cd/pushd
+    cdUnresolvable: undefined, // the word of the last cd/pushd that could not be resolved
+    base() {
+      return this.cd ?? this.start;
+    },
+  };
+}
+
+function trackCd(name, args, shell) {
+  const target = args.find((x) => !x.startsWith('-') || x === '-');
+  const dir = target === undefined ? '~' : target;
+  if (name === 'popd' || dir === '-' || dir.startsWith('+')) {
+    shell.cdUnresolvable = dir === '-' || name === 'popd' ? name + (target ? ' ' + target : '') : dir;
+    return;
+  }
+  try {
+    shell.cd = resolveDir(dir, shell.base(), name);
+    shell.cdUnresolvable = undefined;
+  } catch {
+    shell.cdUnresolvable = dir;
+  }
+}
+
+function checkBash(command, dev, shell, depth = 0) {
   if (typeof command !== 'string') return;
   checkRefsInText(command, dev);
   for (const seg of parseSegments(command)) {
@@ -284,21 +428,23 @@ function checkBash(command, dev, projectDir, depth = 0) {
     const [name, ...args] = words;
     if ((name === 'bash' || name === 'sh' || name === 'zsh') && depth < 3) {
       const c = flagValue(args, ['-c']) ?? (args[0] === '-lc' ? args[1] : undefined);
-      if (c !== undefined) checkBash(c, dev, projectDir, depth + 1);
+      if (c !== undefined) checkBash(c, dev, { ...shell }, depth + 1);
       continue;
     }
-    if (name === 'supabase') checkSupabase(args, dev, projectDir);
+    if (name === 'cd' || name === 'pushd' || name === 'popd') trackCd(name, args, shell);
+    else if (name === 'supabase') checkSupabase(args, dev, words.env, shell);
     else if (name === 'eas') checkEas(args);
-    else if (name === 'git') checkGit(args, projectDir);
+    else if (name === 'git') checkGit(args, shell.projectDir);
     else checkProjectRefFlag(args, dev);
   }
 }
 
 // ---------- class 6: Supabase MCP writes ----------
 
-// Spec A2: any Supabase MCP server, whatever its name or case (mcp__Supabase__*, mcp__supabase__*,
-// mcp__Supabase_ee297c89__*). Group 1 = server, group 2 = tool; the lazy server part stops at the first `__`.
-const SUPABASE_TOOL = /^mcp__([A-Za-z0-9-]*supabase[A-Za-z0-9_-]*?)__([A-Za-z0-9_]+)$/i;
+// Spec A2/A7.1: any Supabase MCP server, whatever its name or case (mcp__Supabase__*, mcp__supabase__*,
+// mcp__Supabase_ee297c89__*, mcp__claude_ai_Supabase__*). Group 1 = server: letters, digits, `-` and single
+// `_` containing "supabase", so it never crosses the first `__`. Group 2 = tool: anything after.
+const SUPABASE_TOOL = /^mcp__((?:[A-Za-z0-9-]|_(?!_))*supabase(?:[A-Za-z0-9-]|_(?!_))*)__(.+)$/i;
 // Read-only tools. Every other Supabase tool is a write (fail closed for tools added later).
 const SUPABASE_READ =
   /^(list_[a-z0-9_]+|get_[a-z0-9_]+|search_docs|generate_typescript_types|query_logs|submit_feedback|delete_feedback)$/i;
@@ -333,7 +479,8 @@ function main() {
   const projectDir = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const tool = payload.tool_name ?? '';
   const input = payload.tool_input ?? {};
-  if (tool === 'Bash') checkBash(input.command, dev, projectDir);
+  const start = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : projectDir;
+  if (tool === 'Bash') checkBash(input.command, dev, newShell(projectDir, start));
   else if (tool.startsWith('mcp__')) checkMcp(tool, input, dev);
 }
 
