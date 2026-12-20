@@ -2,7 +2,8 @@
 # Nightly 03:00 IST against dev (full) and on dispatch (target × mode). `preflight` fails closed for
 # unconfigured or forbidden combinations (prod accepts smoke only; staging full ships with 01c).
 # smoke = preflight, smoke, summary, notify (read-only, no secrets); full adds static, prepare,
-# hosted-checks, db, e2e (dev only). No maestro job in 01b (moved to 01c).
+# hosted-checks, db, e2e (dev only; A8: serial prepare → hosted-checks → db → e2e). No maestro job in
+# 01b (moved to 01c). Every job using the DB URL runs db-guard.mjs first (A8).
 # A scheduled run has no inputs: every read of an input carries its default (dev, full).
 # Secrets live in GitHub Environments (deployment branch main only) and reach steps via env.
 name: Regression
@@ -61,6 +62,8 @@ jobs:
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          # A8: full mode checks the DB URL's ref; empty for staging/prod smoke and ignored there.
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: node scripts/hosted/preflight.mjs --target "$TARGET" --mode "$MODE"
 
   canary:
@@ -83,6 +86,8 @@ jobs:
     timeout-minutes: 15
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      # A8 V2: static runs the local unit/governance suite, whatever the run's target.
+      E2E_TARGET: local
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -114,6 +119,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      # A8 N6: clear a pgTAP left behind by a killed `db` job.
+      - name: Drop a leftover pgTAP (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'drop extension if exists pgtap'
       - name: Purge per-run test users (AC-35)
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -138,6 +155,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
       - run: npm ci
       - uses: supabase/setup-cli@v1
         with:
@@ -145,6 +169,7 @@ jobs:
       - name: Drift check (AC-14)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: scripts/hosted/check-drift.sh
       - name: Hosted tests (AC-15–AC-18)
         if: always()
@@ -167,8 +192,9 @@ jobs:
 
   db:
     name: db (pgTAP on dev)
-    needs: [preflight, hosted-checks]
-    if: needs.preflight.outputs.mode == 'full'
+    # A8 R4: serial after hosted-checks (perf on a quiet DB); runs even if hosted-checks failed.
+    needs: [preflight, prepare, hosted-checks]
+    if: ${{ !cancelled() && needs.preflight.outputs.mode == 'full' && needs.prepare.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: dev
@@ -177,6 +203,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
+      # any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
       # psql directly, not `supabase test db`: the CLI runs pg_prove in a container and does not pass
       # PGOPTIONS through (checked with CLI 3.7.0), so the AC-19 hosted skips would not fire.
       - name: pgTAP → JUnit (AC-19, hosted skips)
@@ -209,8 +242,9 @@ jobs:
 
   e2e:
     name: e2e (hosted, dev)
-    needs: [preflight, prepare]
-    if: needs.preflight.outputs.mode == 'full'
+    # A8 R4: last of the serial DB suites (longest; purges last); runs even if db failed.
+    needs: [preflight, prepare, db]
+    if: ${{ !cancelled() && needs.preflight.outputs.mode == 'full' && needs.prepare.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: dev
@@ -347,7 +381,10 @@ jobs:
           ASSIGNEE: ${{ vars.REGRESSION_ASSIGNEE }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          EVENT: ${{ github.event_name }}
+          PREFLIGHT: ${{ needs.preflight.result }}
         run: |
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$TARGET" != "dev" ] && [ "$PREFLIGHT" = "failure" ]; then echo "Preflight refused ${TARGET} on a dispatch; no issue opened or closed."; exit 0; fi
           title="Regression failing: ${TARGET}"
           label="regression-failure"
           gh label create "$label" --color B60205 --description "Nightly/dispatched regression failed" 2>/dev/null || true

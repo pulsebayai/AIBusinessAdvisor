@@ -4,12 +4,15 @@
 //   node scripts/hosted/preflight.mjs --target <dev|staging|prod> --mode <full|smoke|deploy>
 //
 // Env: SUPABASE_REF, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (the target environment's variables),
-// GITHUB_OUTPUT. Order: arguments → missing variables → URL/ref. On any refusal: exit 1, one-line
+// GITHUB_OUTPUT; in modes full and deploy also SUPABASE_DB_URL (A8), whose classified ref must be
+// SUPABASE_REF. Order: arguments → missing variables → URL/ref → DB URL. On any refusal: exit 1, one-line
 // reason on stderr (names only, never values or refs), nothing written to $GITHUB_OUTPUT.
 // Otherwise exit 0 and append target=, mode=, ref= to $GITHUB_OUTPUT.
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { classifyPgUrl } from '../../.claude/hooks/pg-url.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REFS_FILE = path.join(HERE, '..', '..', '.claude', 'hooks', 'refs.json');
@@ -48,7 +51,8 @@ export function check(argv, env) {
   if (target === 'staging' && mode === 'full') throw new Refusal('staging full regression ships with 01c');
   if (mode === 'deploy' && target !== 'dev') throw new Refusal('deploy mode targets dev only');
 
-  const missing = VARS.filter((n) => !(env[n] ?? '').trim());
+  const required = mode === 'smoke' ? VARS : [...VARS, 'SUPABASE_DB_URL'];
+  const missing = required.filter((n) => !(env[n] ?? '').trim());
   if (missing.length) {
     throw new Refusal(`environment '${target}' is not configured: ${missing.join(', ')} missing; see sdlc/releases/README.md`);
   }
@@ -69,6 +73,13 @@ export function check(argv, env) {
   }
   if (target !== 'dev' && dev.has(ref)) {
     throw new Refusal(`environment '${target}': SUPABASE_REF is the dev ref; refusing to treat dev as ${target}`);
+  }
+  if (mode !== 'smoke') {
+    // A8 R1: the DB URL the jobs will use must point at this same project (names only on refusal).
+    const db = classifyPgUrl(env.SUPABASE_DB_URL.trim());
+    if (db.kind !== 'hosted' || db.ref !== ref) {
+      throw new Refusal(`environment '${target}': SUPABASE_DB_URL is not a hosted URL of SUPABASE_REF`);
+    }
   }
   return { target, mode, ref };
 }

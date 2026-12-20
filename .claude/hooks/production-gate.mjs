@@ -11,6 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { classifyPgUrl } from './pg-url.mjs';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 class Block extends Error {
@@ -215,7 +217,7 @@ function isLocalSupabase(a, b, rest) {
     hasFlag(rest, '--linked') ||
     hasFlag(rest, '--remote') ||
     hasFlag(rest, '--project-ref') ||
-    (dbUrl !== undefined && !isLocalDbUrl(dbUrl));
+    (dbUrl !== undefined && classifyPgUrl(dbUrl).kind !== 'local');
   if (remoteish || a === 'link') return false;
   if (['start', 'stop', 'status', 'init', 'help', 'completion', 'services'].includes(a)) return true;
   const pair = `${a === 'migrations' ? 'migration' : a} ${b ?? ''}`;
@@ -225,7 +227,7 @@ function isLocalSupabase(a, b, rest) {
   }
   // Explicit local target: --local (or --local=true) or a local --db-url.
   if (rest.some((x) => x === '--local' || x === '--local=true')) return true;
-  if (dbUrl !== undefined && isLocalDbUrl(dbUrl)) return true;
+  if (dbUrl !== undefined && classifyPgUrl(dbUrl).kind === 'local') return true;
   return false;
 }
 
@@ -260,47 +262,23 @@ function linkedRef(dir) {
   return ref || undefined;
 }
 
-/** Value of --remote=<v>, or of `--remote <v>` when <v> is a URL. */
+/** Value of --remote=<v> (A8 N10: a value binds only with `=`; bare --remote = the linked project). */
 function remoteValue(rest) {
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i].startsWith('--remote=')) return rest[i].slice('--remote='.length);
-    if (rest[i] === '--remote' && rest[i + 1]?.includes('://')) return rest[i + 1];
+  for (const a of rest) {
+    if (a.startsWith('--remote=')) return a.slice('--remote='.length);
   }
   return undefined;
 }
 
 /**
- * 01b 2c: Supabase ref of a hosted Postgres URL, read from the pooler user `postgres.<ref>`
- * (host `*.pooler.supabase.com`) or the direct host `db.<ref>.supabase.co`. Undefined when
- * neither applies or the two disagree (fail closed).
+ * 01b 2c + A8 R2: a Postgres URL given to --db-url or --remote= is allowed only when
+ * classifyPgUrl reads it as local, or as hosted with a dev ref; anything else blocks (fail closed).
  */
-function refFromPostgresUrl(url) {
-  let u;
-  try {
-    u = new URL(url);
-  } catch {
-    return undefined;
-  }
-  if (!/^postgres(?:ql)?:$/.test(u.protocol)) return undefined;
-  let user;
-  try {
-    user = decodeURIComponent(u.username);
-  } catch {
-    return undefined;
-  }
-  const host = u.hostname.toLowerCase();
-  const fromHost = /^db\.([a-z]{20})\.supabase\.co$/.exec(host)?.[1];
-  const fromUser = /^postgres\.([a-z]{20})$/.exec(user)?.[1];
-  if (fromHost !== undefined) {
-    if (fromUser !== undefined && fromUser !== fromHost) return undefined;
-    return fromHost;
-  }
-  if (fromUser !== undefined && /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(host)) return fromUser;
-  return undefined;
-}
-
-function isLocalDbUrl(url) {
-  return /@(?:localhost|127\.0\.0\.1|\[?::1\]?|host\.docker\.internal)[:/]/.test(url);
+function checkPgUrlTarget(url, flag, kind, dev) {
+  const c = classifyPgUrl(url);
+  if (c.kind === 'local') return;
+  if (c.kind === 'unreadable') throw new Block(2, `supabase ${kind} with a ${flag} URL that is not local or a readable dev project (${c.reason})`);
+  if (!dev.has(c.ref)) throw new Block(2, `supabase ${kind} ${flag} targets "${c.ref}", which is not a dev ref`);
 }
 
 /**
@@ -343,16 +321,18 @@ function checkSupabase(args, dev, envAssign, shell) {
   // Everything else is a hosted write (A8): it needs a target ref in dev.
   const kind = b !== undefined && !b.startsWith('-') && GROUPS.has(a) ? `${a} ${b}` : a;
   const dbUrl = flagValue(rest, ['--db-url']);
-  if (dbUrl !== undefined && !isLocalDbUrl(dbUrl)) throw new Block(2, `supabase ${kind} with a non-local --db-url`);
+  if (dbUrl !== undefined) checkPgUrlTarget(dbUrl, '--db-url', kind, dev);
+  // A8 N10: `--remote <url>` acts on the linked project, not the URL; refuse the ambiguity.
+  const bare = rest.indexOf('--remote');
+  if (bare !== -1 && rest[bare + 1]?.includes('://')) {
+    throw new Block(2, `supabase ${kind}: --remote takes a value only as --remote=<url>`);
+  }
   const remote = remoteValue(rest);
   if (remote !== undefined && remote.includes('://')) {
-    if (isLocalDbUrl(remote)) return;
-    // 01b class 2c: a hosted Postgres URL is allowed only when its ref is a dev ref.
-    const urlRef = refFromPostgresUrl(remote);
-    if (urlRef === undefined) throw new Block(2, `supabase ${kind} with a non-local --remote URL whose project ref cannot be read`);
-    if (!dev.has(urlRef)) throw new Block(2, `supabase ${kind} --remote targets "${urlRef}", which is not a dev ref`);
+    checkPgUrlTarget(remote, '--remote', kind, dev);
     return;
   }
+  if (dbUrl !== undefined) return;
   let ref = flagValue(rest, ['--project-ref']) ?? (remote || undefined);
   if (ref === undefined && kind !== 'link') ref = linkedRef(supabaseWorkdir(workdir, envAssign, shell));
   if (ref === undefined) {
@@ -590,7 +570,9 @@ function trackCd(name, args, shell) {
 
 function checkBash(command, dev, shell, depth = 0) {
   if (typeof command !== 'string') return;
-  checkRefsInText(command, dev);
+  // A8: the per-command checks run first, so a malformed Postgres URL (two @, target in query,
+  // multi-host) is reported as the class 2 URL problem it is; the text scan for foreign refs
+  // (class 1) still runs on the whole command afterwards.
   for (const seg of parseSegments(command)) {
     const words = normalize(seg);
     if (!words.length) continue;
@@ -607,6 +589,7 @@ function checkBash(command, dev, shell, depth = 0) {
     else if (name === 'git') checkGit(args, shell.projectDir);
     else checkProjectRefFlag(args, dev);
   }
+  checkRefsInText(command, dev);
 }
 
 // ---------- class 6: Supabase MCP writes ----------

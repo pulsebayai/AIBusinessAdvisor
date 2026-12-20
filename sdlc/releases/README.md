@@ -46,3 +46,5 @@ Removes per-run e2e users (`e2e-<run>-…@….test`) from **dev only**; the fixt
 
 ## What stays manual
 The manual checklist in `_template.md` (staging, real devices): focus ring style, TalkBack/VoiceOver announcements, native OTP autofill, ≤ 2 s warm start, native Back after sign-out (until Maestro in 01c), anything iOS; plus the real-device SES email check (01b AC-39) and Raja's approval.
+
+Hosted dev runs share the concurrency group `hosted-dev` (`deploy-dev.yml` and the nightly `regression.yml`). GitHub keeps at most one pending run per group: a newer queued run cancels an older pending one before it starts, and a dropped run notifies nothing. So a nightly queued behind a deploy can be dropped by a second merge. Check the date of the last nightly run before a release; if one is missing, re-dispatch `regression.yml` (target dev, mode full). A dropped deploy is harmless (the next one applies everything).

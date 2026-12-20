@@ -137,6 +137,8 @@ Full suite green on the last code commit (6 commands locally and `ci-gate` in CI
 
 - 2026-12-20 (architect, A8 N9, recorded for the tester): step 6 added tester-owned `tests/hosted/lib/hosted-env.ts` + `hosted-env.test.ts` (dev-only env reader for `*.hosted.ts`) and `tests/governance/hosted-config.test.ts` (test:hosted wiring), not in "Files that change". Step 7a fixture lives at `fixtures/junit-smoke-only/smoke-reports/e2e.xml` instead of A7's `fixtures/junit/smoke-only/…` (under `fixtures/junit` it would join the good set and break its row tests); spec A7 is read with that path.
 
+- 2026-12-20 (builder, step 8a): `production-gate.mjs` `checkBash` now runs the per-command checks before the whole-text foreign-ref scan (class 1), so a malformed Postgres URL that also names a non-dev ref (the `c2c-db-push-*-double-at`/`-query-host`/`-multihost` fixtures, `expectClass: 2`) reports class 2. Both still block; only the class label of a doubly-blocked command changes. `REF_PATTERNS` untouched (plain array literal).
+
 ## Session log
 
 #### architect · spec draft (technical sections + 39 ACs) · 2026-12-20
@@ -483,3 +485,12 @@ Architecture lock is HELD by 01b: roadmap.md on main says "Architecture lock: 01
 - Assumptions: [Likely] `actions/setup-node` before the guard is required in every DB job (spec "first step after checkout/setup-node"), so `hosted-checks` moves `npm ci`/setup-cli after the guard; [Likely] guard refusal line is the only output on refusal (no mask lines).
 - Open issues: none beyond the flagged `envFor` change (spec-approved).
 - Next: builder — step 8a; then verifier — steps 5a–8a.
+
+#### builder · step 8a (A8 review fixes) · 2026-12-20
+- Read: CLAUDE.md (+ product, architecture, roadmap), spec A8 + AC-9/AC-37, plan.md step 8a, architect (73f5432) and tester (05f6983) entries; new/changed tests (pg-url, db-guard, preflight, workflows A8, production-gate, releases, config).
+- Produced (SHA: the `build: 01b step 8a review fixes` commit carrying this entry): `.gitignore` `/reports/`; new `.claude/hooks/pg-url.mjs` (`classifyPgUrl`, rules 1–7, fixed-phrase reasons); `production-gate.mjs` uses it for `--db-url` and `--remote=` (local / dev hosted allowed, else exit 2), `remoteValue` reads only `--remote=`, bare `--remote` + URL token blocked, `isLocalDbUrl`/`refFromPostgresUrl` removed, per-command checks before the text ref scan (see Deviations); new `scripts/hosted/db-guard.mjs` (`guard(env, devRefs)` + env-only CLI, masks then `db-guard: ok`); `preflight.mjs` requires `SUPABASE_DB_URL` in full/deploy and checks its hosted ref = `SUPABASE_REF`; `check-drift.sh` runs the guard after `cd`, password `node -e` block removed; `regression.yml` (static `E2E_TARGET: local`, guard step first in prepare/hosted-checks/db with npm ci + setup-cli after it, preflight DB URL env, prepare drops pgTAP, db/e2e serial needs + `!cancelled()` ifs, check-drift `SUPABASE_REF`, notify `EVENT`/`PREFLIGHT` guard line); `deploy-dev.yml` (preflight dispatch `if` + DB URL env, migrate setup-node + guard, drift guard + `SUPABASE_REF`); `sdlc/releases/README.md` N8 paragraph.
+- State: actionlint clean on both workflows. lint 0, typecheck 0, build exit 0 (SENTRY_* unset), test:db 98/98, test:e2e 68/68. `npm run test`: 989/990 — the one failure is the test below. `git status --porcelain --ignored` shows only root `reports/` ignored; perf.json tracked; `npx jest tests/scripts/regression-summary` green from a fresh worktree.
+- Assumptions: [Likely] the reorder above is acceptable (spec silent on class precedence); refusal messages of `db-guard` go to stderr, success lines to stdout.
+- Open issues: **Blocked - needs tester:** `tests/hooks/pg-url.test.ts` "classifyPgUrl rule 1: scheme › empty string → unreadable" can never pass: `expectUnreadable` asserts `reason.trim() !== ''` and then `expect(reason).not.toContain(url)` with `url = ''`, and every string contains `''`. Fix suggestion: skip the `not.toContain(url)` check when `url` is empty (e.g. `if (url) …`). Code is not changed for it.
+- Next: tester — fix that one assertion; then verifier — steps 5a–8a.
+

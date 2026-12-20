@@ -4,17 +4,15 @@
 # version with no file, or (3) `supabase db diff` over app,metrics,cdm,src_tally prints any SQL.
 # Prints versions and object names only; never the DB URL (nor its password). Needs Docker
 # (db diff builds a shadow database from supabase/migrations) and the Supabase CLI on PATH.
+# Env: SUPABASE_DB_URL, SUPABASE_REF (checked by scripts/hosted/db-guard.mjs first).
 set -euo pipefail
 
 : "${SUPABASE_DB_URL:?SUPABASE_DB_URL is not set}"
 cd "$(dirname "$0")/../.."
 
-# In GitHub Actions, mask the password part too (the whole URL is masked as a secret already).
-if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
-  db_password="$(node -e 'try { process.stdout.write(decodeURIComponent(new URL(process.argv[1]).password)) } catch {}' "$SUPABASE_DB_URL")"
-  if [ -n "$db_password" ]; then echo "::add-mask::${db_password}"; fi
-  unset db_password
-fi
+# A8 R1/N11: prove the DB URL is this job's dev project (SUPABASE_REF) and mask its password
+# before any supabase call. The guard reads the URL from env; it is never a node argument.
+node scripts/hosted/db-guard.mjs
 
 rc=0
 

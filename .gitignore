@@ -10,8 +10,8 @@ apps/mobile/dist/
 packages/shared/dist/
 .expo/
 
-# test reports
-reports/
+# test reports (root only: fixtures/junit/reports/ is tracked test data)
+/reports/
 test-results/
 playwright-report/
 
