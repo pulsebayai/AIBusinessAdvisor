@@ -502,3 +502,11 @@ Architecture lock is HELD by 01b: roadmap.md on main says "Architecture lock: 01
 - Assumptions: none.
 - Open issues: none.
 - Next: verifier — steps 5a–8a.
+
+#### tester · pin E2E_TARGET in loadProjects (verifier F1) · 2026-12-20
+- Read: CLAUDE.md (+ product, architecture, roadmap), plan.md latest entries, verifier F1, `tests/governance/playwright-config.test.ts`.
+- Produced (SHA: the `test: 01b pin E2E_TARGET in loadProjects` commit carrying this entry): `loadProjects()` sets `E2E_TARGET=local` while it requires `playwright.config.ts` (fresh via `jest.isolateModules`) and restores the ambient value in `finally`, matching `listFiles`/`listSpecs`. No assertion changed.
+- State: `npm run test` 990/990; `E2E_TARGET=dev npx jest --ci` 990/990; eslint + typecheck clean.
+- Assumptions: none.
+- Open issues: none.
+- Next: verifier — re-check F1.

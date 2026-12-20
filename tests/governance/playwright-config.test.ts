@@ -46,9 +46,21 @@ function listFiles(project: string): { files: string[]; error: string } {
 type Project = { name?: string; dependencies?: string[] };
 
 function loadProjects(): Project[] {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require(path.join(repoRoot, 'playwright.config.ts')) as { default?: { projects?: Project[] } };
-  return mod.default?.projects ?? [];
+  // Verifier F1: local mode pinned while the config loads (as listFiles/listSpecs do), so the
+  // ambient E2E_TARGET never changes the project list; restored afterwards.
+  const prev = process.env.E2E_TARGET;
+  process.env.E2E_TARGET = 'local';
+  try {
+    let mod: { default?: { projects?: Project[] } } = {};
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      mod = require(path.join(repoRoot, 'playwright.config.ts')) as { default?: { projects?: Project[] } };
+    });
+    return mod.default?.projects ?? [];
+  } finally {
+    if (prev === undefined) delete process.env.E2E_TARGET;
+    else process.env.E2E_TARGET = prev;
+  }
 }
 
 describe('Playwright project "smoke" (AC-21)', () => {
