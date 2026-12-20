@@ -5,7 +5,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-const PATTERN = /service_role|SERVICE_ROLE|sb_secret_/;
+// `sb_secret_` counts only when followed by >= 16 key characters (real secret keys carry
+// ~30 base64url chars). supabase-js ships the bare prefix as a literal
+// (`e.startsWith("sb_secret_")`), and Hermes packs it next to other strings in the .hbc
+// string table (e.g. "sb_secret_storedError …"); neither is key material.
+const PATTERN = /service_role|SERVICE_ROLE|sb_secret_[A-Za-z0-9_-]{16,}/;
 
 function* walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

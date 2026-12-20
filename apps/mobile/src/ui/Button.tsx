@@ -1,0 +1,83 @@
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+
+import { Text } from './Text';
+import { colors, focusRing, radii, space, TOUCH_TARGET } from './tokens';
+
+export type ButtonProps = {
+  label: string;
+  onPress: () => void;
+  variant: 'primary' | 'ghost';
+  /** Spinner + label kept + disabled. */
+  loading?: boolean;
+  disabled?: boolean;
+  /** Spoken name when it differs from the visible label. */
+  accessibilityLabel?: string;
+};
+
+/** Full-width button, height ≥ 48 (ui-reference "Buttons"). */
+export function Button({
+  label,
+  onPress,
+  variant,
+  loading = false,
+  disabled = false,
+  accessibilityLabel,
+}: ButtonProps) {
+  const [focused, setFocused] = useState(false);
+  const inactive = disabled || loading;
+  const primary = variant === 'primary';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: inactive, busy: loading }}
+      disabled={inactive}
+      onPress={() => {
+        if (!inactive) onPress();
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={({ pressed }) => [
+        styles.base,
+        primary ? styles.primary : styles.ghost,
+        inactive && styles.inactive,
+        pressed && !inactive && styles.pressed,
+        focused && focusRing,
+      ]}
+    >
+      <View style={styles.row}>
+        {loading ? (
+          <ActivityIndicator
+            size="small"
+            color={primary ? colors.surface : colors.blue}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
+        ) : null}
+        <Text variant="cardTitle" color={primary ? 'surface' : 'blue'} style={styles.label}>
+          {label}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  base: {
+    minHeight: 48,
+    minWidth: TOUCH_TARGET,
+    alignSelf: 'stretch',
+    borderRadius: radii.control,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  primary: { backgroundColor: colors.blue },
+  ghost: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.lineStrong },
+  inactive: { opacity: 0.6 },
+  pressed: { opacity: 0.85 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
+  label: { textAlign: 'center', flexShrink: 1 },
+});
