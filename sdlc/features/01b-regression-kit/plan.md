@@ -20,8 +20,11 @@ Status: not yet written (planner writes steps after the spec is approved) · Bra
 
 #### architect · spec approved, D1–D8 resolved · 2026-12-20
 - Read: CLAUDE.md (+ product.md, architecture.md, roadmap.md), 01b spec.md and plan.md; Raja's approval (all recommended answers) and SMTP note (existing AWS SES) as relayed by the orchestrator.
-- Produced: spec.md status → approved; D1–D8 marked resolved in place; new "Spec decisions" table; Resend example replaced by AWS SES (dashboard SMTP settings, `E2E_NATIVE_EMAIL` = `success@simulator.amazonses.com`, AC-15 expects an SES SMTP host, hosted-OTP section and decision-log row); AC-7 package id `ai.pulsebay.advisor`; AC-39 sandbox note; Sentry EU (`SENTRY_URL` repo variable added to GitHub/EAS/test env); risks updated (PAT, Sentry, D8, new SES-sandbox risk). Commit: `spec: 01b approved, D1–D8 resolved` (SHA in git log).
+- Produced: spec.md status → approved; D1–D8 marked resolved in place; new "Spec decisions" table; Resend example replaced by AWS SES (dashboard SMTP settings, `E2E_NATIVE_EMAIL` = `success@simulator.amazonses.com`, AC-15 expects an SES SMTP host, hosted-OTP section and decision-log row); AC-7 package id `ai.business.advisor`; AC-39 sandbox note; Sentry EU (`SENTRY_URL` repo variable added to GitHub/EAS/test env); risks updated (PAT, Sentry, D8, new SES-sandbox risk). Commit: `spec: 01b approved, D1–D8 resolved` (SHA in git log).
 - State: spec approved; no code; architecture.md and roadmap.md untouched.
 - Assumptions: [Likely] SES simulator sends count as delivered and not against bounce/quota metrics; [Likely] Sentry EU API host `de.sentry.io`; [Uncertain] whether Raja's SES account is in the sandbox (if so, verify Raja's and every internal tester's address).
 - Open issues: intent.md row 7 still says "SMTP provider (e.g. Resend)"; spec supersedes (planner may align). Flag for architecture.md (when 01b holds the lock): the 10 proposed decision-log rows (Hosted test sign-in row now names the SES simulator; Sentry row names EU region). Roadmap (orchestrator, on main): grant 01b the architecture lock; add "01c staging-env".
 - Next: planner writes plan steps; Raja sets up SES SMTP in the dev dashboard, Sentry EU org/project, and confirms D3 when creating the PAT.
+
+#### orchestrator · D4 change · 2026-12-20
+Raja changed D4: Android package id is `ai.business.advisor` (replaces `ai.pulsebay.advisor`).
