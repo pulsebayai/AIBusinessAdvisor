@@ -50,7 +50,8 @@ function expectUnreadable(url: string, r: Classified, phrase?: string) {
   expect(reason).not.toContain('PLANTED');
   for (const ref of [DEV, C, A]) expect(reason).not.toContain(ref);
   expect(reason).not.toContain('supabase.co');
-  expect(reason).not.toContain(url);
+  // '' is a substring of every string, so the no-echo check only applies to a non-empty input
+  if (url !== '') expect(reason).not.toContain(url);
 }
 
 describe('classifyPgUrl rule 1: scheme', () => {

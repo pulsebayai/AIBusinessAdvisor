@@ -494,3 +494,11 @@ Architecture lock is HELD by 01b: roadmap.md on main says "Architecture lock: 01
 - Open issues: **Blocked - needs tester:** `tests/hooks/pg-url.test.ts` "classifyPgUrl rule 1: scheme › empty string → unreadable" can never pass: `expectUnreadable` asserts `reason.trim() !== ''` and then `expect(reason).not.toContain(url)` with `url = ''`, and every string contains `''`. Fix suggestion: skip the `not.toContain(url)` check when `url` is empty (e.g. `if (url) …`). Code is not changed for it.
 - Next: tester — fix that one assertion; then verifier — steps 5a–8a.
 
+
+#### tester · fix pg-url empty-url assertion · 2026-12-20
+- Read: CLAUDE.md (+ product, architecture, roadmap), plan.md builder step 8a entry (ff2e202, Blocked - needs tester), `tests/hooks/pg-url.test.ts`.
+- Produced (SHA: the `test: 01b fix pg-url empty-url assertion` commit carrying this entry): `expectUnreadable` applies the no-echo `not.toContain(url)` check only for a non-empty `url` (`''` is a substring of every string); the non-empty reason check and all other no-echo checks are unchanged. Test bug in my own unshipped 05f6983, not a weakening of a shipped test.
+- State: `npx jest tests/hooks` 354/354; `npm run test` 990/990.
+- Assumptions: none.
+- Open issues: none.
+- Next: verifier — steps 5a–8a.
