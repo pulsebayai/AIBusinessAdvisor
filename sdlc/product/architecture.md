@@ -16,7 +16,7 @@ Status: approved · Updated: 2026-12-20
 - Tenancy: `business` ← `membership` (user, role) → everything keyed by `business_id`.
 
 ## Auth & permissions model
-Supabase Auth (method chosen in 01 spec; phone OTP likely for Indian owners). Roles per business: owner, accountant (P1), sales_staff (P1). All checks server-side via RLS on `cdm`/`metrics` by `business_id` + role. Postgres roles: `replica_writer` (src_tally), `cdm_mapper`, `metrics_job`, `app_reader`. `src_tally` is not in the Data API's exposed schemas.
+Supabase Auth: email OTP (custom SMTP) for the skeleton; phone OTP before pilot (needs SMS provider + India DLT). Roles per business: owner, accountant (P1), sales_staff (P1). All checks server-side via RLS on `cdm`/`metrics` by `business_id` + role. Postgres roles: `replica_writer` (src_tally), `cdm_mapper`, `metrics_job`, `app_reader`. `src_tally` is not in the Data API's exposed schemas.
 
 ## Cross-cutting rules
 - The app reads only `metrics` and selected `cdm` views; never `src_*`.
@@ -60,3 +60,4 @@ Release sign-off: Raja · Evidence retention: 1 year · Regulated data never in 
 | 2026-12-20 | 3 environments dev/staging/prod; real data only in prod | Release policy | — |
 | 2026-12-20 | All 7 SDLC roles on Opus 5.5 (`claude-opus-5-5`) | Skill default; builder is the first to move to a smaller model if cost bites | — |
 | 2026-12-20 | Releases: R1 advisor core (electronics), R2 engagement, R3 X1–X4 + cash forecast | Pilot scope too big for one release | — |
+| 2026-12-20 | Split 01 into 01a (skeleton + PR CI + governance) and 01b (regression kit + dev deploy); email OTP sign-in first; Sentry for error tracking; feature branches `feat/<NN-slug>` | Raja accepted planner recommendations; 01 was ~3 weeks and 01b depends on account setup | 01a |

@@ -3,8 +3,9 @@ Updated: 2026-12-20 · Architecture lock: none · Schema lock: none
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| 01 | walking-skeleton | Expo app with sign-in, business + membership, Today shell with "as of"; advisor-core dev project; CI + regression workflow + evidence; agents, hooks; deployed to dev | — | — | auth, business, membership, app shell, CI | yes | — | R1 | in-progress |
-| 02 | tally-replica | Replicate Tally sync tables into `src_tally` (event + 15-min fallback), freshness and source-vs-replica count checks; per-source consent | Trust | 01 | src_tally, consent, jobs | yes | — | R1 | planned |
+| 01a | walking-skeleton | Expo monorepo, email-OTP sign-in, business + membership with RLS, Today shell with "as of"; PR CI (full suite, ephemeral DB, docs-only skip); agents, hook, REVIEW.md | — | — | auth, business, membership, app shell, CI, .claude | yes | — | R1 | in-progress |
+| 01b | regression-kit | regression.yml (nightly dev + dispatch, prod smoke), smoke suite, evidence summary + release template, purge procedure, Sentry, first dev deploy (Supabase + EAS), proof-of-kit runs | — | 01a | CI, monitoring, deploy | yes | — | R1 | planned |
+| 02 | tally-replica | Replicate Tally sync tables into `src_tally` (event + 15-min fallback), freshness and source-vs-replica count checks; per-source consent | Trust | 01b | src_tally, consent, jobs | yes | — | R1 | planned |
 | 03 | cdm-mapping | Map `src_tally` → `cdm` with source/freshness fields; reconciliation after every run; stale figures hidden | Trust | 02 | cdm.*, mapping job | yes | — | R1 | planned |
 | 04 | metrics-and-gates | Certified metric definitions (Ossie YAML), metric snapshots, data gates G1–G4, the 15 Dec audit fixes; Data connection screen | Trust | 03 | metrics.*, Data & team screen | yes | — | R1 | planned |
 | 05 | health-score | Score + 4 vitals, drill-down with own history and electronics benchmark ranges, "feels right?" feedback; sector profile onboarding | Health credibility | 04 | health_snapshot, benchmark_range, sector_profile, Today | no | — | R1 | planned |
@@ -15,7 +16,7 @@ Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, a
 
 ## Releases
 Every release passes the Release & regression policy (architecture.md). Records and evidence live in sdlc/releases/.
-- R1 — Advisor core (electronics): 01–07 · Status: planned · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
+- R1 — Advisor core (electronics): 01a, 01b, 02–07 · Status: planned · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
 - R2 — Engagement · Status: planned
 - R3 — Pilot expansion (X1–X4, cash forecast) · Status: planned
 
