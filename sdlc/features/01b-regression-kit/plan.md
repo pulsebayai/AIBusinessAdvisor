@@ -414,3 +414,10 @@ Architecture lock is HELD by 01b: roadmap.md on main says "Architecture lock: 01
 - Assumptions: hosted `db push --remote=<pooler URL> --yes` needs no access token (CLI help lists none for URL targets) [Likely]; the session pooler forwards `PGOPTIONS` (`options` startup parameter) to Postgres [Uncertain; first proof step 12 — if skips do not fire, fall back to a `set app.test_target = 'hosted'` prepended per file, architect to approve]; referencing environment `staging`/`prod` in a dispatch auto-creates an empty GitHub Environment, which preflight then refuses (Raja may prefer to create `prod` with a required reviewer first).
 - Open issues: architect to confirm the smoke-mode summary fallback (Deviations, step 7 (2)); `deploy-dev.yml` cannot run before merge (D1).
 - Next: Raja → EAS project UUID; builder then adds `extra.eas.projectId` + `updates.url` (one-line change, re-run the 6 commands). Verifier → steps 5a–7 (and 8 minus the projectId case).
+
+#### builder · step 8 EAS project id · 2026-12-20
+- Read: CLAUDE.md, spec.md AC-7, plan.md step 8 + previous builder entry, `tests/governance/eas-config.test.ts`.
+- Produced: `apps/mobile/app.json` `expo.extra.eas.projectId` = `0b867d78-2e80-4912-bc51-575a952a36ab` (Raja, public) and `expo.updates.url` = `https://u.expo.dev/0b867d78-2e80-4912-bc51-575a952a36ab`; commit "build: 01b step 8 EAS project id" (SHA in git log).
+- State: eas-config 11/11; lint 0; typecheck 0; `npm run test` 823/823; build (no `SENTRY_*`) exit 0, `check-bundle-secrets: OK` (expo telemetry to cdp.expo.dev blocked by sandbox proxy, harmless). test:db/test:e2e not re-run (app.json-only change).
+- Assumptions: none. Open issues: as in the previous builder entry.
+- Next: verifier → steps 5a–8.

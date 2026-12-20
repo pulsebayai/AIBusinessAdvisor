@@ -9,6 +9,14 @@
     "runtimeVersion": {
       "policy": "fingerprint"
     },
+    "updates": {
+      "url": "https://u.expo.dev/0b867d78-2e80-4912-bc51-575a952a36ab"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "0b867d78-2e80-4912-bc51-575a952a36ab"
+      }
+    },
     "android": {
       "package": "ai.business.advisor"
     },
