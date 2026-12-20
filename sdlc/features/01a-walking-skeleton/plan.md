@@ -464,3 +464,15 @@ Manual checklist (C10 + not automatable in 01a; into `sdlc/releases/_template.md
 - State: green. `npx jest` 13/13 suites, 327/327 (gate 154/154, bundle 11/11, OtpScreen incl. A9); `npm run lint` 0; `npm run typecheck` 0; `npm run build` exit 0 (bundle check OK); fresh stack (`stop --no-backup` + `start`) `npm run test:db` PASS 98/98; `npm run test:e2e` 47/47 (AC-36 OTP axe now green). `actionlint` 0, `@action-validator/cli` OK. Own commands checked against the hook: `npx supabase start|stop --no-backup|status -o env|test db|db reset --local|db lint --local …|gen types typescript --local …|db query "select 1"`, `npm run test:db`, `git commit`, `git push origin feat/…` → 0; `supabase db push`/`db reset`/`login` with no link → 2. Stack stopped.
 - Assumptions / open issues: (1) [Likely] `db reset` without `--local` is now blocked unless linked to dev (A8 lists only `db reset --local`); our scripts all pass `--local`. (2) Hosted reads (`login`, `projects list`, `secrets list`) also need a dev target — safe-side false positive. (3) The new ci.yml steps are validated statically only until the next PR run. (4) Chromium for e2e from `/opt/pw-browsers` 1243 via `PW_CHROMIUM_EXECUTABLE`, as in step 10.
 - Next: orchestrator — push `feat/01a-walking-skeleton`, re-run PR CI (expect green incl. e2e shards); verifier — A7–A9.
+
+#### orchestrator · step 12 canaries · 2026-12-20
+Each canary branch = feat head + one deliberate failure; draft PRs #2–#7, closed unmerged, branches deleted. In every run the targeted command failed and `ci-gate` was red (AC-26, AC-28 code path):
+- PR #2 `npm run lint` red → ci-gate red: https://github.com/pulsebayai/AIBusinessAdvisor/actions/runs/50620938719
+- PR #3 `npm run typecheck` red → ci-gate red: https://github.com/pulsebayai/AIBusinessAdvisor/actions/runs/50620940968
+- PR #4 `npm run test` red → ci-gate red: https://github.com/pulsebayai/AIBusinessAdvisor/actions/runs/50620942283
+- PR #5 `npm run test:db` red → ci-gate red: https://github.com/pulsebayai/AIBusinessAdvisor/actions/runs/50620945210
+- PR #6 `npm run test:e2e` red → ci-gate red: https://github.com/pulsebayai/AIBusinessAdvisor/actions/runs/50620946966
+- PR #7 `npm run build (bundle-secrets)` red → ci-gate red: https://github.com/pulsebayai/AIBusinessAdvisor/actions/runs/50620948635
+- e2e shard 1 was also red on the known AC-36 case at that base (since fixed by A9); the e2e canary's own failure `e2e/api/canary.spec.ts` is in the log.
+- **Deviation:** the docs-only canary (AC-28 docs path) can only be proven once 01a is on `main` (any branch off this feature diffs as code vs `main`). Moved to the first action of 01b, with the AC-29 10-run median.
+- AC-29 so far: PR CI wall time ≈ 3.5–4 min per run (runs 50619601841, 50620088514, 50620581153).
