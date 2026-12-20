@@ -37,6 +37,15 @@ const pathOnly = (url: string) => {
   }
 };
 
+/**
+ * The guard's violation list, exactly as the teardown reports it: one `"<METHOD> <origin><path>"`
+ * per write that is not the allowed probe (query string and fragment dropped). The self-test
+ * asserts this list so an expected failure is proven to be the guard's (01b step 5a).
+ */
+export function guardMessage(log: Recorded[]): string[] {
+  return writeViolations(log).map((r) => `${r.method} ${pathOnly(r.url)}`);
+}
+
 const METHOD_OF: Record<string, string | undefined> = {
   get: 'GET',
   head: 'HEAD',
@@ -84,7 +93,7 @@ export const test = base.extend<{ writeLog: Recorded[] }>({
     async ({}, provide) => {
       const log: Recorded[] = [];
       await provide(log);
-      const bad = writeViolations(log).map((r) => `${r.method} ${pathOnly(r.url)}`);
+      const bad = guardMessage(log);
       expect(bad, `smoke must be read-only: ${bad.length} write request(s)`).toEqual([]);
     },
     { auto: true },

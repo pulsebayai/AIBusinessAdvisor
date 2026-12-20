@@ -308,3 +308,139 @@ describe('scrubEvent: free text under any key (AC-26, A4)', () => {
     expect(out.tags).toEqual({ route: 'today' });
   });
 });
+
+/**
+ * AC-26 amendment A6: event-level text, stack-frame vars and request.query_string.
+ * 1. `message` (string), `logentry.message`, `logentry.formatted`, `exception.values[].value` are
+ *    pattern-scrubbed in place; an object `message` gets the logentry treatment; a `logentry`/`message`
+ *    of any other type (number, array, …) is deleted.
+ * 2. `logentry.params` are deep-scrubbed; an integer param of exactly 6 digits becomes "[redacted]";
+ *    other numbers, booleans and null are kept; a non-array `params` is deleted.
+ * 3. `vars` is deleted from every frame in exception and thread stacktraces; other frame fields kept.
+ * 4. `request.query_string` is deleted in any form; `request.url` keeps only the canary nonce.
+ * Every value built at run time.
+ */
+describe('scrub: 01b A6', () => {
+  type Loose = Record<string, any>;
+  const run = (ev: unknown): Loose => {
+    const out = scrubEvent(ev as Ev) as unknown as Loose;
+    // (k) the event survives in every case (a)–(j)
+    expect(out).not.toBeNull();
+    return out;
+  };
+
+  test('(a) message string: only the email is replaced', () => {
+    const e = email('owner');
+    const out = run({ message: `sign-in failed for ${e} at step 2` });
+    expect(out.message).toBe(`sign-in failed for ${R} at step 2`);
+  });
+
+  test('(b) logentry message scrubbed; params deep-scrubbed, 6-digit integer redacted, others kept', () => {
+    const e = email('owner');
+    const token = jwt();
+    const out = run({
+      logentry: {
+        message: `sign-in failed for ${e}`,
+        params: [e, 123456, 42, true, null, { token: 'x', note: token }],
+      },
+    });
+    expect(out.logentry.message).toBe(`sign-in failed for ${R}`);
+    expect(out.logentry.params).toEqual([R, R, 42, true, null, { token: R, note: R }]);
+    expect(asText(out)).not.toContain(e);
+    expect(asText(out)).not.toContain(token.split('.')[1]);
+  });
+
+  test('(c) logentry.formatted with a 6-digit code is scrubbed', () => {
+    const c = code6();
+    const out = run({ logentry: { message: 'code %s rejected', formatted: `code ${c} rejected` } });
+    expect(out.logentry.formatted).toBe(`code ${R} rejected`);
+    expect(out.logentry.message).toBe('code %s rejected');
+  });
+
+  test('(d) logentry with a non-array params: params deleted, message kept', () => {
+    const out = run({ logentry: { message: 'plain text', params: 'not-an-array' } });
+    expect(out.logentry).toBeDefined();
+    expect('params' in out.logentry).toBe(false);
+    expect(out.logentry.message).toBe('plain text');
+  });
+
+  test('(e) logentry of type number and message of type array are deleted', () => {
+    const out = run({ logentry: 7, message: ['x'], tags: { route: 'today' } });
+    expect('logentry' in out).toBe(false);
+    expect('message' in out).toBe(false);
+    expect(out.tags).toEqual({ route: 'today' });
+  });
+
+  test('(f) object message is treated like logentry', () => {
+    const e = email('acct');
+    const out = run({ message: { message: `failed for ${e}`, params: [e, 654321, 7] } });
+    expect(out.message).toEqual({ message: `failed for ${R}`, params: [R, R, 7] });
+    expect(asText(out)).not.toContain(e);
+  });
+
+  test('(g) exception value with an sb_secret key: key redacted, "TypeError: " prefix kept', () => {
+    const k = sbKey('secret');
+    const out = run({ exception: { values: [{ type: 'TypeError', value: `TypeError: bad ${k}` }] } });
+    expect(out.exception.values[0].value).toBe(`TypeError: bad ${R}`);
+  });
+
+  test('(h) exception stack frame vars deleted; other frame fields kept; frame without vars unchanged', () => {
+    const e = email('owner');
+    const out = run({
+      exception: {
+        values: [
+          {
+            type: 'Error',
+            value: 'x',
+            stacktrace: { frames: [{ function: 'f', lineno: 3, vars: { email: e, n: 1 } }, { function: 'g' }] },
+          },
+        ],
+      },
+    });
+    const frames = out.exception.values[0].stacktrace.frames;
+    expect(frames[0]).toEqual({ function: 'f', lineno: 3 });
+    expect('vars' in frames[0]).toBe(false);
+    expect(frames[1]).toEqual({ function: 'g' });
+  });
+
+  test('(i) thread stack frame vars deleted', () => {
+    const e = email('owner');
+    const out = run({
+      threads: {
+        values: [{ id: 1, stacktrace: { frames: [{ function: 'h', colno: 9, vars: { note: `to ${e}`, n: 2 } }] } }],
+      },
+    });
+    const frame = out.threads.values[0].stacktrace.frames[0];
+    expect(frame).toEqual({ function: 'h', colno: 9 });
+    expect(asText(out)).not.toContain(e);
+  });
+
+  test.each([
+    ['string', () => `code=${code6()}&q=a`],
+    ['object', () => ({ code: code6(), q: 'a' })],
+    ['array', () => [['code', code6()]]],
+    ['number', () => 42],
+  ])('(j) request.query_string as %s is deleted; request.url keeps only the canary nonce', (_n, make) => {
+    const nonce = hex16();
+    const out = run({
+      request: { url: `https://app.example.invalid/today?sentry_canary=${nonce}&x=1`, query_string: make() },
+    });
+    expect('query_string' in out.request).toBe(false);
+    expect(out.request.url).toBe(`https://app.example.invalid/today?sentry_canary=${nonce}`);
+  });
+
+  test('(k) a getter on logentry that throws → null, never throws', () => {
+    const ev: Record<string, unknown> = {};
+    Object.defineProperty(ev, 'logentry', {
+      enumerable: true,
+      get() {
+        throw new Error('synthetic getter failure');
+      },
+    });
+    let out: unknown = 'unset';
+    expect(() => {
+      out = scrubEvent(ev as unknown as Ev);
+    }).not.toThrow();
+    expect(out).toBeNull();
+  });
+});
