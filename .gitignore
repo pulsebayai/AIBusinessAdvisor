@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+
+# env files: never commit values; .env.example holds names only
+.env*
+!.env.example
+
+# build output
+apps/mobile/dist/
+packages/shared/dist/
+.expo/
+
+# test reports
+reports/
+test-results/
+playwright-report/
+
+# supabase CLI local state (holds the linked project ref)
+supabase/.temp/
+supabase/.branches/
+
+# personal Claude settings
+.claude/settings.local.json
