@@ -25,7 +25,8 @@ function listFiles(project: string): { files: string[]; error: string } {
     encoding: 'utf8',
     timeout: 110_000,
     // Playwright refuses to run when it sees Jest's worker variables; drop them for the child.
-    env: { ...withoutJestVars(process.env), CI: '', DO_NOT_TRACK: '1' },
+    // A8 V2: local mode pinned (setup only), so the ambient E2E_TARGET never changes the listing.
+    env: { ...withoutJestVars(process.env), CI: '', DO_NOT_TRACK: '1', E2E_TARGET: 'local' },
   });
   let parsed: { suites?: Suite[]; errors?: { message?: string }[] } = {};
   try {
@@ -162,14 +163,14 @@ describe('Playwright hosted mode (AC-20)', () => {
   });
 
   test('local: no @hosted-only test is listed in any project', () => {
-    const { specs, error } = listSpecs({});
+    const { specs, error } = listSpecs({ E2E_TARGET: 'local' });
     expect(error).toBe('');
     expect(specs.length).toBeGreaterThan(0);
     expect(specs.filter((s) => hasTag(s, '@hosted-only') || s.file?.startsWith('hosted/')).map((s) => s.file)).toEqual([]);
   });
 
   test('local: @local-only tests are listed (they still run on the local stack)', () => {
-    const { specs, error } = listSpecs({}, ['--grep', '@local-only']);
+    const { specs, error } = listSpecs({ E2E_TARGET: 'local' }, ['--grep', '@local-only']);
     expect(error).toBe('');
     expect(specs.map((s) => `${s.file} › ${s.title}`)).toContain(
       'auth.spec.ts › AC-1: known and unknown emails get the same OTP screen; one request with create_user',

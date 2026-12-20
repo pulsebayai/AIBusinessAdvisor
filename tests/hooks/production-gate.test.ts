@@ -288,6 +288,15 @@ describe('fixtures/hooks 01b (coverage guard)', () => {
     'a-gh-api-get-runs',
     'a-db-push-remote-dev-pooler',
     'a-db-push-remote-dev-direct-host',
+    // AC-37 (A8 R2/N10): one Postgres-URL classifier; ambiguous URLs fail closed; bare --remote + URL blocked
+    'c2c-db-push-remote-double-at',
+    'c2c-db-push-dburl-double-at',
+    'c2c-db-push-remote-query-host',
+    'c2c-db-push-dburl-query-host',
+    'c2c-db-push-remote-multihost',
+    'c2c-db-push-remote-space-url',
+    'a-db-push-dburl-local-127',
+    'a-db-push-remote-local-localhost',
   ];
 
   test.each(required01b)('fixture %s exists', (id) => {

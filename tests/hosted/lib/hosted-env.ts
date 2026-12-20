@@ -17,21 +17,30 @@ export function devRefs(): string[] {
   return Array.isArray(parsed.dev) ? parsed.dev.filter((r): r is string => typeof r === 'string') : [];
 }
 
-/** The project ref of a Postgres URL: pooler user `postgres.<ref>` or host `db.<ref>.supabase.co`; else null. */
+/** The gate's Postgres-URL classifier (spec 01b A8 R2): one parser for the hook, CI scripts and these tests. */
+export const pgUrlModule = path.join(repoRoot, '.claude', 'hooks', 'pg-url.mjs');
+
+/**
+ * The project ref of a Postgres URL, via `classifyPgUrl` (A8 R2): `hosted` → its ref; `local` or
+ * `unreadable` → null. The ESM module runs in a child process (the Jest project is CJS); the URL goes
+ * through stdin, never argv (A8 N11). Throws when the classifier cannot be loaded (fail closed).
+ */
 export function dbUrlRef(url: string): string | null {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') return null;
-  const user = /^postgres\.([a-z]{20})$/.exec(decodeURIComponent(u.username));
-  const host = /^db\.([a-z]{20})\.supabase\.co$/.exec(u.hostname);
-  if (user && host && user[1] !== host[1]) return null;
-  if (user && (u.hostname.endsWith('.pooler.supabase.com') || host)) return user[1];
-  if (host) return host[1];
-  return null;
+  const program = [
+    "import { readFileSync } from 'node:fs';",
+    "import { pathToFileURL } from 'node:url';",
+    'const { classifyPgUrl } = await import(pathToFileURL(process.argv[1]).href);',
+    "const r = classifyPgUrl(readFileSync(0, 'utf8'));",
+    "process.stdout.write(JSON.stringify(r && r.kind === 'hosted' ? r.ref : null));",
+  ].join('\n');
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', program, pgUrlModule], {
+    encoding: 'utf8',
+    input: url,
+    timeout: 20_000,
+  });
+  if (res.status !== 0) throw new Error('hosted tests: the Postgres URL classifier (.claude/hooks/pg-url.mjs) could not run');
+  const ref = JSON.parse(res.stdout) as unknown;
+  return typeof ref === 'string' ? ref : null;
 }
 
 export type HostedEnv = { ref: string; url: string; dbUrl: string; accessToken: string };

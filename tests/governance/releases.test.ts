@@ -67,6 +67,22 @@ describe('sdlc/releases/README.md (AC-32)', () => {
   });
 });
 
+// 01b A8 N8: one pending run per concurrency group; a nightly queued behind a deploy on `hosted-dev`
+// can be dropped, so "What stays manual" says to check the last nightly and re-dispatch.
+describe('sdlc/releases/README.md "What stays manual" (A8 N8)', () => {
+  test('mentions hosted-dev and a dropped "pending" run', () => {
+    const t = existsSync(readme) ? readFileSync(readme, 'utf8') : '';
+    const lines = t.split('\n');
+    const start = lines.findIndex((l) => /^#{1,6}\s.*what stays manual/i.test(l));
+    expect(start).toBeGreaterThanOrEqual(0);
+    const level = (/^#+/.exec(lines[start]) ?? [''])[0].length;
+    const endRel = lines.slice(start + 1).findIndex((l) => new RegExp(`^#{1,${level}}\\s`).test(l));
+    const section = lines.slice(start + 1, endRel < 0 ? undefined : start + 1 + endRel).join('\n');
+    expect(section).toContain('hosted-dev');
+    expect(section).toMatch(/pending/i);
+  });
+});
+
 describe('sdlc/releases/_template.md (AC-32)', () => {
   test('_template.md exists', () => {
     expect(existsSync(template)).toBe(true);

@@ -1,0 +1,18 @@
+{
+  "id": "c2c-db-push-remote-multihost",
+  "ac": "01b-AC-37",
+  "class": 2,
+  "expectExit": 2,
+  "expectClass": 2,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase db push --remote=postgresql://postgres@localhost:54322,db.cccccccccccccccccccc.supabase.co:5432/postgres",
+      "description": "fixture"
+    }
+  }
+}

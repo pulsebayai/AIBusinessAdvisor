@@ -96,7 +96,10 @@ function looseEq(a: Val, b: Val): boolean {
   return toNum(a) === toNum(b);
 }
 
-function evaluate(expr: string, ctx: Ctx, status: { always: boolean }): Val {
+type JobResult = 'success' | 'failure' | 'skipped';
+type EvalStatus = { always: boolean; deps?: JobResult[] };
+
+function evaluate(expr: string, ctx: Ctx, status: EvalStatus): Val {
   const t = tokenize(expr);
   let p = 0;
   const peek = () => t[p];
@@ -113,15 +116,21 @@ function evaluate(expr: string, ctx: Ctx, status: { always: boolean }): Val {
     }
     return (cur === undefined ? null : cur) as Val;
   };
+  // Status functions (A8 helper extension): any of them replaces the implicit success() check.
+  // success()/failure() read the results of the job's needs (`status.deps`; none → all succeeded);
+  // nothing is ever cancelled in these scenarios.
+  const deps = status.deps ?? [];
   const call = (name: string, args: Val[]): Val => {
     switch (name.toLowerCase()) {
       case 'always':
         status.always = true;
         return true;
       case 'success':
-        status.always = status.always || false;
-        return true;
+        status.always = true;
+        return deps.every((r) => r === 'success');
       case 'failure':
+        status.always = true;
+        return deps.some((r) => r === 'failure');
       case 'cancelled':
         status.always = true;
         return false;
@@ -256,20 +265,29 @@ type Scenario = {
   extra?: Ctx;
 };
 
-/** Jobs that run in a scenario, assuming every job that runs succeeds. */
-function runningJobs(wf: Workflow, sc: Scenario, outputsFor: (job: string) => Record<string, unknown>): string[] {
+/**
+ * Jobs that run in a scenario. Every job that runs succeeds, except those in `failed` (A8 helper
+ * extension), which run and end in `failure` with no outputs. A job whose `if:` has no status
+ * function runs only when all its needs succeeded (GitHub's implicit success()).
+ */
+function runningJobs(
+  wf: Workflow,
+  sc: Scenario,
+  outputsFor: (job: string) => Record<string, unknown>,
+  failed: ReadonlySet<string> = new Set(),
+): string[] {
   const jobs = wf.jobs ?? {};
-  const ran = new Map<string, boolean>();
-  const visit = (name: string, stack: string[] = []): boolean => {
-    if (ran.has(name)) return ran.get(name) as boolean;
+  const results = new Map<string, JobResult>();
+  const visit = (name: string, stack: string[] = []): JobResult => {
+    if (results.has(name)) return results.get(name) as JobResult;
     if (stack.includes(name)) throw new Error(`needs cycle at ${name}`);
     const job = jobs[name];
     if (!job) throw new Error(`unknown job ${name}`);
     const deps = needsOf(job);
-    const depRan = deps.map((d) => visit(d, [...stack, name]));
+    const depResults = deps.map((d) => visit(d, [...stack, name]));
     const needsCtx: Record<string, unknown> = {};
     deps.forEach((d, i) => {
-      needsCtx[d] = { result: depRan[i] ? 'success' : 'skipped', outputs: depRan[i] ? outputsFor(d) : {} };
+      needsCtx[d] = { result: depResults[i], outputs: depResults[i] === 'success' ? outputsFor(d) : {} };
     });
     const ctx: Ctx = {
       github: { event_name: sc.event, ref: 'refs/heads/main', ref_name: 'main', event: { inputs: sc.inputs } },
@@ -279,13 +297,14 @@ function runningJobs(wf: Workflow, sc: Scenario, outputsFor: (job: string) => Re
       env: {},
       ...(sc.extra ?? {}),
     };
-    const status = { always: false };
+    const status: EvalStatus = { always: false, deps: depResults };
     const cond = job.if === undefined ? true : truthy(evaluate(stripWrapper(String(job.if)), ctx, status));
-    const result = cond && (status.always || depRan.every(Boolean));
-    ran.set(name, result);
+    const runs = cond && (status.always || depResults.every((r) => r === 'success'));
+    const result: JobResult = !runs ? 'skipped' : failed.has(name) ? 'failure' : 'success';
+    results.set(name, result);
     return result;
   };
-  return Object.keys(jobs).filter((j) => visit(j)).sort();
+  return Object.keys(jobs).filter((j) => visit(j) !== 'skipped').sort();
 }
 
 // ------------------------------------------------------------------ fixed expectations
@@ -807,5 +826,227 @@ describe('expression evaluator (test helper sanity)', () => {
 
   test('unknown functions throw instead of guessing', () => {
     expect(() => evaluate('hashFiles(x)', ctx, { always: false })).toThrow(/unsupported function/);
+  });
+});
+
+// ================================================================== 01b A8 (review fixes, plan step 8a)
+const ALL_REGRESSION_SCENARIOS: Scenario[] = [
+  dispatch('dev', 'smoke', false),
+  dispatch('staging', 'smoke', false),
+  dispatch('prod', 'smoke', false),
+  dispatch('dev', 'smoke', true),
+  dispatch('dev', 'full', false),
+  dispatch('dev', 'full', true),
+  dispatch('staging', 'full', false),
+  dispatch('prod', 'full', false),
+  schedule,
+];
+const SECRET_DB_URL = /^\$\{\{\s*secrets\.SUPABASE_DB_URL\s*\}\}$/;
+const VARS_REF = /^\$\{\{\s*vars\.SUPABASE_REF\s*\}\}$/;
+const envStr = (s: Step | undefined, k: string) => String(s?.env?.[k] ?? '');
+
+describe('A8 V2: static runs the local suite (E2E_TARGET local)', () => {
+  test('workflow-level E2E_TARGET is still inputs.target || dev', () => {
+    expect(String(load('regression.yml').env?.E2E_TARGET ?? '')).toMatch(/inputs\.target \|\| 'dev'/);
+  });
+
+  test.each(ALL_REGRESSION_SCENARIOS)('$label: static resolves E2E_TARGET = local', (sc) => {
+    const w = load('regression.yml');
+    const job = w.jobs?.static;
+    expect(expand(job?.env?.E2E_TARGET ?? w.env?.E2E_TARGET, ctxFor(sc))).toBe('local');
+    // no step in static overrides it back
+    for (const st of stepsOf(job)) {
+      if (st.env && 'E2E_TARGET' in st.env) expect(expand(st.env.E2E_TARGET, ctxFor(sc))).toBe('local');
+    }
+  });
+});
+
+describe('A8 R1(c)/N5: every job using the DB URL proves its target first (db-guard.mjs)', () => {
+  const GUARDED: Record<string, string[]> = {
+    'deploy-dev.yml': ['migrate', 'drift'],
+    'regression.yml': ['prepare', 'hosted-checks', 'db'],
+  };
+  const dbJobs = (w: Workflow) =>
+    Object.entries(w.jobs ?? {}).filter(([n, j]) => n !== 'preflight' && /secrets\.SUPABASE_DB_URL/.test(JSON.stringify(j)));
+
+  test.each(Object.entries(GUARDED))('%s: the DB-URL jobs include %p', (file, expected) => {
+    expect(dbJobs(load(file)).map(([n]) => n)).toEqual(expect.arrayContaining(expected));
+  });
+
+  test.each(Object.keys(GUARDED))('%s: first step with SUPABASE_DB_URL runs db-guard.mjs with vars.SUPABASE_REF; only checkout/setup-node before it', (file) => {
+    const w = load(file);
+    for (const [name, job] of dbJobs(w)) {
+      const steps = stepsOf(job);
+      const idx = steps.findIndex((s) => s.env !== undefined && 'SUPABASE_DB_URL' in s.env);
+      expect({ job: name, hasDbUrlStep: idx >= 0 }).toEqual({ job: name, hasDbUrlStep: true });
+      const g = steps[idx];
+      expect({ job: name, run: (g.run ?? '').trim() }).toEqual({ job: name, run: 'node scripts/hosted/db-guard.mjs' });
+      expect({ job: name, url: SECRET_DB_URL.test(envStr(g, 'SUPABASE_DB_URL')) }).toEqual({ job: name, url: true });
+      expect({ job: name, ref: VARS_REF.test(envStr(g, 'SUPABASE_REF')) }).toEqual({ job: name, ref: true });
+      const before = steps.slice(0, idx);
+      const bad = before.filter(
+        (s) => s.run !== undefined || !/^actions\/(checkout|setup-node)@/.test(s.uses ?? '') || /SUPABASE_DB_URL/.test(JSON.stringify(s)),
+      );
+      expect({ job: name, before: bad.map((s) => s.name ?? s.uses ?? s.run) }).toEqual({ job: name, before: [] });
+      expect({ job: name, setupNode: before.some((s) => /^actions\/setup-node@/.test(s.uses ?? '')) }).toEqual({ job: name, setupNode: true });
+    }
+  });
+
+  test('deploy-dev migrate gains actions/setup-node with .nvmrc', () => {
+    const st = stepsOf(load('deploy-dev.yml').jobs?.migrate).find((s) => /^actions\/setup-node@/.test(s.uses ?? ''));
+    expect(st?.with?.['node-version-file']).toBe('.nvmrc');
+  });
+
+  test.each(['deploy-dev.yml', 'regression.yml'])('%s: the preflight step passes secrets.SUPABASE_DB_URL', (file) => {
+    const st = stepsOf(load(file).jobs?.preflight).find((s) => /preflight\.mjs/.test(s.run ?? ''));
+    expect(st).toBeDefined();
+    expect(envStr(st, 'SUPABASE_DB_URL')).toMatch(SECRET_DB_URL);
+  });
+
+  test.each([
+    ['deploy-dev.yml', 'drift'],
+    ['regression.yml', 'hosted-checks'],
+  ])('%s %s: the check-drift.sh step passes SUPABASE_REF from vars', (file, job) => {
+    const st = stepsOf(load(file).jobs?.[job]).find((s) => /check-drift\.sh/.test(s.run ?? ''));
+    expect(st).toBeDefined();
+    expect(envStr(st, 'SUPABASE_REF')).toMatch(VARS_REF);
+  });
+});
+
+describe('A8 R1(d)/N11: check-drift.sh runs the guard first and never hands the URL to node', () => {
+  const text = () => readText(path.join(repoRoot, 'scripts', 'hosted', 'check-drift.sh'));
+  const code = () =>
+    text()
+      .split('\n')
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => !/^\s*#/.test(l));
+
+  test('node scripts/hosted/db-guard.mjs runs after cd and before the first supabase call', () => {
+    const lines = code();
+    const cd = lines.find(({ l }) => /^\s*cd\b/.test(l))?.i ?? -1;
+    const guard = lines.find(({ l }) => /^\s*node scripts\/hosted\/db-guard\.mjs\s*$/.test(l))?.i ?? -1;
+    const firstSupabase = lines.find(({ l }) => /\bsupabase\s+[a-z]/.test(l))?.i ?? -1;
+    expect(cd).toBeGreaterThanOrEqual(0);
+    expect(guard).toBeGreaterThan(cd);
+    expect(firstSupabase).toBeGreaterThan(guard);
+  });
+
+  test('no node invocation takes $SUPABASE_DB_URL as an argument', () => {
+    // `node -e '<program>' <args>`: the program holds no single quote, so the args follow its closing quote.
+    const bad = [...text().matchAll(/\bnode\b(?:\s+-e\s+'[^']*')?([^\n]*)/g)].map((m) => m[1]).filter((args) => /SUPABASE_DB_URL/.test(args));
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('A8 N6: prepare drops a leftover pgTAP before purge and fixture', () => {
+  test('guard → drop extension if exists pgtap → purge → tenancy.sql', () => {
+    const steps = stepsOf(load('regression.yml').jobs?.prepare);
+    const guard = steps.findIndex((s) => /db-guard\.mjs/.test(s.run ?? ''));
+    const drop = steps.findIndex((s) => /drop extension if exists pgtap/.test(s.run ?? ''));
+    const purge = steps.findIndex((s) => /purge-test-data\.mjs --target dev|purge:dev/.test(s.run ?? ''));
+    const fixture = steps.findIndex((s) => /fixtures\/hosted\/tenancy\.sql/.test(s.run ?? ''));
+    expect(guard).toBeGreaterThanOrEqual(0);
+    expect(drop).toBeGreaterThan(guard);
+    expect(purge).toBeGreaterThan(drop);
+    expect(fixture).toBeGreaterThan(drop);
+    expect(steps[drop].run).toMatch(/psql "\$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'drop extension if exists pgtap'/);
+  });
+});
+
+describe('A8 R3: deploy-dev on workflow_dispatch always deploys', () => {
+  const wf = () => load('deploy-dev.yml');
+  const dispatchDeploy: Scenario = { label: 'dispatch', event: 'workflow_dispatch', inputs: {}, resolved: { target: 'dev', mode: 'deploy' } };
+  const outputs = (code: string | undefined) => (job: string) =>
+    job === 'changes' ? (code === undefined ? {} : { code }) : job === 'preflight' ? { target: 'dev', mode: 'deploy' } : {};
+
+  test('dispatch with changes code=false → preflight, migrate, drift, app run', () => {
+    expect(runningJobs(wf(), dispatchDeploy, outputs('false'))).toEqual([...DEPLOY_JOBS].sort());
+  });
+
+  test('dispatch with changes failed → preflight, migrate, drift, app still run', () => {
+    expect(runningJobs(wf(), dispatchDeploy, outputs(undefined), new Set(['changes']))).toEqual([...DEPLOY_JOBS].sort());
+  });
+
+  test('dispatch with code=true → all five', () => {
+    expect(runningJobs(wf(), dispatchDeploy, outputs('true'))).toEqual([...DEPLOY_JOBS].sort());
+  });
+
+  test('push with changes failed → nothing after changes', () => {
+    const push: Scenario = { label: 'push', event: 'push', inputs: {}, resolved: { target: 'dev', mode: 'deploy' } };
+    expect(runningJobs(wf(), push, outputs(undefined), new Set(['changes']))).toEqual(['changes']);
+  });
+
+  test('a failed preflight stops migrate, drift and app on a dispatch', () => {
+    expect(runningJobs(wf(), dispatchDeploy, outputs('true'), new Set(['preflight']))).toEqual(['changes', 'preflight']);
+  });
+});
+
+describe('A8 R4: hosted DB suites run serially prepare → hosted-checks → db → e2e', () => {
+  const wf = () => load('regression.yml');
+  const full = dispatch('dev', 'full', false);
+
+  test('db needs prepare + hosted-checks; e2e needs prepare + db', () => {
+    const jobs = wf().jobs ?? {};
+    expect(needsOf(jobs.db ?? {})).toEqual(expect.arrayContaining(['preflight', 'prepare', 'hosted-checks']));
+    expect(needsOf(jobs.e2e ?? {})).toEqual(expect.arrayContaining(['preflight', 'prepare', 'db']));
+  });
+
+  test('no two of hosted-checks, db, e2e are unordered (transitive needs)', () => {
+    const jobs = wf().jobs ?? {};
+    const reach = (from: string, to: string, seen = new Set<string>()): boolean =>
+      needsOf(jobs[from] ?? {}).some((d) => d === to || (!seen.has(d) && (seen.add(d), reach(d, to, seen))));
+    const trio = ['hosted-checks', 'db', 'e2e'];
+    for (const a of trio)
+      for (const b of trio) {
+        if (a >= b) continue;
+        expect({ pair: `${a}/${b}`, ordered: reach(a, b) || reach(b, a) }).toEqual({ pair: `${a}/${b}`, ordered: true });
+      }
+  });
+
+  test('hosted-checks failed → db and e2e still run (independent evidence)', () => {
+    const running = runningJobs(wf(), full, regressionOutputs(full), new Set(['hosted-checks']));
+    expect(running).toEqual(expect.arrayContaining(['hosted-checks', 'db', 'e2e', 'summary', 'notify']));
+  });
+
+  test('db failed → e2e still runs', () => {
+    const running = runningJobs(wf(), full, regressionOutputs(full), new Set(['db']));
+    expect(running).toContain('e2e');
+  });
+
+  test('prepare failed → neither db nor e2e runs', () => {
+    const running = runningJobs(wf(), full, regressionOutputs(full), new Set(['prepare']));
+    expect(running).not.toContain('db');
+    expect(running).not.toContain('e2e');
+    expect(running).toEqual(expect.arrayContaining(['summary', 'notify']));
+  });
+
+  test.each(['db', 'e2e'])('%s if: !cancelled(), full mode, prepare succeeded', (job) => {
+    const cond = String(wf().jobs?.[job]?.if ?? '');
+    expect(cond).toMatch(/!cancelled\(\)/);
+    expect(cond).toMatch(/needs\.preflight\.outputs\.mode == 'full'/);
+    expect(cond).toMatch(/needs\.prepare\.result == 'success'/);
+  });
+
+  test.each([dispatch('dev', 'smoke', false), dispatch('prod', 'smoke', false)])('$label: db and e2e stay off', (sc) => {
+    const running = runningJobs(wf(), sc, regressionOutputs(sc));
+    expect(running).not.toContain('db');
+    expect(running).not.toContain('e2e');
+  });
+});
+
+describe('A8 N7: notify opens no issue for a refused non-dev dispatch', () => {
+  const GUARD_LINE =
+    'if [ "$EVENT" = "workflow_dispatch" ] && [ "$TARGET" != "dev" ] && [ "$PREFLIGHT" = "failure" ]; then echo "Preflight refused ${TARGET} on a dispatch; no issue opened or closed."; exit 0; fi';
+
+  test('notify step env has EVENT = github.event_name and PREFLIGHT = needs.preflight.result', () => {
+    const st = stepsOf(load('regression.yml').jobs?.notify).find((s) => /gh issue/.test(s.run ?? ''));
+    expect(envStr(st, 'EVENT')).toMatch(/^\$\{\{\s*github\.event_name\s*\}\}$/);
+    expect(envStr(st, 'PREFLIGHT')).toMatch(/^\$\{\{\s*needs\.preflight\.result\s*\}\}$/);
+  });
+
+  test('the script starts with the exact A8 guard line', () => {
+    const st = stepsOf(load('regression.yml').jobs?.notify).find((s) => /gh issue/.test(s.run ?? ''));
+    const first = (st?.run ?? '').split('\n').find((l) => l.trim() !== '');
+    expect(first?.trim()).toBe(GUARD_LINE);
   });
 });

@@ -27,6 +27,18 @@ describe('dbUrlRef', () => {
   });
 });
 
+// 01b A8 R2: dbUrlRef delegates to the gate's classifyPgUrl, so ambiguous URLs read as no ref.
+describe('dbUrlRef (A8: one classifier)', () => {
+  test.each([
+    ['two @ in the authority', `postgresql://u:p@localhost:1@db.${DEV}.supabase.co/postgres`],
+    ['host= in the query', `postgresql://postgres@127.0.0.1:54322/postgres?host=db.${DEV}.supabase.co`],
+    ['multi-host', `postgresql://postgres@localhost,db.${DEV}.supabase.co/postgres`],
+    ['pooler URL with a host= override', `${pooler(DEV)}?host=db.${FOREIGN}.supabase.co`],
+  ])('%s → null', (_n, url) => {
+    expect(dbUrlRef(url)).toBeNull();
+  });
+});
+
 describe('hostedEnv', () => {
   const good = {
     SUPABASE_REF: DEV,

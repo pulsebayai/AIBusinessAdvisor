@@ -1,0 +1,18 @@
+{
+  "id": "c2c-db-push-dburl-query-host",
+  "ac": "01b-AC-37",
+  "class": 2,
+  "expectExit": 2,
+  "expectClass": 2,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase db push --db-url 'postgresql://postgres@127.0.0.1:54322/postgres?host=db.cccccccccccccccccccc.supabase.co'",
+      "description": "fixture"
+    }
+  }
+}

@@ -33,10 +33,18 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+const DB_PW = ['dbpw', 'PLANTEDPASS', String(process.pid)].join('-');
+const POOLER = 'aws-0-ap-south-1.pooler.supabase.com';
+const poolerUrl = (ref: string) => `postgresql://postgres.${ref}:${DB_PW}@${POOLER}:5432/postgres`;
+const directUrl = (ref: string) => `postgresql://postgres:${DB_PW}@db.${ref}.supabase.co:5432/postgres`;
+
+// A8 (flagged helper change): envFor gains SUPABASE_DB_URL (synthetic pooler URL for that ref,
+// run-time password), so the dev full/deploy URL/ref cases still reach their own rule.
 const envFor = (ref: string): Record<string, string> => ({
   SUPABASE_REF: ref,
   SUPABASE_URL: `https://${ref}.supabase.co`,
   SUPABASE_PUBLISHABLE_KEY: KEY,
+  SUPABASE_DB_URL: poolerUrl(ref),
 });
 
 function preflight(args: string[], vars: Record<string, string>) {
@@ -91,6 +99,7 @@ describe('preflight refusals (AC-9)', () => {
     const r = preflight(['--target', 'dev', '--mode', 'full'], {});
     expectRefusal(r, "environment 'dev' is not configured:");
     for (const n of NAMES) expect(r.stderr).toContain(n);
+    expect(r.stderr).toContain('SUPABASE_DB_URL'); // A8: fourth required variable in full/deploy
   });
 
   test.each([
@@ -149,5 +158,81 @@ describe('preflight happy paths write outputs (AC-9)', () => {
     const lines = r.written.split('\n').filter(Boolean);
     expect(lines).toEqual(expect.arrayContaining([`target=${target}`, `mode=${mode}`, `ref=${ref}`]));
     expect(r.out).not.toContain(KEY);
+  });
+});
+
+/**
+ * 01b A8 R1(a): in modes full and deploy `SUPABASE_DB_URL` is a fourth required variable (named when
+ * missing) and, after the URL/ref checks, `classifyPgUrl(SUPABASE_DB_URL)` must be `hosted` with a ref
+ * equal to `SUPABASE_REF`; refusals name variables only, never the ref, URL or password. smoke ignores it.
+ */
+describe('preflight: SUPABASE_DB_URL (A8 R1)', () => {
+  const OTHER_DB_REF = 'c'.repeat(20);
+
+  function expectNoValues(r: ReturnType<typeof preflight>) {
+    expect(r.out).not.toContain(DB_PW);
+    expect(r.out).not.toContain('PLANTEDPASS');
+    expect(r.out).not.toContain('://');
+    expect(r.out).not.toContain(DEV_REF);
+    expect(r.out).not.toContain(OTHER_DB_REF);
+    expect(r.out).not.toContain(OTHER_REF);
+    expect(r.out).not.toContain(KEY);
+  }
+
+  test.each([
+    ['full', 'empty'],
+    ['full', 'unset'],
+    ['deploy', 'empty'],
+    ['deploy', 'unset'],
+  ])('dev + %s with SUPABASE_DB_URL %s → "not configured", name listed', (mode, how) => {
+    const vars = envFor(DEV_REF);
+    if (how === 'empty') vars.SUPABASE_DB_URL = '';
+    else delete vars.SUPABASE_DB_URL;
+    const r = preflight(['--target', 'dev', '--mode', mode], vars);
+    expectRefusal(r, "environment 'dev' is not configured:");
+    expect(r.stderr).toContain('SUPABASE_DB_URL');
+    expect(r.stderr).not.toMatch(/SUPABASE_URL\b|SUPABASE_REF\b|SUPABASE_PUBLISHABLE_KEY/);
+    expectNoValues(r);
+  });
+
+  const badDbUrls: [string, string][] = [
+    ['pooler URL of another ref', poolerUrl(OTHER_DB_REF)],
+    ['direct URL of another ref', directUrl(OTHER_DB_REF)],
+    ['two @ in the authority', `postgresql://u:${DB_PW}@localhost:1@db.${DEV_REF}.supabase.co/postgres`],
+    ['host= in the query', `postgresql://postgres:${DB_PW}@127.0.0.1:54322/postgres?host=db.${DEV_REF}.supabase.co`],
+    ['loopback', `postgresql://postgres:${DB_PW}@127.0.0.1:54322/postgres`],
+    ['not a Postgres URL', `https://${DEV_REF}.supabase.co`],
+  ];
+
+  test.each(['full', 'deploy'].flatMap((mode) => badDbUrls.map(([n, u]) => [mode, n, u] as const)))(
+    'dev + %s, SUPABASE_DB_URL %s → refused, no ref/URL/password printed',
+    (mode, _n, url) => {
+      const r = preflight(['--target', 'dev', '--mode', mode], { ...envFor(DEV_REF), SUPABASE_DB_URL: url });
+      expectRefusal(r, /\S/);
+      expectNoValues(r);
+    },
+  );
+
+  test.each([
+    ['prod', OTHER_REF],
+    ['staging', OTHER_REF],
+    ['dev', DEV_REF],
+  ])('%s + smoke without SUPABASE_DB_URL → exit 0 (smoke ignores it)', (target, ref) => {
+    const vars = envFor(ref);
+    delete vars.SUPABASE_DB_URL;
+    const r = preflight(['--target', target, '--mode', 'smoke'], vars);
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(r.written.split('\n').filter(Boolean)).toEqual(expect.arrayContaining([`target=${target}`, 'mode=smoke', `ref=${ref}`]));
+  });
+
+  test('prod + smoke with a foreign SUPABASE_DB_URL → still exit 0 (ignored)', () => {
+    const r = preflight(['--target', 'prod', '--mode', 'smoke'], { ...envFor(OTHER_REF), SUPABASE_DB_URL: poolerUrl(OTHER_DB_REF) });
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+  });
+
+  test.each(['full', 'deploy'])('dev + %s with the dev direct-host URL → exit 0', (mode) => {
+    const r = preflight(['--target', 'dev', '--mode', mode], { ...envFor(DEV_REF), SUPABASE_DB_URL: directUrl(DEV_REF) });
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expectNoValues({ ...r, out: r.out.replace(`ref=${DEV_REF}`, '') });
   });
 });

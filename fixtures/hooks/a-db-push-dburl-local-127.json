@@ -1,0 +1,17 @@
+{
+  "id": "a-db-push-dburl-local-127",
+  "ac": "01b-AC-37",
+  "class": 0,
+  "expectExit": 0,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase db push --db-url postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+      "description": "fixture"
+    }
+  }
+}
