@@ -11,7 +11,9 @@
  * `.maestro/` reference, no Android/Java/Gradle/emulator steps and no `maestro-reports` artifact.
  * 01c changes these assertions when it adds the job.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { parse } from 'yaml';
@@ -1048,5 +1050,172 @@ describe('A8 N7: notify opens no issue for a refused non-dev dispatch', () => {
     const st = stepsOf(load('regression.yml').jobs?.notify).find((s) => /gh issue/.test(s.run ?? ''));
     const first = (st?.run ?? '').split('\n').find((l) => l.trim() !== '');
     expect(first?.trim()).toBe(GUARD_LINE);
+  });
+});
+
+// ================================================================== 01b A9 (first deploy fixes, plan step 10a)
+// Variable scope model (A9 F1): a job-level `if:` is evaluated before the job binds to its
+// `environment:`, so it sees repository variables only; steps of a job with `environment: dev`
+// also see the environment's variables. The scenarios below give `runningJobs` the repository
+// variables only (its `extra.vars`), and derive `migrate`'s outputs by running its `mode` step in
+// bash with the step env the job would see, then expanding the job's `outputs:` from that step.
+type VarScope = { repo: Record<string, string>; env: Record<string, string> };
+
+function stepOutputs(step: Step, job: Job, wf: Workflow, vars: Record<string, string>): Record<string, string> {
+  const ctx: Ctx = { vars, github: { event_name: 'push' } };
+  const env: Record<string, string> = {};
+  for (const scope of [wf.env, job.env, step.env]) for (const [k, v] of Object.entries(scope ?? {})) env[k] = expand(v, ctx);
+  const dir = mkdtempSync(path.join(tmpdir(), 'a9-mode-'));
+  const out = path.join(dir, 'out');
+  writeFileSync(out, '');
+  const res = spawnSync('bash', ['-e', '-c', expand(step.run ?? '', ctx)], {
+    encoding: 'utf8',
+    timeout: 10_000,
+    env: { PATH: process.env.PATH ?? '', ...env, GITHUB_OUTPUT: out },
+  });
+  expect({ step: step.id, status: res.status }).toEqual({ step: step.id, status: 0 });
+  const kv: Record<string, string> = {};
+  for (const line of readFileSync(out, 'utf8').split('\n')) {
+    const m = /^([A-Za-z_][A-Za-z0-9_-]*)=(.*)$/.exec(line);
+    if (m) kv[m[1]] = m[2];
+  }
+  rmSync(dir, { recursive: true, force: true });
+  return kv;
+}
+
+/** Outputs of a job: its `outputs:` expanded with the outputs of its steps that have an `id` and a `run`. */
+function jobOutputs(wf: Workflow, name: string, scope: VarScope): Record<string, unknown> {
+  const job = wf.jobs?.[name];
+  if (!job) return {};
+  const stepVars = job.environment ? { ...scope.repo, ...scope.env } : { ...scope.repo };
+  const steps: Record<string, { outputs: Record<string, string> }> = {};
+  for (const st of stepsOf(job)) if (st.id && st.run !== undefined && !/\bsupabase\b|\bnode\b|\bnpm\b|\beas\b|\bnpx\b/.test(st.run)) steps[st.id] = { outputs: stepOutputs(st, job, wf, stepVars) };
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(job.outputs ?? {})) out[k] = expand(v, { steps, vars: stepVars });
+  return out;
+}
+
+const JOB_IF_BANNED = /\b(vars|secrets|env)\./;
+
+describe('A9 R1(i): no job-level if: reads vars, secrets or env (they flow as job outputs)', () => {
+  const files = () => readdirSync(WF).filter((f) => /\.ya?ml$/.test(f));
+
+  test('the scan covers ci.yml, deploy-dev.yml and regression.yml', () => {
+    expect(files()).toEqual(expect.arrayContaining(['ci.yml', 'deploy-dev.yml', 'regression.yml']));
+  });
+
+  test.each(['ci.yml', 'deploy-dev.yml', 'regression.yml'])('%s: no job-level if: references vars./secrets./env.', (file) => {
+    const bad = Object.entries(load(file).jobs ?? {})
+      .filter(([, j]) => j.if !== undefined && JOB_IF_BANNED.test(String(j.if)))
+      .map(([n, j]) => `${n}: ${String(j.if)}`);
+    expect(bad).toEqual([]);
+  });
+
+  test('every other workflow file obeys the same rule', () => {
+    const bad = files()
+      .flatMap((f) => Object.entries(load(f).jobs ?? {}).map(([n, j]) => ({ f, n, cond: j.if })))
+      .filter(({ cond }) => cond !== undefined && JOB_IF_BANNED.test(String(cond)))
+      .map(({ f, n }) => `${f}:${n}`);
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('A9 R1(ii): deploy-dev dry-run flows as migrate.outputs.dry_run', () => {
+  const wf = () => load('deploy-dev.yml');
+  const push: Scenario = { label: 'push', event: 'push', inputs: {}, resolved: { target: 'dev', mode: 'deploy' } };
+  const dispatchDeploy: Scenario = { label: 'dispatch', event: 'workflow_dispatch', inputs: {}, resolved: { target: 'dev', mode: 'deploy' } };
+  const given = (migrate: Record<string, unknown>) => (job: string) =>
+    job === 'changes' ? { code: 'true' } : job === 'preflight' ? { target: 'dev', mode: 'deploy' } : job === 'migrate' ? migrate : {};
+
+  test.each([push, dispatchDeploy])("$label: migrate dry_run 'true' → only changes, migrate, preflight", (sc) => {
+    expect(runningJobs(wf(), sc, given({ dry_run: 'true' }))).toEqual(['changes', 'migrate', 'preflight']);
+  });
+
+  test.each([push, dispatchDeploy])("$label: migrate dry_run 'false' → all five", (sc) => {
+    expect(runningJobs(wf(), sc, given({ dry_run: 'false' }))).toEqual([...DEPLOY_JOBS].sort());
+  });
+
+  test.each([push, dispatchDeploy])('$label: migrate output missing ({}) → drift runs (never a silent skip)', (sc) => {
+    expect(runningJobs(wf(), sc, given({}))).toEqual(expect.arrayContaining(['drift']));
+  });
+
+  // End to end through the variable scope: the switch may live in env `dev` (seen by migrate's
+  // steps only) or in the repository; job-level ifs get repository variables only.
+  const scoped = (scope: VarScope) => (job: string) =>
+    job === 'changes' ? { code: 'true' } : job === 'preflight' ? { target: 'dev', mode: 'deploy' } : jobOutputs(wf(), job, scope);
+  test.each<[string, VarScope, string[]]>([
+    ['env dev DEPLOY_DEV_DRY_RUN=true', { repo: {}, env: { DEPLOY_DEV_DRY_RUN: 'true' } }, ['changes', 'migrate', 'preflight']],
+    ['repo DEPLOY_DEV_DRY_RUN=true', { repo: { DEPLOY_DEV_DRY_RUN: 'true' }, env: {} }, ['changes', 'migrate', 'preflight']],
+    ['env dev DEPLOY_DEV_DRY_RUN=false', { repo: {}, env: { DEPLOY_DEV_DRY_RUN: 'false' } }, [...DEPLOY_JOBS].sort()],
+    ['DEPLOY_DEV_DRY_RUN unset (deleted after the first deploy)', { repo: {}, env: {} }, [...DEPLOY_JOBS].sort()],
+  ])('push, %s', (_label, scope, want) => {
+    expect(runningJobs(wf(), { ...push, extra: { vars: scope.repo } }, scoped(scope))).toEqual(want);
+  });
+});
+
+describe('A9 R1(iii): migrate mode step wiring', () => {
+  const wf = () => load('deploy-dev.yml');
+  const migrate = () => wf().jobs?.migrate;
+  const MODE_OUT = /^\$\{\{\s*steps\.mode\.outputs\.dry_run\s*\}\}$/;
+  const pushIdx = (steps: Step[]) => steps.findIndex((s) => /\bdb push\b/.test(s.run ?? ''));
+
+  test('migrate.outputs.dry_run is ${{ steps.mode.outputs.dry_run }}', () => {
+    expect(String(migrate()?.outputs?.dry_run ?? '')).toMatch(MODE_OUT);
+  });
+
+  test('step id mode exists and precedes the db push step', () => {
+    const steps = stepsOf(migrate());
+    const mode = steps.findIndex((s) => s.id === 'mode');
+    expect(mode).toBeGreaterThanOrEqual(0);
+    expect(pushIdx(steps)).toBeGreaterThan(mode);
+  });
+
+  test('mode is the only step in deploy-dev.yml whose env references vars.DEPLOY_DEV_DRY_RUN', () => {
+    const steps = Object.entries(wf().jobs ?? {}).flatMap(([n, j]) => stepsOf(j).map((s) => ({ n, s })));
+    const readers = steps.filter(({ s }) => /vars\.DEPLOY_DEV_DRY_RUN/.test(JSON.stringify(s.env ?? {}))).map(({ n, s }) => `${n}:${s.id ?? s.name}`);
+    expect(readers).toEqual(['migrate:mode']);
+    expect(String(stepsOf(migrate()).find((s) => s.id === 'mode')?.env?.DRY_RUN ?? '')).toMatch(/^\$\{\{\s*vars\.DEPLOY_DEV_DRY_RUN\s*\}\}$/);
+  });
+
+  test("the db push step's DRY_RUN is ${{ steps.mode.outputs.dry_run }}", () => {
+    const steps = stepsOf(migrate());
+    expect(String(steps[pushIdx(steps)]?.env?.DRY_RUN ?? '')).toMatch(MODE_OUT);
+  });
+
+  test.each([
+    ['true', 'true'],
+    ['false', 'false'],
+    ['', 'false'],
+    ['TRUE', 'false'],
+    ['yes', 'false'],
+  ])("mode step with DEPLOY_DEV_DRY_RUN=%p writes dry_run=%s to $GITHUB_OUTPUT", (value, want) => {
+    const w = wf();
+    const job = w.jobs?.migrate as Job;
+    const st = stepsOf(job).find((s) => s.id === 'mode');
+    expect(st).toBeDefined();
+    expect(stepOutputs(st as Step, job, w, value === '' ? {} : { DEPLOY_DEV_DRY_RUN: value })).toEqual({ dry_run: want });
+  });
+});
+
+describe('A9 R2: check-drift.sh hands the diff JSON to drift-summary.mjs on stdin', () => {
+  const text = () => readText(path.join(repoRoot, 'scripts', 'hosted', 'check-drift.sh'));
+  const codeLines = () => text().split('\n').filter((l) => !/^\s*#/.test(l));
+
+  test('one invocation of node scripts/hosted/drift-summary.mjs, fed by <<< "$var" or a pipe, no arguments', () => {
+    const calls = codeLines().filter((l) => /scripts\/hosted\/drift-summary\.mjs/.test(l));
+    expect(calls).toHaveLength(1);
+    const line = calls[0];
+    expect(line).toMatch(/\bnode scripts\/hosted\/drift-summary\.mjs\b/);
+    const after = line.split(/drift-summary\.mjs/)[1] ?? '';
+    const before = line.split(/\bnode scripts\/hosted\/drift-summary\.mjs/)[0] ?? '';
+    const viaHereString = /^\s*<<<\s*"\$\{?[a-z_][a-z0-9_]*\}?"\s*(\|\|\s*rc=1\s*)?$/.test(after);
+    const viaPipe = /\|\s*$/.test(before) && /^\s*(\|\|\s*rc=1\s*)?$/.test(after);
+    expect({ line, stdin: viaHereString || viaPipe }).toEqual({ line, stdin: true });
+  });
+
+  test('the diff comes from db diff --output-format json and the old inline summarizer is gone', () => {
+    const t = text();
+    expect(t).toMatch(/db diff --remote="\$SUPABASE_DB_URL" --schema app,metrics,cdm,src_tally --output-format json/);
+    expect(t).not.toMatch(/unnamed object/);
   });
 });
