@@ -222,7 +222,7 @@ describe('AC-5 expired code (C5 merged message)', () => {
     expect(await screen.findByText(C5)).toBeOnTheScreen();
     expect(screen.getByText('Send a new code in 0:45')).toBeOnTheScreen();
     expect(
-      screen.getByRole('button', { name: 'Send a new code, available in 45 seconds' }),
+      screen.getByRole('button', { name: 'Send a new code in 0:45' }),
     ).toBeDisabled();
   });
 });
@@ -231,15 +231,15 @@ describe('AC-6 resend countdown', () => {
   it('right after send, the button is disabled and counts down from 60 s', async () => {
     await renderOtp();
     expect(screen.getByText(/^Send a new code in (1:00|0:59)$/)).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: /^Send a new code, available in (60|59) seconds$/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Send a new code in (1:00|0:59)$/ })).toBeDisabled();
   });
 
-  it('reads 0:45 at 15 s with the spoken name "available in 45 seconds" (AC-35)', async () => {
+  it('reads 0:45 at 15 s with the accessible name equal to the visible text (AC-35, A9)', async () => {
     await renderOtp();
     await tick(15_000);
     expect(screen.getByText('Send a new code in 0:45')).toBeOnTheScreen();
     expect(
-      screen.getByRole('button', { name: 'Send a new code, available in 45 seconds' }),
+      screen.getByRole('button', { name: 'Send a new code in 0:45' }),
     ).toBeDisabled();
   });
 
@@ -257,7 +257,7 @@ describe('AC-6 resend countdown', () => {
   it('does not resend while counting down', async () => {
     await renderOtp();
     await tick(30_000);
-    await fire(fireEvent.press(screen.getByRole('button', { name: /^Send a new code, available in/ })));
+    await fire(fireEvent.press(screen.getByRole('button', { name: /^Send a new code in \d:\d{2}$/ })));
     expect(auth.signInWithOtp).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// E8 (spec Copy): shown only after an unrequested sign-out; never on a clean signed-out launch.
+const E8 = 'You were signed out for your security. Sign in again.';
+
 // Smoke (prod-safe, read-only): the app build opens and renders Sign-in for a signed-out
 // visitor. No sign-in, no data written, no admin key needed.
 test('app opens on Sign-in', async ({ page }) => {
@@ -9,5 +12,6 @@ test('app opens on Sign-in', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send code', exact: true })).toBeVisible();
+  await expect(page.getByText(E8, { exact: true })).toHaveCount(0);
   expect(errors, 'no uncaught page errors').toEqual([]);
 });

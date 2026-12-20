@@ -1,0 +1,17 @@
+{
+  "id": "c2-gflag-unknown-flag",
+  "ac": "AC-30",
+  "class": 2,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": "yyzwkuhxkuodzpatpkfc"
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase --unknown-flag val db push",
+      "description": "fixture"
+    }
+  }
+}

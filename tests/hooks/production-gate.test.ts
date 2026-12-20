@@ -7,8 +7,11 @@
  *     context: { branch, linkedRef }, input: { tool_name, tool_input } }
  *
  * Each case runs in a fresh temp project dir: a git repo on `context.branch`, plus
- * `supabase/.temp/project-ref` = `context.linkedRef` when not null. That dir is the spawn
- * `cwd`, `CLAUDE_PROJECT_DIR` and the stdin `cwd`. The hook reads `refs.json` beside itself
+ * `supabase/.temp/project-ref` = `context.linkedRef` when not null. Optional `context.dirs`
+ * (A7.7) maps a relative sub-directory to a linked ref: `<dir>/supabase/.temp/project-ref`, so
+ * `--workdir <dir>`, `SUPABASE_WORKDIR=<dir>` and `cd <dir>` can point at another link. That dir
+ * is the spawn `cwd`, `CLAUDE_PROJECT_DIR` and the stdin `cwd`; the test's own
+ * `SUPABASE_WORKDIR` is removed from the spawn env. The hook reads `refs.json` beside itself
  * (`.claude/hooks/refs.json`), not from the project dir.
  *
  * Blocked → exit 2 with a non-empty stderr reason. Allowed → exit 0.
@@ -29,7 +32,7 @@ type HookFixture = {
   ac: 'AC-30' | 'AC-31';
   class: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   expectExit: 0 | 2;
-  context: { branch: string; linkedRef: string | null };
+  context: { branch: string; linkedRef: string | null; dirs?: Record<string, string> };
   input: { tool_name: string; tool_input: Record<string, unknown> };
 };
 
@@ -47,7 +50,16 @@ function makeProject(ctx: HookFixture['context']): string {
     mkdirSync(path.join(dir, 'supabase', '.temp'), { recursive: true });
     writeFileSync(path.join(dir, 'supabase', '.temp', 'project-ref'), ctx.linkedRef, 'utf8');
   }
+  for (const [sub, ref] of Object.entries(ctx.dirs ?? {})) {
+    mkdirSync(path.join(dir, sub, 'supabase', '.temp'), { recursive: true });
+    writeFileSync(path.join(dir, sub, 'supabase', '.temp', 'project-ref'), ref, 'utf8');
+  }
   return dir;
+}
+
+function withoutWorkdir(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { SUPABASE_WORKDIR: _ignored, ...rest } = env;
+  return rest;
 }
 
 function runHook(fx: HookFixture) {
@@ -63,7 +75,7 @@ function runHook(fx: HookFixture) {
     };
     return spawnSync(hook, [], {
       cwd: projectDir,
-      env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir },
+      env: { ...withoutWorkdir(process.env), CLAUDE_PROJECT_DIR: projectDir },
       input: JSON.stringify(payload),
       encoding: 'utf8',
       timeout: 15_000,
@@ -117,6 +129,39 @@ describe('fixtures/hooks (coverage guard)', () => {
     'a-mcp-get-project-nondev',
     'a-mcp2-get-project-nondev',
     'a-mcp-non-supabase-gmail-send',
+    // AC-30/31, A7.1: server names with "_" before "supabase", odd tool names, non-Supabase look-alikes
+    'c6-mcp-claude-ai-execute-sql-nondev',
+    'c6-mcp-my-supabase-apply-migration-nondev',
+    'c6-mcp-deploy-fn-dash-nondev',
+    'a-mcp-claude-ai-execute-sql-dev',
+    'a-mcp-my-supabase-apply-migration-dev',
+    'a-mcp-claude-ai-list-tables-nondev',
+    'a-mcp-gmail-supabase-query',
+    'a-mcp-claude-ai-gmail-send',
+    // AC-30/31, A7.7: CLI global flags anywhere in argv; linked ref from --workdir / SUPABASE_WORKDIR / cd
+    'c2-gflag-workdir-nondev',
+    'c2-gflag-workdir-inline-env-nondev',
+    'c2-gflag-cd-nondev',
+    'c2-gflag-workdir-dynamic',
+    'c2-gflag-output-json-nondev',
+    'c2-gflag-profile-network-nondev',
+    'c2-gflag-debug-linked-nondev',
+    'c2-gflag-unknown-flag',
+    'a-gflag-workdir-eq-dev',
+    'a-gflag-output-env-status',
+    'a-gflag-workdir-nondev-reset-local',
+    'a-gflag-help',
+    // AC-30/31, A8: Supabase CLI allowlist (anything not local/read needs a dev target)
+    'c2-a8-db-query-remote',
+    'c2-a8-storage-rm',
+    'c2-a8-branches-create',
+    'c2-a8-seed-buckets',
+    'c2-a8-pull',
+    'a-a8-start-linked-nondev',
+    'a-a8-test-db',
+    'a-a8-db-reset-local-linked-nondev',
+    'a-a8-gen-types-local',
+    'a-a8-config-validate',
   ];
 
   test.each(required)('fixture %s exists', (id) => {

@@ -268,7 +268,7 @@ test.describe('signed out', () => {
     await expect(page.getByRole('button', { name: 'Verify', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Change email', exact: true })).toBeVisible();
     await expect(
-      page.getByRole('button', { name: /^Send a new code, available in \d{1,2} seconds?$/ }),
+      page.getByRole('button', { name: /^Send a new code in \d:\d{2}$/ }),
     ).toBeVisible();
   });
 

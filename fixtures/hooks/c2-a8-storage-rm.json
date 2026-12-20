@@ -1,0 +1,17 @@
+{
+  "id": "c2-a8-storage-rm",
+  "ac": "AC-30",
+  "class": 2,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase storage rm ss:///b/x",
+      "description": "fixture"
+    }
+  }
+}

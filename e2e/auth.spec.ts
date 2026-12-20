@@ -5,6 +5,7 @@ import { BUSINESS, createUser, FIXTURE, uniqueEmail } from './helpers/users';
 // AC-27 is enforced on every test here by the leak guard in helpers/test.ts.
 
 const C5 = 'Code is wrong or expired. Request a new one.';
+const E8 = 'You were signed out for your security. Sign in again.';
 const s2 = (email: string) =>
   `We sent a 6-digit code to ${email}. It can take a minute to arrive. Check your spam folder too.`;
 
@@ -63,6 +64,8 @@ test.describe('Sign-in with email OTP', () => {
     await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/sign-in$/);
     await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
+    // Clean signed-out launch (no stored session): no E8 "signed out for your security".
+    await expect(page.getByText(E8, { exact: true })).toHaveCount(0);
 
     await signInViaUi(page, FIXTURE.other, secrets);
     await expect(page.getByRole('heading', { name: BUSINESS.other, exact: true })).toBeVisible();
