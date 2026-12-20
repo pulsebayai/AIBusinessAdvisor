@@ -333,3 +333,5 @@ Raja changed D4: Android package id is `ai.business.advisor` (replaces `ai.pulse
 - Assumptions: [Likely] Sentry JS event `logentry` = `{ message, formatted?, params? }` and frames may carry `vars` (protocol shape); `@sentry/react-native` 8.28.1 does not populate frame `vars` today, so (h)/(i) are defence in depth.
 - Open issues: architecture lock still not granted (step 9). Flag for architecture.md: none new (A6 is within the "No PII in logs" rule).
 - Next: tester — step 5a tests; builder — step 5a `scrub.ts`; then step 6 continues in parallel (no shared files).
+#### orchestrator · lock status · 2026-12-20
+Architecture lock is HELD by 01b: roadmap.md on main says "Architecture lock: 01b" since PR #9 (merged 2026-12-20). The architect may edit architecture.md on this branch.
