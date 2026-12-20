@@ -6,7 +6,10 @@
     "version": "0.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      "@sentry/react-native/expo"
+    ],
     "web": {
       "output": "single"
     }

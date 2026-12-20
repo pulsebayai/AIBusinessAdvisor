@@ -83,6 +83,10 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # 01b AC-29: no Sentry upload from PR CI (variable confirmed in @sentry/react-native 8.28.1
+      # sentry.gradle.kts / withSentryIOS); EXPO_PUBLIC_APP_ENV stays unset, so Sentry is disabled.
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

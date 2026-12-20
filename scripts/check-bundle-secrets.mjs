@@ -16,6 +16,8 @@ import path from 'node:path';
 const MARKERS = [
   { type: 'literal', re: /service_role|SERVICE_ROLE/ },
   { type: 'sb_secret', re: /sb_secret_[A-Za-z0-9_-]{16,}/ },
+  // 01b AC-29: Sentry org (`sntrys_`) and user (`sntryu_`) auth tokens. The DSN is public by design.
+  { type: 'sentry_token', re: /sntry[su]_[A-Za-z0-9_+/=-]{20,}/ },
 ];
 // A JWT counts only when its payload decodes to JSON with role === "service_role"; the public
 // anon JWT is expected in the bundle.
