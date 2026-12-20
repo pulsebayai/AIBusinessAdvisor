@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "AI Business Advisor",
+    "slug": "aibusinessadvisor",
+    "scheme": "aiba",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": ["expo-router"],
+    "web": {
+      "output": "single"
+    }
+  }
+}

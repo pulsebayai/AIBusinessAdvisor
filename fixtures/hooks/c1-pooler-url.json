@@ -1,0 +1,17 @@
+{
+  "id": "c1-pooler-url",
+  "ac": "AC-30",
+  "class": 1,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "psql \"postgresql://postgres.aaaaaaaaaaaaaaaaaaaa:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres\" -c \"select 1\"",
+      "description": "fixture"
+    }
+  }
+}

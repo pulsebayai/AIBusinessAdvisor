@@ -1,0 +1,21 @@
+{
+  "id": "c2-gflag-workdir-dynamic",
+  "ac": "AC-30",
+  "class": 2,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": "yyzwkuhxkuodzpatpkfc",
+    "dirs": {
+      "nondev": "aaaaaaaaaaaaaaaaaaaa",
+      "devdir": "yyzwkuhxkuodzpatpkfc"
+    }
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase --workdir \"$X\" db push",
+      "description": "fixture"
+    }
+  }
+}

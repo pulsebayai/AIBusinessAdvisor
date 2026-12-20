@@ -1,0 +1,269 @@
+# PR CI (01a step 11, spec "Repo & tooling layout" → ci.yml; architecture.md Release & regression policy item 1).
+# Full suite on every code PR, each DB/e2e job on its own ephemeral local Supabase built only from
+# migration files. No secrets: the local CLI stack uses fixed demo keys. Docs-only PRs (only
+# `sdlc/**` or `**/*.md`, never `.claude/**`, `CLAUDE.md` or `REVIEW.md`) skip the suites.
+# `ci-gate` is the single required check.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  SUPABASE_EXCLUDE_COMMON: studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      code: ${{ steps.filter.outputs.code == 'true' || steps.governance.outputs.governance == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # token '' → paths-filter diffs with git (no API call), so `contents: read` is enough.
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          token: ''
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!sdlc/**'
+              - '!**/*.md'
+      # A7: agent/governance files steer the agents and are asserted by tests/governance, so they
+      # always count as code. A single `every` filter cannot re-include paths, hence a second step.
+      - id: governance
+        uses: dorny/paths-filter@v3
+        with:
+          token: ''
+          filters: |
+            governance:
+              - '.claude/**'
+              - 'CLAUDE.md'
+              - 'REVIEW.md'
+
+  docs-only:
+    name: docs-only
+    needs: changes
+    if: needs.changes.outputs.code != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: What changed
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          {
+            echo "## Docs-only change — suites skipped"
+            echo
+            echo '```'
+            git diff --name-only "origin/${BASE_REF}...HEAD"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  static:
+    name: static (lint, typecheck, unit, build)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run build
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## static"
+            if [ -f reports/junit/jest.xml ]; then
+              head -c 400 reports/junit/jest.xml | grep -o '<testsuites[^>]*>' \
+                | sed -E 's/.*tests="([0-9]+)".*failures="([0-9]+)".*errors="([0-9]+)".*/Jest: \1 tests, \2 failures, \3 errors/' || true
+            else
+              echo "Jest: no JUnit report"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: static-junit
+          path: reports/junit/
+          retention-days: 90
+          if-no-files-found: warn
+
+  db:
+    name: db (pgTAP, db lint, types drift)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Start local Supabase
+        run: supabase start -x "$SUPABASE_EXCLUDE_COMMON" > /dev/null
+      - name: test:db
+        run: npm run test:db
+      - name: gen:types drift check (AC-21)
+        run: |
+          npm run gen:types
+          git diff --exit-code packages/shared/src/database.types.ts
+      # `supabase test db` prints pg_prove's per-file summary, not TAP; re-run each file through
+      # psql for raw TAP and convert it with tap-junit (one JUnit file per pgTAP file).
+      # A7: `shell: bash` = -eo pipefail (a failing psql is not masked by the pipe); ON_ERROR_STOP
+      # on every psql; the loop runs every file, then fails if any file failed.
+      - name: pgTAP → JUnit
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p reports/junit
+          DB_URL="$(supabase status -o json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).DB_URL))')"
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'create extension if not exists pgtap with schema extensions'
+          rc=0
+          for f in supabase/tests/*_test.sql; do
+            n="$(basename "$f" .sql)"
+            PGOPTIONS='-c search_path=public,extensions' psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$f" 2>&1 \
+              | npx --yes tap-junit@6.0.0 -o reports/junit -n "pgtap-$n" -s pgtap -c "$n" || rc=1
+          done
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'drop extension if exists pgtap' || rc=1
+          exit "$rc"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## db"
+            for x in reports/junit/pgtap-*.xml; do
+              [ -f "$x" ] || { echo "pgTAP: no JUnit report"; break; }
+              grep -o '<testsuites[^>]*>' "$x" \
+                | sed -E "s|.*tests=\"([0-9]+)\".*failures=\"([0-9]+)\".*errors=\"([0-9]+)\".*|- $(basename "$x" .xml): \1 tests, \2 failures, \3 errors|" || true
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: db-junit
+          path: reports/junit/
+          retention-days: 90
+          if-no-files-found: warn
+
+  e2e:
+    name: e2e (shard ${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Start local Supabase
+        run: supabase start -x "$SUPABASE_EXCLUDE_COMMON,postgres-meta" > /dev/null
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # `set -a` exports every key (the admin helper needs SECRET_KEY in the child process).
+      - name: test:e2e
+        run: |
+          set -a; eval "$(supabase status -o env)"; set +a
+          export EXPO_PUBLIC_SUPABASE_URL="$API_URL" EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$PUBLISHABLE_KEY"
+          npm run test:e2e -- --shard=${{ matrix.shard }}/2
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## e2e shard ${{ matrix.shard }}/2"
+            if [ -f reports/junit/e2e.xml ]; then
+              grep -o '<testsuites[^>]*>' reports/junit/e2e.xml \
+                | sed -E 's/.*tests="([0-9]+)".*failures="([0-9]+)".*skipped="([0-9]+)".*errors="([0-9]+)".*/Playwright: \1 tests, \2 failures, \3 skipped, \4 errors/' || true
+            else
+              echo "Playwright: no JUnit report"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-reports-shard-${{ matrix.shard }}
+          path: |
+            reports/
+            test-results/
+            !test-results/.auth/
+          retention-days: 90
+          if-no-files-found: warn
+
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs: [changes, docs-only, static, db, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Decide
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          CHANGES: ${{ needs.changes.result }}
+          DOCS: ${{ needs.docs-only.result }}
+          STATIC: ${{ needs.static.result }}
+          DB: ${{ needs.db.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          {
+            echo "## ci-gate"
+            echo
+            echo "| job | result |"
+            echo "|---|---|"
+            echo "| changes (code=${CODE:-?}) | $CHANGES |"
+            echo "| docs-only | $DOCS |"
+            echo "| static | $STATIC |"
+            echo "| db | $DB |"
+            echo "| e2e (2 shards) | $E2E |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CHANGES" != "success" ]; then
+            echo "::error::changes job did not succeed ($CHANGES)"; exit 1
+          fi
+          if [ "$CODE" != "true" ]; then
+            [ "$DOCS" = "success" ] || { echo "::error::docs-only path not green ($DOCS)"; exit 1; }
+            echo "Docs-only path green."; exit 0
+          fi
+          for r in "$STATIC" "$DB" "$E2E"; do
+            [ "$r" = "success" ] || { echo "::error::static=$STATIC db=$DB e2e=$E2E"; exit 1; }
+          done
+          echo "Code path green."

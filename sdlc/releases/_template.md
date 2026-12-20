@@ -1,0 +1,44 @@
+# Release Rn — <name>
+Date: · Commit: <sha> · CI run: <url> · Features: · Approved by: <Raja, date>
+
+Procedure: architecture.md "Release & regression policy" (Stage 5b). Copy this file to `sdlc/releases/<Rn>.md` and the run summaries/result files into `sdlc/releases/<Rn>/evidence/` (Actions artifacts expire after 90 days; evidence is kept 1 year).
+
+## Gate
+- [ ] (a) `main` CI green on the release commit (link)
+- [ ] (b) Regression (full suite) passes against **staging** (link)
+- [ ] (c) Manual checklist below signed off on staging, real devices (Android + iOS)
+- [ ] (d) Raja's approval (in chat; quote date)
+- [ ] Shipped-figure gate (PRD §15.1): every ₹ figure enabled for a business reconciles to Tally on that business
+
+## Automated regression
+| Suite | Env | Run | Passed | Failed | Skipped |
+|---|---|---|---|---|---|
+| Jest (unit) | staging | | | | |
+| pgTAP (DB/RLS) | staging | | | | |
+| Playwright (e2e, web) | staging | | | | |
+| Maestro (Android) | staging | | | | |
+
+## Acceptance criteria covered (new in this release)
+| Feature | AC | Test | Result |
+|---|---|---|---|
+
+## Manual checklist (staging, real device: Android + iOS)
+Tester: · Devices / OS versions: · Build / EAS channel:
+- [ ] Sign in with email OTP, and sign out
+- [ ] Native back after sign-out does not return to Today — Android back button and iOS swipe-back (AC-15 native, C10)
+- [ ] Focus ring is visible: 2 px blue on every focusable control (A11Y-1 / AC-33 style, C10)
+- [ ] TalkBack (Android) and VoiceOver (iOS) announce screen titles, errors and the freshness line (A11Y-2/3)
+- [ ] Switch access (Android) / Full Keyboard Access (iOS): order header → content → primary → secondary; the open menu closes with back/Esc and returns focus to ☰ (A11Y-7)
+- [ ] OTP autofill from email works on the device
+- [ ] Warm start to Today ≤ 2 s (UX-AC-9 timing)
+- [ ] Key screens match the design (ui-reference.md)
+- [ ] One real end-to-end path
+- [ ] No console/CSP errors (web build)
+- [ ] 360 px width and 200 % text: no horizontal scroll, nothing clipped
+
+## Prod smoke (after deploy; read-only, no data-writing tests)
+API health · auth redirect · RLS denial for anon · `src_*` not exposed · app build opens
+| Suite | Run | Passed | Failed |
+|---|---|---|---|
+
+## Known issues / waivers

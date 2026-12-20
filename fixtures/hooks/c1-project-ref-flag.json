@@ -1,0 +1,17 @@
+{
+  "id": "c1-project-ref-flag",
+  "ac": "AC-30",
+  "class": 1,
+  "expectExit": 2,
+  "context": {
+    "branch": "feat/01a-walking-skeleton",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "supabase migration list --project-ref bbbbbbbbbbbbbbbbbbbb",
+      "description": "fixture"
+    }
+  }
+}

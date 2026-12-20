@@ -1,0 +1,17 @@
+{
+  "id": "c5-push-bare-on-main",
+  "ac": "AC-30",
+  "class": 5,
+  "expectExit": 2,
+  "context": {
+    "branch": "main",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git push",
+      "description": "fixture"
+    }
+  }
+}
