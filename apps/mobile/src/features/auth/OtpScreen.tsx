@@ -4,7 +4,15 @@ import { StyleSheet, View, type TextInstance, type TextInputInstance } from 'rea
 import { copy } from '../../copy';
 import { withTimeout } from '../../lib/net';
 import { supabase } from '../../lib/supabase';
-import { Button, InlineAlert, ScreenContainer, Text, TextField, space } from '../../ui';
+import {
+  Button,
+  InlineAlert,
+  ScreenContainer,
+  Text,
+  TextField,
+  space,
+  titleFocusProps,
+} from '../../ui';
 import { authErrorView, classifyAuthError, unwrapAuth } from './authErrors';
 
 export type OtpScreenProps = {
@@ -16,6 +24,8 @@ export type OtpScreenProps = {
 /** Seconds before "Send a new code" is allowed (auth.email.max_frequency = 60s). */
 export const RESEND_SECONDS = 60;
 const CODE_LENGTH = 6;
+/** Links the code field to its error for screen readers (A11Y-2, AC-34). */
+const ERROR_ID = 'otp-code-error';
 
 type Problem = { message: string; live: 'polite' | 'assertive'; retry: boolean };
 type Action = 'verify' | 'resend';
@@ -113,7 +123,7 @@ export function OtpScreen({ email, onChangeEmail }: OtpScreenProps) {
         <Button variant="ghost" label={copy.buttons.changeEmail} onPress={onChangeEmail} />
       </View>
       <View style={styles.intro}>
-        <Text ref={titleRef} variant="screenTitle" accessibilityRole="header">
+        <Text ref={titleRef} variant="screenTitle" accessibilityRole="header" {...titleFocusProps}>
           {copy.otp.title}
         </Text>
         <Text variant="body">{copy.otp.sent(email)}</Text>
@@ -132,9 +142,12 @@ export function OtpScreen({ email, onChangeEmail }: OtpScreenProps) {
           autoCorrect={false}
           returnKeyType="done"
           onSubmitEditing={() => void verify(code)}
+          aria-describedby={problem ? ERROR_ID : undefined}
         />
         {problem ? (
-          <InlineAlert variant="error" message={problem.message} live={problem.live} />
+          <View nativeID={ERROR_ID}>
+            <InlineAlert variant="error" message={problem.message} live={problem.live} />
+          </View>
         ) : null}
       </View>
       <Button

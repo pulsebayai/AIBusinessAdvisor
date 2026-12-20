@@ -4,7 +4,16 @@ import { StyleSheet, View, type TextInstance } from 'react-native';
 import { copy } from '../../copy';
 import { withTimeout } from '../../lib/net';
 import { supabase } from '../../lib/supabase';
-import { BrandMark, Button, InlineAlert, ScreenContainer, Text, TextField, space } from '../../ui';
+import {
+  BrandMark,
+  Button,
+  InlineAlert,
+  ScreenContainer,
+  Text,
+  TextField,
+  space,
+  titleFocusProps,
+} from '../../ui';
 import { authErrorView, classifyAuthError, unwrapAuth } from './authErrors';
 
 export type SignInScreenProps = {
@@ -15,6 +24,9 @@ export type SignInScreenProps = {
   /** Why the user is here: 'signedOut' → S9, 'expired' → E8 (AC-15/16). */
   notice?: 'signedOut' | 'expired' | null;
 };
+
+/** Links the field to its error for screen readers (A11Y-2, AC-34). */
+const ERROR_ID = 'sign-in-email-error';
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -57,7 +69,7 @@ export function SignInScreen({ initialEmail = '', onCodeSent, notice = null }: S
     <ScreenContainer titleRef={titleRef}>
       <BrandMark size={48} />
       <View style={styles.intro}>
-        <Text ref={titleRef} variant="screenTitle" accessibilityRole="header">
+        <Text ref={titleRef} variant="screenTitle" accessibilityRole="header" {...titleFocusProps}>
           {copy.signIn.title}
         </Text>
         {notice === 'signedOut' ? <InlineAlert variant="info" message={copy.signedOut} /> : null}
@@ -82,9 +94,12 @@ export function SignInScreen({ initialEmail = '', onCodeSent, notice = null }: S
           inputMode="email"
           returnKeyType="send"
           onSubmitEditing={() => void send()}
+          aria-describedby={problem ? ERROR_ID : undefined}
         />
         {problem ? (
-          <InlineAlert variant="error" message={problem.message} live={problem.live} />
+          <View nativeID={ERROR_ID}>
+            <InlineAlert variant="error" message={problem.message} live={problem.live} />
+          </View>
         ) : null}
       </View>
       <Button

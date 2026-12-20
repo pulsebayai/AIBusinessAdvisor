@@ -1,4 +1,7 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import type { RefObject } from 'react';
+import { Pressable, StyleSheet, View, type TextInstance } from 'react-native';
+
+import { titleFocusProps } from './a11y';
 
 import { Chip } from './Chip';
 import { FreshnessLine, type FreshnessLineProps } from './FreshnessLine';
@@ -29,15 +32,29 @@ export type AppHeaderProps = {
   sectorLabel?: string;
   freshness?: FreshnessLineProps;
   onMenu: () => void;
+  /** The header title (business name or brand); ScreenContainer focuses it on open (A4). */
+  titleRef?: RefObject<TextInstance | null>;
 };
 
 /** Row 1: brand + business name + ☰. Row 2: sector chip. Row 3: freshness line. */
-export function AppHeader({ businessName, sectorLabel, freshness, onMenu }: AppHeaderProps) {
+export function AppHeader({
+  businessName,
+  sectorLabel,
+  freshness,
+  onMenu,
+  titleRef,
+}: AppHeaderProps) {
   return (
     <View style={styles.header}>
       <View style={styles.row}>
         <BrandMark />
-        <Text variant="cardTitle" accessibilityRole="header" style={styles.name}>
+        <Text
+          ref={titleRef}
+          variant="cardTitle"
+          accessibilityRole="header"
+          style={styles.name}
+          {...titleFocusProps}
+        >
           {businessName ?? APP_NAME}
         </Text>
         <Pressable

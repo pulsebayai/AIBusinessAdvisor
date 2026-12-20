@@ -29,6 +29,19 @@ type State = Pick<SessionValue, 'status' | 'session' | 'notice'>;
 const SessionContext = createContext<SessionValue | null>(null);
 
 /**
+ * AC-16: `createClient` starts restoring the stored session as soon as `./supabase` is imported.
+ * When the refresh token is dead it removes the session and emits SIGNED_OUT before any
+ * component has mounted, and `getSession()` then resolves with no session and no error. This
+ * listener is registered at import (before the first render, while the restore is still
+ * pending) so that drop is remembered and the provider can show E8 instead of a plain launch.
+ */
+let restoreDropped = false;
+let watchingRestore = true;
+supabase.auth.onAuthStateChange?.((event) => {
+  if (watchingRestore && event === 'SIGNED_OUT') restoreDropped = true;
+});
+
+/**
  * Owns the auth session (FR-1, FR-2). Restores the stored session with `getSession()` and
  * follows `onAuthStateChange`. A SIGNED_OUT the app did not start (refresh failed on launch or
  * resume) ends signed out with notice 'expired' (AC-16). `signOut()` is local-scope and never
@@ -66,10 +79,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .getSession()
       .then(
         ({ data: restored, error }) => {
+          // The launch restore has settled; later SIGNED_OUTs reach the listener above.
+          const dropped = restoreDropped;
+          watchingRestore = false;
+          restoreDropped = false;
           if (!alive) return;
           if (restored.session) {
             signedIn(restored.session);
-          } else if (error) {
+          } else if (error || dropped) {
             signedOut('expired');
           } else {
             // Keep 'expired' if the library already dropped a dead session (SIGNED_OUT above).

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { useReducedMotion } from './a11y';
 import { Text } from './Text';
 import { colors, focusRing, radii, space, TOUCH_TARGET } from './tokens';
 
@@ -8,7 +9,7 @@ export type ButtonProps = {
   label: string;
   onPress: () => void;
   variant: 'primary' | 'ghost';
-  /** Spinner + label kept + disabled. */
+  /** Spinner (static label only under reduce motion) + label kept + disabled. */
   loading?: boolean;
   disabled?: boolean;
   /** Spoken name when it differs from the visible label. */
@@ -25,6 +26,8 @@ export function Button({
   accessibilityLabel,
 }: ButtonProps) {
   const [focused, setFocused] = useState(false);
+  // A11Y-8: with reduce motion on, the label alone (e.g. "Sending…") shows progress; no spinner.
+  const reducedMotion = useReducedMotion();
   const inactive = disabled || loading;
   const primary = variant === 'primary';
   return (
@@ -47,7 +50,7 @@ export function Button({
       ]}
     >
       <View style={styles.row}>
-        {loading ? (
+        {loading && !reducedMotion ? (
           <ActivityIndicator
             size="small"
             color={primary ? colors.surface : colors.blue}

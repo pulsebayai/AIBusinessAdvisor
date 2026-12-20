@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, View, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
 import { useSession } from '../../lib/session';
@@ -26,6 +26,8 @@ export function TodayScreen() {
   const { state, header, retry } = useTodayHeader();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  // A4: the header title (business name, or the brand on loading/E6/E7) gets focus on open.
+  const titleRef = useRef<TextInstance>(null);
 
   if (state === 'none') return <NoBusinessScreen />;
 
@@ -38,8 +40,9 @@ export function TodayScreen() {
   };
 
   return (
-    <ScreenContainer>
+    <ScreenContainer titleRef={titleRef}>
       <AppHeader
+        titleRef={titleRef}
         businessName={ready?.businessName}
         sectorLabel={ready ? sectorLabel(ready.sector) : undefined}
         freshness={ready ? freshnessLine(ready.freshnessStatus) : undefined}

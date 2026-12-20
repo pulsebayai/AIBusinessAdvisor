@@ -239,9 +239,12 @@
       // Number of sessions that can be refreshed in a 5 minute interval per IP address.
       "token_refresh": 150,
       // Number of sign up and sign-in requests that can be made in a 5 minute interval per IP address (excludes anonymous users).
-      "sign_in_sign_ups": 30,
+      // Step 10: local/CI only — raised so back-to-back e2e runs (~11 sends each) are not throttled.
+      // Hosted limits are set in the dashboard (01b) — never `config push` this value to hosted.
+      "sign_in_sign_ups": 1000,
       // Number of OTP / Magic link verifications that can be made in a 5 minute interval per IP address.
-      "token_verifications": 30,
+      // Step 10: local/CI only — raised for e2e (~6 verifies per run). Never `config push` this value to hosted.
+      "token_verifications": 1000,
       // Number of Web3 logins that can be made in a 5 minute interval per IP address.
       "web3": 30
     },
