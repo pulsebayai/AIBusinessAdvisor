@@ -16,7 +16,7 @@ Status: approved · Updated: 2026-12-20
 - Tenancy: `business` ← `membership` (user, role) → everything keyed by `business_id`.
 
 ## Auth & permissions model
-Supabase Auth: email OTP (custom SMTP) for the skeleton; phone OTP before pilot (needs SMS provider + India DLT). Roles per business: owner, accountant (P1), sales_staff (P1). All checks server-side via RLS on `cdm`/`metrics` by `business_id` + role. Postgres roles: `replica_writer` (src_tally), `cdm_mapper`, `metrics_job`, `app_reader`. `src_tally` is not in the Data API's exposed schemas.
+Supabase Auth: email OTP (custom SMTP) for the skeleton; phone OTP before pilot (needs SMS provider + India DLT). Roles per business: owner, accountant (P1), sales_staff (P1). All checks server-side via RLS on `cdm`/`metrics` by `business_id` + role. Postgres roles: `replica_writer` (src_tally, 02), `cdm_mapper` (03), `metrics_job` (04); `app_reader` = Supabase's built-in `authenticated` role. Tenancy tables live in the unexposed `app` schema; `app.is_member(business_id, roles)` is the RLS helper. The Data API exposes only `metrics` (plus `cdm` views a spec approves).
 
 ## Cross-cutting rules
 - The app reads only `metrics` and selected `cdm` views; never `src_*`.
@@ -62,3 +62,4 @@ Release sign-off: Raja · Evidence retention: 1 year · Regulated data never in 
 | 2026-12-20 | Releases: R1 advisor core (electronics), R2 engagement, R3 X1–X4 + cash forecast | Pilot scope too big for one release | — |
 | 2026-12-20 | Split 01 into 01a (skeleton + PR CI + governance) and 01b (regression kit + dev deploy); email OTP sign-in first; Sentry for error tracking; feature branches `feat/<NN-slug>` | Raja accepted planner recommendations; 01 was ~3 weeks and 01b depends on account setup | 01a |
 | 2026-12-20 | Repo stays **public** until after the pilot | Private repos on GitHub Free have limited Actions minutes. Consequences: no secrets, keys, real Tally/GSTIN/PAN data or the PRD in the repo; keys only in GitHub Actions secrets; secret scanning + push protection on; Actions artifact retention max 90 days, so release evidence is copied into `sdlc/releases/` | — |
+| 2026-12-20 | `app` schema (unexposed) for business/membership; only `metrics` exposed; `app_reader` = `authenticated`; npm workspaces, Node 24, Expo SDK 58; production-gate hook also covers Supabase MCP writes to non-dev projects | 01a spec approved by Raja. The connected Supabase account also holds unrelated live projects | 01a |
