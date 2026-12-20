@@ -55,4 +55,17 @@ test.describe('Data API schema exposure (AC-19/20)', () => {
     expect(code, 'Accept-Profile: metrics must not be rejected as not exposed').not.toBe(SCHEMA_NOT_EXPOSED);
     expect(status, 'Accept-Profile: metrics must not answer 406').not.toBe(406);
   });
+
+  // AC-19 (HTTP part, step 10): anon cannot execute metrics.today_header through the Data API.
+  test('anon POST /rpc/today_header is denied', async ({ request }) => {
+    const res = await request.post(`${apiUrl}/rest/v1/rpc/today_header`, {
+      headers: { apikey: anonKey, 'Content-Profile': 'metrics', 'Content-Type': 'application/json' },
+      data: {},
+    });
+    const body: unknown = await res.json().catch(() => undefined);
+    const code =
+      body && typeof body === 'object' && 'code' in body ? String((body as { code: unknown }).code) : undefined;
+    // 42501 insufficient_privilege (PostgREST answers 401 for anon); never 200 with rows.
+    expect({ status: res.status(), code }).toEqual({ status: 401, code: '42501' });
+  });
 });
