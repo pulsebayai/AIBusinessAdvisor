@@ -211,20 +211,30 @@ jobs:
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: node scripts/hosted/db-guard.mjs
       # psql directly, not `supabase test db`: the CLI runs pg_prove in a container and does not pass
-      # PGOPTIONS through (checked with CLI 3.7.0), so the AC-19 hosted skips would not fire.
+      # PGOPTIONS through (checked with CLI 3.7.0). A10: no PGOPTIONS at all, since the session pooler
+      # drops the `options` startup parameter; both settings are `set` inside the psql session
+      # (-c before -f), and a precheck fails closed if a session does not see the hosted flag.
+      # Raw TAP stays under $RUNNER_TEMP (never uploaded); the public log shows only tap-log.mjs output.
       - name: pgTAP → JUnit (AC-19, hosted skips)
         shell: bash
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          mkdir -p reports/junit
+          mkdir -p reports/junit "$RUNNER_TEMP/tap"
           psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -c 'create extension if not exists pgtap with schema extensions'
+          # A10 fail closed: the hosted flag must be visible inside a session before any test file runs.
+          flag="$(psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "set app.test_target = 'hosted'" -c "select current_setting('app.test_target', true)")"
+          if [ "$flag" != "hosted" ]; then echo "db: app.test_target not visible in the session; hosted skips would not fire"; exit 1; fi
           rc=0
           for f in supabase/tests/*_test.sql; do
             n="$(basename "$f" .sql)"
-            PGOPTIONS='-c search_path=public,extensions -c app.test_target=hosted' \
-              psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$f" 2>&1 \
+            psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 \
+              -c "set app.test_target = 'hosted'" -c "set search_path = public, extensions" -f "$f" 2>&1 \
+              | tee "$RUNNER_TEMP/tap/$n.tap" \
               | npx --yes tap-junit@6.0.0 -o reports/junit -n "pgtap-$n" -s pgtap -c "$n" || rc=1
+            echo "::group::pgTAP $n"
+            node scripts/hosted/tap-log.mjs < "$RUNNER_TEMP/tap/$n.tap" || rc=1
+            echo "::endgroup::"
           done
           exit "$rc"
       - name: Drop pgTAP

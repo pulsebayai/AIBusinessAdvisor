@@ -12,7 +12,7 @@
  * 01c changes these assertions when it adds the job.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -600,10 +600,13 @@ describe('AC-10: regression.yml job graph', () => {
     expect(run.search(/test:hosted/)).toBeGreaterThan(drift);
   });
 
-  test('db: needs hosted-checks; app.test_target=hosted; pgTAP dropped in an always() step', () => {
+  // A10 (2026-12-21): the former assertion `/app\.test_target=hosted/` checked the PGOPTIONS form,
+  // which A10 bans (the session pooler drops `options`). Replaced, not weakened: the in-session
+  // `set app.test_target = 'hosted'` and the fail-closed precheck are asserted in 'A10 R1' below.
+  test('db: needs hosted-checks; sets app.test_target in the session (A10); pgTAP dropped in an always() step', () => {
     const job = wf().jobs?.db;
     expect(needsOf(job ?? {})).toContain('hosted-checks');
-    expect(runText(job)).toMatch(/app\.test_target=hosted/);
+    expect(runText(job)).toMatch(/set app\.test_target = 'hosted'/);
     const drop = stepsOf(job).filter((s) => /drop extension if exists pgtap/.test(s.run ?? ''));
     expect(drop.length).toBeGreaterThan(0);
     expect(drop.every((s) => /always\(\)/.test(String(s.if ?? '')))).toBe(true);
@@ -1217,5 +1220,175 @@ describe('A9 R2: check-drift.sh hands the diff JSON to drift-summary.mjs on stdi
     const t = text();
     expect(t).toMatch(/db diff --remote="\$SUPABASE_DB_URL" --schema app,metrics,cdm,src_tally --output-format json/);
     expect(t).not.toMatch(/unnamed object/);
+  });
+});
+
+// ================================================================== A10 R1: hosted pgTAP flag in the session
+// Spec A10 (2026-12-21): the session pooler drops the libpq `options` startup parameter, so the
+// `db` step sets `app.test_target` and `search_path` inside the psql session (`-c "set …"` before
+// `-f`), fails closed if the flag is not visible in a session, keeps raw TAP under $RUNNER_TEMP
+// and prints only the `tap-log.mjs` filter of it to the public job log.
+const dbTapStep = (): Step | undefined =>
+  stepsOf(load('regression.yml').jobs?.db).find((s) => /supabase\/tests\/\*_test\.sql/.test(s.run ?? ''));
+const logicalLines = (run: string): string[] => run.replace(/\\\n\s*/g, ' ').split('\n');
+
+describe('A10 R1 (static): regression.yml db step', () => {
+  const run = () => dbTapStep()?.run ?? '';
+
+  test('the db pgTAP step exists and runs in bash', () => {
+    expect(dbTapStep()).toBeDefined();
+    expect(dbTapStep()?.shell).toBe('bash');
+  });
+
+  test('no PGOPTIONS anywhere in the db job', () => {
+    expect(JSON.stringify(load('regression.yml').jobs?.db ?? {})).not.toMatch(/PGOPTIONS/);
+  });
+
+  test("fail-closed precheck: current_setting('app.test_target', true) compared with hosted, exit 1, before the loop", () => {
+    const r = run();
+    const pre = r.search(/current_setting\('app\.test_target', true\)/);
+    const loop = r.search(/\bfor f in supabase\/tests\/\*_test\.sql/);
+    expect(pre).toBeGreaterThanOrEqual(0);
+    expect(loop).toBeGreaterThan(pre);
+    const between = r.slice(pre, loop);
+    expect(between).toMatch(/!=\s*"hosted"/);
+    expect(between).toMatch(/\bexit 1\b/);
+    expect(r.slice(0, pre)).toMatch(/set app\.test_target = 'hosted'/);
+  });
+
+  test('every psql with -f "$f" sets app.test_target and search_path in the session before -f', () => {
+    const calls = logicalLines(run()).filter((l) => /-f "\$f"/.test(l));
+    expect(calls.length).toBeGreaterThan(0);
+    for (const l of calls) {
+      const f = l.indexOf('-f "$f"');
+      const flag = l.indexOf(`-c "set app.test_target = 'hosted'"`);
+      const sp = l.indexOf('-c "set search_path = public, extensions"');
+      expect({ l, flag: flag >= 0 && flag < f, sp: sp >= 0 && sp < f }).toEqual({ l, flag: true, sp: true });
+      expect(l).toMatch(/\bpsql "\$SUPABASE_DB_URL"/);
+    }
+  });
+
+  test('raw TAP is teed to $RUNNER_TEMP/tap/$n.tap', () => {
+    expect(run()).toMatch(/\|\s*tee "\$RUNNER_TEMP\/tap\/\$n\.tap"/);
+  });
+
+  test('tap-log.mjs is fed by < from that file, with no arguments', () => {
+    const calls = logicalLines(run()).filter((l) => /scripts\/hosted\/tap-log\.mjs/.test(l));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatch(/\bnode scripts\/hosted\/tap-log\.mjs\s*<\s*"\$RUNNER_TEMP\/tap\/\$n\.tap"\s*(\|\|\s*rc=1\s*)?$/);
+  });
+
+  test('no cat of a .tap file; no path under reports/ other than reports/junit', () => {
+    const r = run();
+    expect(r).not.toMatch(/\bcat\b[^\n]*\.tap\b/);
+    const paths = r.match(/reports\/[^\s"';|)]*/g) ?? [];
+    expect(paths.filter((p) => !/^reports\/junit\b/.test(p))).toEqual([]);
+  });
+});
+
+describe('A10 R1 (behaviour): the db step in bash with fake psql/npx', () => {
+  // the fixture is .test-only (AC-24); its {{OUTSIDE_EMAIL}} placeholder gets a non-.test address built here
+  const OUTSIDE_EMAIL = ['someone', '@', 'example', '.com'].join('');
+  const FAIL_TAP_RAW = readText(path.join(repoRoot, 'fixtures', 'tap', 'hosted-fail.tap'));
+  const FAIL_TAP = FAIL_TAP_RAW.split('{{OUTSIDE_EMAIL}}').join(OUTSIDE_EMAIL);
+  const FAKE_PSQL = [
+    '#!/usr/bin/env bash',
+    'printf "%s\\n" "$*" >> "$FAKE_LOG"',
+    'f=""; prev=""',
+    'for a in "$@"; do [ "$prev" = "-f" ] && f="$a"; prev="$a"; done',
+    'if [ -n "$f" ]; then',
+    '  case "$f" in *bad*) cat "$FAKE_BAD";; *) printf "1..1\\nok 1 - fine\\n";; esac',
+    '  exit 0',
+    'fi',
+    'case "$*" in *"current_setting(\'app.test_target\'"*) printf "%s\\n" "$FAKE_FLAG";; esac',
+    'exit 0',
+  ].join('\n');
+  // stands in for `npx --yes tap-junit@…`: consumes the TAP, fails on a `not ok` like tap-junit
+  const FAKE_NPX = ['#!/usr/bin/env bash', 'input="$(cat)"', 'if grep -q "^not ok" <<<"$input"; then exit 1; fi', 'exit 0'].join('\n');
+
+  function runStep(flag: string, files: string[]) {
+    const root = mkdtempSync(path.join(tmpdir(), 'a10-db-'));
+    const bin = path.join(root, 'bin');
+    const work = path.join(root, 'work');
+    const rt = path.join(root, 'rt');
+    for (const d of [bin, path.join(work, 'supabase', 'tests'), rt]) spawnSync('mkdir', ['-p', d]);
+    // a copy, not a symlink: Node resolves a symlinked main to its real path, so an
+    // `import.meta.url === pathToFileURL(argv[1])` CLI guard would not fire through a link
+    const hosted = path.join(repoRoot, 'scripts', 'hosted');
+    if (existsSync(hosted)) cpSync(hosted, path.join(work, 'scripts', 'hosted'), { recursive: true });
+    for (const f of files) writeFileSync(path.join(work, 'supabase', 'tests', f), '-- synthetic\n');
+    writeFileSync(path.join(bin, 'psql'), FAKE_PSQL, { mode: 0o755 });
+    writeFileSync(path.join(bin, 'npx'), FAKE_NPX, { mode: 0o755 });
+    const bad = path.join(root, 'bad.tap');
+    writeFileSync(bad, FAIL_TAP);
+    const log = path.join(root, 'psql.log');
+    writeFileSync(log, '');
+    const res = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', dbTapStep()?.run ?? 'exit 99'], {
+      cwd: work,
+      encoding: 'utf8',
+      timeout: 30_000,
+      env: {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        HOME: process.env.HOME ?? root,
+        RUNNER_TEMP: rt,
+        SUPABASE_DB_URL: 'postgresql://postgres:synthetic@127.0.0.1:54322/postgres',
+        FAKE_LOG: log,
+        FAKE_BAD: bad,
+        FAKE_FLAG: flag,
+      },
+    });
+    const calls = readFileSync(log, 'utf8').split('\n').filter((l) => l !== '');
+    const tapFiles = existsSync(path.join(rt, 'tap')) ? readdirSync(path.join(rt, 'tap')).sort() : [];
+    const reports = existsSync(path.join(work, 'reports')) ? readdirSync(path.join(work, 'reports')).sort() : [];
+    rmSync(root, { recursive: true, force: true });
+    return { status: res.status, out: `${res.stdout}${res.stderr}`, calls, tapFiles, reports };
+  }
+  const fCalls = (calls: string[]) => calls.filter((c) => / -f /.test(c));
+
+  test("precheck prints '' → exit 1 with the A10 message, no -f call", () => {
+    const r = runStep('', ['00_a_test.sql', '01_bad_test.sql']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('db: app.test_target not visible in the session; hosted skips would not fire');
+    expect(fCalls(r.calls)).toEqual([]);
+  });
+
+  test('hosted + one file not ok → every file runs, exit 1, filtered lines only', () => {
+    const r = runStep('hosted', ['00_a_test.sql', '01_bad_test.sql', '02_c_test.sql']);
+    expect(r.status).toBe(1);
+    const f = fCalls(r.calls);
+    expect(f).toHaveLength(3);
+    expect(f.map((c) => c.match(/-f (\S+)/)?.[1])).toEqual([
+      'supabase/tests/00_a_test.sql',
+      'supabase/tests/01_bad_test.sql',
+      'supabase/tests/02_c_test.sql',
+    ]);
+    for (const c of f) {
+      expect(c.indexOf("-c set app.test_target = 'hosted'")).toBeGreaterThanOrEqual(0);
+      expect(c.indexOf('-c set search_path = public, extensions')).toBeGreaterThanOrEqual(0);
+      expect(c.indexOf("-c set app.test_target = 'hosted'")).toBeLessThan(c.indexOf(' -f '));
+    }
+    // the precheck ran before the first file
+    expect(r.calls.findIndex((c) => /current_setting\('app\.test_target', true\)/.test(c))).toBeLessThan(r.calls.indexOf(f[0]));
+    expect(r.out).toContain('not ok 3 - every auth.users email ends in .test');
+    expect(r.out).toContain('ok 5 - planted address <email> is not a member');
+    expect(r.out).toMatch(/tap-log: 8 line\(s\) shown, 7 diagnostic line\(s\) withheld/);
+    expect(FAIL_TAP.split(OUTSIDE_EMAIL).length - 1).toBe(3); // placeholder injected, so the next check bites
+    for (const s of ['have:', 'want:', 'Extra records:', 'DETAIL', 'example.com']) expect(r.out).not.toContain(s);
+    expect(r.tapFiles).toEqual(['00_a_test.tap', '01_bad_test.tap', '02_c_test.tap']);
+    expect(r.reports.filter((d) => d !== 'junit')).toEqual([]);
+  });
+
+  test('hosted + all ok → exit 0', () => {
+    const r = runStep('hosted', ['00_a_test.sql', '02_c_test.sql']);
+    expect({ status: r.status, out: r.out }).toEqual({ status: 0, out: expect.stringContaining('tap-log: 2 line(s) shown, 0 diagnostic line(s) withheld') });
+  });
+});
+
+describe('A10 R3: ci.yml pgTAP step unchanged (local)', () => {
+  test("still PGOPTIONS='-c search_path=public,extensions', no app.test_target", () => {
+    const step = stepsOf(load('ci.yml').jobs?.db).find((s) => s.name === 'pgTAP → JUnit');
+    expect(step).toBeDefined();
+    expect(step?.run ?? '').toContain(`PGOPTIONS='-c search_path=public,extensions' psql "$DB_URL"`);
+    expect(step?.run ?? '').not.toMatch(/app\.test_target/);
   });
 });
