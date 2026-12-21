@@ -1,5 +1,5 @@
 # Architecture: AI Business Advisor
-Status: approved · Updated: 2026-12-21 (01b, architecture lock)
+Status: approved · Updated: 2026-12-21 (01b A11, architecture lock)
 
 ## Stack
 - **Mobile app:** Expo (React Native) + TypeScript, Expo Router. Reason: Android + iOS, native push with action buttons (FR-141), which iOS web push does not offer.
@@ -7,7 +7,7 @@ Status: approved · Updated: 2026-12-21 (01b, architecture lock)
 - **Rules, metrics, scoring:** deterministic, in SQL functions/jobs in `metrics` or TS Edge Functions (decided per feature spec). LLM (Ask AI, R2) only explains.
 - **Tests:** Jest (jest-expo) + React Native Testing Library; pgTAP via Supabase CLI (DB/RLS); Playwright against the Expo web build for PR e2e; Maestro on Android emulator in nightly regression. ESLint + `tsc`.
 - **CI/CD:** GitHub Actions: `ci.yml` (every PR), `deploy-dev.yml` (code merge to main → dev: migrations, drift check, `eas update --channel dev`), `regression.yml` (nightly dev full + dispatch; smoke for any target); EAS Build/Update (channels dev, staging, production; fingerprint runtime version); Supabase CLI migrations (`db push`, never `config push`).
-- **Monitoring:** Sentry (`@sentry/react-native`, EU region) on web and native; no PII (scrubber, no user, no replay, no tracing).
+- **Monitoring:** Sentry (`@sentry/react-native`, US region, `https://sentry.io`) on web and native; no PII (scrubber, no user, no replay, no tracing).
 - **Monorepo:** `apps/mobile`, `supabase/` (migrations, functions, tests), `packages/` (shared types, metric definitions).
 
 ## Core entities (3 layers, PRD §10A, amended by decision 2026-12-20)
@@ -83,3 +83,4 @@ Release sign-off: Raja · Evidence retention: 1 year · Regulated data never in 
 | 2026-12-20 | 01b A8: one Postgres-URL classifier (`.claude/hooks/pg-url.mjs`) for the gate and CI scripts; ambiguous URLs (two `@`, target in query, multi-host) fail closed; `--remote` takes a value only with `=`. Every CI job using the dev DB URL first proves the URL's ref equals `SUPABASE_REF` and is a dev ref (`db-guard.mjs`, preflight) and masks the password; hosted DB suites run serially (hosted-checks → db → e2e) | The account holds unrelated live projects; libpq and Go split userinfo differently; perf and pgTAP must not share the dev DB with e2e | 01b |
 | 2026-12-20 | 01b A9: a workflow job-level `if:` never reads `vars`, `secrets` or `env`; mode switches (e.g. deploy dry-run) flow as a job output from a step. First dev deploy needs no reset or `migration repair`: `db diff` (CLI 3.7.0) prints migrations→target SQL, so DROPs on an empty dev mean "not applied yet" | Environment variables are not visible to job-level `if:`, so `drift` ran on the dry-run deploy; dev had none of the four schemas | 01b |
 | 2026-12-21 | 01b A10: hosted pgTAP settings (`app.test_target`, `search_path`) are set inside the psql session (`-c "set …"` before `-f`), never via `PGOPTIONS`; the `db` job fails closed if the flag is not visible in a session, and logs filtered TAP (results and names only; diagnostics withheld, non-`.test` emails redacted) | The Supabase session pooler does not forward the `options` startup parameter [Likely], so hosted skips did not fire; Actions logs are public | 01b |
+| 2026-12-21 | 01b A11: Sentry data region = **US** (`SENTRY_URL` = `https://sentry.io`); supersedes the EU region in the 2026-12-20 Sentry row (rest of that row stands) | Raja decision ("Keep US region"): the org already exists in US and a Sentry org's region cannot change; events carry no PII (scrubber), so no personal data is stored in Sentry | 01b |

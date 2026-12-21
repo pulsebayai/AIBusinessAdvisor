@@ -55,7 +55,7 @@ Names below are the spec's "API / interfaces" table. All `dev`-environment items
 
 - [ ] 12a. **Hosted pgTAP flag + readable db log (spec A10)** (≈0.5 d; on `feat/01b-phase2b`, PR to main; blocks step 12's `db` proof) — **tests first (tester)**: `tests/governance/workflows.test.ts` per A10 R1/R2 tests (i) replace the `db` assertion `/app\.test_target=hosted/` (amendment-driven, recorded) with: no `PGOPTIONS` in `db`; precheck before the loop; both `-c "set …"` before `-f "$f"`; `tee "$RUNNER_TEMP/tap/$n.tap"`; `tap-log.mjs` fed by `<`, no args; no `.tap` `cat`; (ii) bash behaviour with fake `psql`/`npx` (precheck `''` → exit 1, no `-f` call; one `not ok` → exit 1 after all files, filtered output only); (iii) `ci.yml` pgTAP step unchanged (green before code, flag it). New `tests/scripts/tap-log.test.ts` + synthetic `fixtures/tap/hosted-fail.tap` (*red:* module missing). `supabase/tests/00_fixture_test.sql`: header comment only (no assertion change). Build (builder): `regression.yml` `db` step exactly per A10 R1 (+ comment), new `scripts/hosted/tap-log.mjs` per R2. Nothing else (`ci.yml`, `test:db` untouched). Proof: the 6 commands + actionlint + local de-risk (A10 Proof: loop line with the two `-c` → 7 `# SKIP hosted:` + 16/16; without → 16/16 no skip; local stack only); after merge dispatch `dev`+`full`: precheck passes, `db` green with skips visible in the log (**AC-19**). Raja: consider deleting the `db-junit` artifact of run 50732952069 (A10 exposure note).
 
-- [ ] 13. **Sentry web canary** (≈0.5 d; after 10, parallel to 12) — **waits for:** env secret `SENTRY_API_READ_TOKEN` (`event:read` only); repo `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` (EU host confirmed by Raja when the org exists). Proof: `e2e/hosted/sentry-canary.spec.ts` in the `dev`+`full` run (step 12) finds the canary event ≤ 5 min with none of the planted email/number/JWT (**AC-27**). Source maps visible for the event's release (informational).
+- [ ] 13. **Sentry web canary** (≈0.5 d; after 10, parallel to 12) — **waits for:** env secret `SENTRY_API_READ_TOKEN` (`event:read` only); repo `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` (= `https://sentry.io`, US region, spec A11; set by Raja 2026-12-21). Proof: `e2e/hosted/sentry-canary.spec.ts` in the `dev`+`full` run (step 12) finds the canary event ≤ 5 min with none of the planted email/number/JWT (**AC-27**). Source maps visible for the event's release (informational).
 
 - [ ] 14. **Failure-notice canary** (≈0.25 d; any time after 10) — **waits for:** repo variable `REGRESSION_ASSIGNEE` (Raja's GitHub login). Dispatch `canary: true` twice, then a green run: one issue `Regression failing: dev` (label `regression-failure`, assigned), a comment from the second run, "Recovered: <URL>" + closed after the green one; issue created ≤ 15 min after run end (**AC-13**). Record issue link.
 
@@ -584,3 +584,11 @@ Verifier PASS on 5a–8a after F1 (6a54e17): clean-worktree lint 0, typecheck 0,
 - Assumptions: none new.
 - Open issues: none from tester.
 - Next: builder resumes step 12a proof (6 commands + actionlint + local de-risk).
+
+#### architect · spec amendment A11 (Sentry US region) · 2026-12-21
+- Read: CLAUDE.md, architecture.md, roadmap.md, 01b intent/spec/plan (D7, Sentry rows, step 13).
+- Produced: spec A11 (D7 superseded: Sentry US region, `SENTRY_URL` = `https://sentry.io`); spec config table, Risks, D7, Spec decisions and decision-log rows updated; plan step 13 wording; architecture.md Monitoring line + new decision-log row (old EU row kept, superseded). intent.md and `sdlc/releases/README.md` had no EU mention. Commit: `docs: 01b A11 Sentry US region (Raja)` (SHA in git log), branch `feat/01b-phase2c`.
+- State: docs only; no code, test or workflow change (`SENTRY_URL` comes from the repository variable; test DSNs use synthetic `.example.invalid` hosts).
+- Assumptions: [Certain] Raja chose "Keep US region" on 2026-12-21 and set `SENTRY_URL` = `https://sentry.io`.
+- Open issues: none. Historical log entries still mention EU/`de.sentry.io` by design.
+- Next: step 13 Sentry canary proof (AC-27) in the next `dev`+`full` run.
