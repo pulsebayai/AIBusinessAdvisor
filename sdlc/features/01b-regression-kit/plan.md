@@ -567,3 +567,12 @@ Verifier PASS on 5a–8a after F1 (6a54e17): clean-worktree lint 0, typecheck 0,
 - Assumptions: blank lines in TAP are not counted (fixture has none, tests do not pin it); emails are redacted before the 200-char cap.
 - Open issues: none.
 - Next: builder — step 12a (`regression.yml` `db` per A10 R1, `scripts/hosted/tap-log.mjs` per R2); then verifier/reviewer, PR to main, dispatch `dev`+`full`.
+
+#### builder · step 12a (spec A10 R1/R2) · 2026-12-21
+- Read: CLAUDE.md (+ product, architecture, roadmap), spec.md A10, plan.md step 12a + tester entry, `regression.yml` `db`, `scripts/hosted/drift-summary.mjs` (CLI pattern), tester commit c4f5cde.
+- Produced (SHA: the `build: 01b step 12a` commit carrying this entry): `.github/workflows/regression.yml` `db` step exactly per A10 R1 (no `PGOPTIONS`; precheck fails closed; in-session `set` via `-c` before `-f`; raw TAP teed to `$RUNNER_TEMP/tap`, never uploaded; `tap-log.mjs` fed on stdin inside `::group::`), comment says why; new `scripts/hosted/tap-log.mjs` (pure `tapLog`, stdin CLI; CLI guard compares `realpathSync` of `argv[1]` and the module file, so it fires from a copied folder and through symlinked tmp dirs, and not on import).
+- Verification: actionlint OK; `npx jest tests/governance/workflows tests/scripts/tap-log` 152/152; lint 0; typecheck 0; `npm run test` 1064/1065: **1 failure outside source**, see open issue. Local de-risk not re-run by builder (tester recorded it on the same loop line).
+- State: step 12a source done; full suite red on one tester-path test.
+- Assumptions: blank lines are neither shown nor counted; emails redacted before the 200-char cap.
+- Open issues: **Blocked - needs tester:** `tests/fixtures/pii-scan.test.ts` (AC-24 `fixtures/**` scan) fails on the new `fixtures/tap/hosted-fail.tap`, which holds `someone@example.com` 3 times (non-`.test` email). Both files are test paths. Options: (a) build the outside address at run time in `tap-log.test.ts`/`workflows.test.ts` (as pii-scan.test.ts itself does) and keep the fixture `.test`-only; (b) an explicit, narrow pii-scan exemption for `fixtures/tap/` with a reason; (a) keeps the AC-24 rule intact.
+- Next: tester resolves the pii-scan conflict; then rerun `npm run test`, verifier/reviewer, PR to main, dispatch `dev`+`full`.
