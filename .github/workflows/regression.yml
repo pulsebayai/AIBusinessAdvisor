@@ -64,6 +64,8 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           # A8: full mode checks the DB URL's ref; empty for staging/prod smoke and ignored there.
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          # A12: full mode needs the DSN the e2e build gets as EXPO_PUBLIC_SENTRY_DSN; public, so vars, never secrets.
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
         run: node scripts/hosted/preflight.mjs --target "$TARGET" --mode "$MODE"
 
   canary:

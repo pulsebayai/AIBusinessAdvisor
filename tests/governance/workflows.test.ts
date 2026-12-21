@@ -1392,3 +1392,34 @@ describe('A10 R3: ci.yml pgTAP step unchanged (local)', () => {
     expect(step?.run ?? '').not.toMatch(/app\.test_target/);
   });
 });
+
+// ================================================================== A12 R2: preflight sees the DSN
+const VARS_SENTRY_DSN = '${{ vars.SENTRY_DSN }}';
+const preflightStep = (file: string): Step | undefined =>
+  stepsOf(load(file).jobs?.preflight).find((s) => /preflight\.mjs/.test(s.run ?? ''));
+
+describe('A12 R2: regression.yml preflight checks the DSN the e2e build gets', () => {
+  test('preflight step env SENTRY_DSN is exactly ${{ vars.SENTRY_DSN }}', () => {
+    const st = preflightStep('regression.yml');
+    expect(st).toBeDefined();
+    expect(envStr(st, 'SENTRY_DSN')).toBe(VARS_SENTRY_DSN);
+  });
+
+  test("preflight SENTRY_DSN is byte-identical to the e2e step's EXPO_PUBLIC_SENTRY_DSN", () => {
+    const e2e = stepsOf(load('regression.yml').jobs?.e2e).find((s) => s.env?.EXPO_PUBLIC_SENTRY_DSN !== undefined);
+    expect(e2e).toBeDefined();
+    expect(envStr(e2e, 'EXPO_PUBLIC_SENTRY_DSN')).toBe(VARS_SENTRY_DSN);
+    expect(envStr(preflightStep('regression.yml'), 'SENTRY_DSN')).toBe(envStr(e2e, 'EXPO_PUBLIC_SENTRY_DSN'));
+  });
+
+  test('no workflow references secrets.SENTRY_DSN (a secret of that name is invisible to vars.)', () => {
+    const files = readdirSync(WF).filter((f) => /\.ya?ml$/.test(f));
+    expect(files).toEqual(expect.arrayContaining(['ci.yml', 'deploy-dev.yml', 'regression.yml']));
+    const hits = files.filter((f) => /secrets\.SENTRY_DSN\b/.test(readText(path.join(WF, f))));
+    expect(hits).toEqual([]);
+  });
+
+  test('deploy-dev.yml preflight has no SENTRY_DSN (deploy mode ignores it)', () => {
+    expect(JSON.stringify(load('deploy-dev.yml').jobs?.preflight ?? {})).not.toMatch(/SENTRY_DSN/);
+  });
+});
