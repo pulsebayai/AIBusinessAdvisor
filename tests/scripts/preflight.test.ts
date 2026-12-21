@@ -38,13 +38,21 @@ const POOLER = 'aws-0-ap-south-1.pooler.supabase.com';
 const poolerUrl = (ref: string) => `postgresql://postgres.${ref}:${DB_PW}@${POOLER}:5432/postgres`;
 const directUrl = (ref: string) => `postgresql://postgres:${DB_PW}@db.${ref}.supabase.co:5432/postgres`;
 
+// A12 (flagged helper change): synthetic public-shape Sentry DSN on the reserved .example.invalid
+// host; the 32-hex key part is built at run time (no DSN-shaped literal in the repo).
+const DSN_KEY = Array.from({ length: 32 }, (_, i) => ((i * 7 + process.pid) % 16).toString(16)).join('');
+const DSN = ['https://', DSN_KEY, '@o0.ingest.example.invalid/0'].join('');
+
 // A8 (flagged helper change): envFor gains SUPABASE_DB_URL (synthetic pooler URL for that ref,
 // run-time password), so the dev full/deploy URL/ref cases still reach their own rule.
+// A12 (flagged helper change): envFor gains SENTRY_DSN, so the dev + full happy path and the full
+// URL/ref/DB-URL refusal cases still reach their own rule instead of the new missing-DSN rule.
 const envFor = (ref: string): Record<string, string> => ({
   SUPABASE_REF: ref,
   SUPABASE_URL: `https://${ref}.supabase.co`,
   SUPABASE_PUBLISHABLE_KEY: KEY,
   SUPABASE_DB_URL: poolerUrl(ref),
+  SENTRY_DSN: DSN,
 });
 
 function preflight(args: string[], vars: Record<string, string>) {
@@ -100,6 +108,7 @@ describe('preflight refusals (AC-9)', () => {
     expectRefusal(r, "environment 'dev' is not configured:");
     for (const n of NAMES) expect(r.stderr).toContain(n);
     expect(r.stderr).toContain('SUPABASE_DB_URL'); // A8: fourth required variable in full/deploy
+    expect(r.stderr).toContain('SENTRY_DSN'); // A12: fifth required variable in full
   });
 
   test.each([
@@ -234,5 +243,52 @@ describe('preflight: SUPABASE_DB_URL (A8 R1)', () => {
     const r = preflight(['--target', 'dev', '--mode', mode], { ...envFor(DEV_REF), SUPABASE_DB_URL: directUrl(DEV_REF) });
     expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
     expectNoValues({ ...r, out: r.out.replace(`ref=${DEV_REF}`, '') });
+  });
+});
+
+/**
+ * 01b A12 R1: in mode full `SENTRY_DSN` is a fifth required variable (named when missing, value never
+ * printed); empty or whitespace-only counts as missing. smoke and deploy never read it.
+ */
+describe('preflight: SENTRY_DSN in full mode (A12 R1)', () => {
+  test.each([
+    ['empty', ''],
+    ['whitespace-only', ' \t '],
+    ['unset', undefined],
+  ])('dev + full with SENTRY_DSN %s → "not configured", only SENTRY_DSN named', (_how, value) => {
+    const vars = envFor(DEV_REF);
+    if (value === undefined) delete vars.SENTRY_DSN;
+    else vars.SENTRY_DSN = value;
+    const r = preflight(['--target', 'dev', '--mode', 'full'], vars);
+    expectRefusal(r, "environment 'dev' is not configured:");
+    expect(r.stderr).toContain('SENTRY_DSN');
+    expect(r.stderr).toContain('see sdlc/releases/README.md');
+    expect(r.stderr).not.toMatch(/SUPABASE_URL\b|SUPABASE_REF\b|SUPABASE_PUBLISHABLE_KEY|SUPABASE_DB_URL/);
+    expect(r.out).not.toContain(DSN);
+    expect(r.out).not.toContain(DSN_KEY);
+    expect(r.out).not.toContain(KEY);
+    expect(r.out).not.toContain(DEV_REF);
+  });
+
+  test('dev + full with SENTRY_DSN set → value never printed, not an output', () => {
+    const r = preflight(['--target', 'dev', '--mode', 'full'], envFor(DEV_REF));
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(r.out + r.written).not.toContain(DSN_KEY);
+    expect(r.written).not.toMatch(/sentry/i);
+  });
+
+  test.each([
+    ['dev', 'smoke', DEV_REF],
+    ['dev', 'deploy', DEV_REF],
+    ['prod', 'smoke', OTHER_REF],
+    ['staging', 'smoke', OTHER_REF],
+  ])('%s + %s without SENTRY_DSN → exit 0 (only full needs it)', (target, mode, ref) => {
+    const vars = envFor(ref);
+    delete vars.SENTRY_DSN;
+    const r = preflight(['--target', target, '--mode', mode], vars);
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(r.written.split('\n').filter(Boolean)).toEqual(
+      expect.arrayContaining([`target=${target}`, `mode=${mode}`, `ref=${ref}`]),
+    );
   });
 });

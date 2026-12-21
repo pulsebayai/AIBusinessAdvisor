@@ -1,5 +1,5 @@
 # Architecture: AI Business Advisor
-Status: approved · Updated: 2026-12-21 (01b A11, architecture lock)
+Status: approved · Updated: 2026-12-21 (01b A13, architecture lock)
 
 ## Stack
 - **Mobile app:** Expo (React Native) + TypeScript, Expo Router. Reason: Android + iOS, native push with action buttons (FR-141), which iOS web push does not offer.
@@ -84,3 +84,5 @@ Release sign-off: Raja · Evidence retention: 1 year · Regulated data never in 
 | 2026-12-20 | 01b A9: a workflow job-level `if:` never reads `vars`, `secrets` or `env`; mode switches (e.g. deploy dry-run) flow as a job output from a step. First dev deploy needs no reset or `migration repair`: `db diff` (CLI 3.7.0) prints migrations→target SQL, so DROPs on an empty dev mean "not applied yet" | Environment variables are not visible to job-level `if:`, so `drift` ran on the dry-run deploy; dev had none of the four schemas | 01b |
 | 2026-12-21 | 01b A10: hosted pgTAP settings (`app.test_target`, `search_path`) are set inside the psql session (`-c "set …"` before `-f`), never via `PGOPTIONS`; the `db` job fails closed if the flag is not visible in a session, and logs filtered TAP (results and names only; diagnostics withheld, non-`.test` emails redacted) | The Supabase session pooler does not forward the `options` startup parameter [Likely], so hosted skips did not fire; Actions logs are public | 01b |
 | 2026-12-21 | 01b A11: Sentry data region = **US** (`SENTRY_URL` = `https://sentry.io`); supersedes the EU region in the 2026-12-20 Sentry row (rest of that row stands) | Raja decision ("Keep US region"): the org already exists in US and a Sentry org's region cannot change; events carry no PII (scrubber), so no personal data is stored in Sentry | 01b |
+| 2026-12-21 | 01b A12: regression `preflight` in mode `full` requires `SENTRY_DSN` (repository variable, passed as `vars.SENTRY_DSN`, the same expression the `e2e` build gets as `EXPO_PUBLIC_SENTRY_DSN`); empty → fail closed naming the variable, never the value; `smoke`/`deploy` ignore it | Run 50742009888 waited 10 min for a canary that could not be sent (DSN stored as a secret, so the build had none) | 01b |
+| 2026-12-21 | 01b A13 (Raja approved): the AC-27 canary lists Sentry events with `query=<nonce>` (message substring) + `statsPeriod=1h`, keeping the client-side `canary` tag filter, `environment=dev` and every scrub assertion | `query=canary:<nonce>` is not tag search on the project events endpoint [Likely] and never matched; run 50745874158's event reached Sentry while the test timed out | 01b |

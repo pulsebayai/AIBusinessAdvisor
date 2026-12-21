@@ -9,6 +9,10 @@ import { expect, test } from '../helpers/test';
  * a `.test` email, a 6-digit number and a JWT built at run time. Within 5 min the Sentry API must
  * return an event tagged `canary=<nonce>` with `environment=dev`, and the full event JSON must
  * hold none of the planted email, number, JWT or its payload segment.
+ * A13 (Raja, 2026-12-21): the project events list is narrowed with `query=<nonce>` (matched as a
+ * substring of the event message `sentry canary <nonce>: …`, not as tag syntax) and
+ * `statsPeriod=1h`, then filtered by tag `canary=<nonce>` client-side, so correctness never depends
+ * on the server honouring `query`.
  * Needs SENTRY_API_READ_TOKEN (event:read only), SENTRY_ORG, SENTRY_PROJECT, SENTRY_URL; missing →
  * the test fails (never skips). Nothing from the Sentry response is printed.
  */
@@ -51,7 +55,7 @@ const tagValue = (e: SentryEvent, key: string) => (e.tags ?? []).find((t) => t.k
 async function findCanaryEvent(nonce: string): Promise<Record<string, unknown> | null> {
   const s = sentryEnv();
   const base = `/api/0/projects/${encodeURIComponent(s.org)}/${encodeURIComponent(s.project)}/events/`;
-  const list = (await sentryGet(`${base}?full=true&query=${encodeURIComponent(`canary:${nonce}`)}`)) as SentryEvent[];
+  const list = (await sentryGet(`${base}?full=true&statsPeriod=1h&query=${encodeURIComponent(nonce)}`)) as SentryEvent[];
   // Filter client-side too: the list must not be trusted to honour the query.
   const hit = (Array.isArray(list) ? list : []).find((e) => tagValue(e, 'canary') === nonce);
   if (!hit) return null;
