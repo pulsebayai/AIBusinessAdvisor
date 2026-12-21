@@ -2,8 +2,10 @@
 # preflight → migrate (apply migrations to dev) → drift check → app (EAS update on channel dev, Sentry source
 # maps, EAS dev build only when the native fingerprint changed). Target is always dev (no inputs).
 # Secrets live in the GitHub Environment `dev` (deployment branch main only) and reach steps via env.
-# First run: repo variable DEPLOY_DEV_DRY_RUN=true → migrate only prints what it would apply; drift and app
-# are skipped; Raja removes the variable afterwards.
+# First run: DEPLOY_DEV_DRY_RUN=true (repository variable or env `dev` variable; read by `migrate` only) →
+# migrate only prints what it would apply; drift and app are skipped; Raja removes the variable afterwards.
+# A9: a job-level `if:` never reads vars/secrets/env (environment variables are not visible there); the
+# dry-run switch flows to later jobs as `needs.migrate.outputs.dry_run`.
 name: Deploy dev
 
 on:
@@ -84,6 +86,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: dev
+    outputs:
+      dry_run: ${{ steps.mode.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -96,13 +100,20 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: node scripts/hosted/db-guard.mjs
+      # A9 R1: the only reader of DEPLOY_DEV_DRY_RUN. A step sees env `dev` variables, a job-level
+      # `if:` does not; later jobs read needs.migrate.outputs.dry_run. Anything but 'true' deploys.
+      - name: Deploy mode
+        id: mode
+        env:
+          DRY_RUN: ${{ vars.DEPLOY_DEV_DRY_RUN }}
+        run: if [ "$DRY_RUN" = "true" ]; then echo "dry_run=true"; else echo "dry_run=false"; fi >> "$GITHUB_OUTPUT"
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
       - name: Migration list, then apply migrations (dry-run while DEPLOY_DEV_DRY_RUN is true)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          DRY_RUN: ${{ vars.DEPLOY_DEV_DRY_RUN }}
+          DRY_RUN: ${{ steps.mode.outputs.dry_run }}
         run: |
           supabase migration list --remote="$SUPABASE_DB_URL" --output-format json
           if [ "$DRY_RUN" = "true" ]; then
@@ -115,7 +126,8 @@ jobs:
     name: drift
     needs: migrate
     # Skipped on the dry-run deploy (nothing was applied, so the files are ahead of dev by design).
-    if: vars.DEPLOY_DEV_DRY_RUN != 'true'
+    # A missing output runs drift (read-only and visible, never a silent skip).
+    if: needs.migrate.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: dev

@@ -34,20 +34,7 @@ node -e '
 
 # (3): schema diff, migration files (shadow) vs target.
 diff_json="$(supabase db diff --remote="$SUPABASE_DB_URL" --schema app,metrics,cdm,src_tally --output-format json)"
-node -e '
-  const j = JSON.parse(process.argv[1]);
-  if (typeof j.diff !== "string") { console.log("check-drift: db diff: unexpected output"); process.exit(1); }
-  const sql = j.diff.trim();
-  if (!sql) { console.log("check-drift: db diff: no differences"); process.exit(0); }
-  const stmts = sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean);
-  for (const s of stmts) {
-    const head = s.split("\n")[0];
-    const verb = (head.match(/^[A-Z][A-Z ]*?(?=\s+"|\s+[a-z_]|$)/) ?? ["SQL"])[0].trim();
-    const names = [...head.matchAll(/"([^"]+)"\."([^"]+)"/g)].map((m) => `${m[1]}.${m[2]}`);
-    console.log(`check-drift: drift: ${verb} ${names.join(", ") || "(unnamed object)"}`);
-  }
-  console.log(`check-drift: db diff: ${stmts.length} statement(s) differ`);
-  process.exit(1);
-' "$diff_json" || rc=1
+# A9 R2: names only (no literals, expressions or bodies); the JSON goes on stdin, never argv.
+node scripts/hosted/drift-summary.mjs <<< "$diff_json" || rc=1
 
 exit "$rc"
