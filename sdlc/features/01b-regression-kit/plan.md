@@ -576,3 +576,11 @@ Verifier PASS on 5a–8a after F1 (6a54e17): clean-worktree lint 0, typecheck 0,
 - Assumptions: blank lines are neither shown nor counted; emails redacted before the 200-char cap.
 - Open issues: **Blocked - needs tester:** `tests/fixtures/pii-scan.test.ts` (AC-24 `fixtures/**` scan) fails on the new `fixtures/tap/hosted-fail.tap`, which holds `someone@example.com` 3 times (non-`.test` email). Both files are test paths. Options: (a) build the outside address at run time in `tap-log.test.ts`/`workflows.test.ts` (as pii-scan.test.ts itself does) and keep the fixture `.test`-only; (b) an explicit, narrow pii-scan exemption for `fixtures/tap/` with a reason; (a) keeps the AC-24 rule intact.
 - Next: tester resolves the pii-scan conflict; then rerun `npm run test`, verifier/reviewer, PR to main, dispatch `dev`+`full`.
+
+#### tester · 12a fixture PII-clean (unblocks builder 2a57dbb) · 2026-12-21
+- Read: builder entry (Blocked - needs tester: AC-24 `tests/fixtures/pii-scan.test.ts` failed on `fixtures/tap/hosted-fail.tap`), the fixture, `tests/scripts/tap-log.test.ts`, A10 behaviour block in `tests/governance/workflows.test.ts`.
+- Produced (SHA: the `test: 01b tap fixture PII-clean` commit carrying this entry): option (a). `fixtures/tap/hosted-fail.tap` now holds the placeholder `{{OUTSIDE_EMAIL}}` (3x) and only `.test` addresses. `tap-log.test.ts` and `workflows.test.ts` (A10 R1 behaviour) build the non-`.test` address at run time (`['someone','@','example','.com'].join('')`, as pii-scan.test.ts does) and inject it; new guards assert the placeholder occurs 3x and is fully injected, so the "never printed" checks stay as strict. The FATAL-line case in tap-log.test.ts uses the same run-time address. No assertion weakened or removed; pii-scan untouched.
+- State: `npx jest tests/scripts/tap-log tests/fixtures tests/governance/workflows` 168/168; `npm run test` 34 suites, 1066/1066 green; eslint on both files clean; typecheck 0.
+- Assumptions: none new.
+- Open issues: none from tester.
+- Next: builder resumes step 12a proof (6 commands + actionlint + local de-risk).

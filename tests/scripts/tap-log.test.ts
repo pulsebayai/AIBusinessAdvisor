@@ -10,7 +10,8 @@
  *   at 200 chars;
  * - last line `tap-log: <k> line(s) shown, <d> diagnostic line(s) withheld`; empty input → the
  *   single line `tap-log: no TAP output`.
- * The fixture `fixtures/tap/hosted-fail.tap` is synthetic (Nexa names, `example.com` address).
+ * The fixture `fixtures/tap/hosted-fail.tap` is synthetic (Nexa names) and `.test`-only (AC-24): it holds
+ * the placeholder `{{OUTSIDE_EMAIL}}` (3x), replaced at run time by a non-`.test` address built here.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -20,8 +21,11 @@ import { callExport } from './helpers/esm';
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const script = path.join(repoRoot, 'scripts', 'hosted', 'tap-log.mjs');
-const FIXTURE = readFileSync(path.join(repoRoot, 'fixtures', 'tap', 'hosted-fail.tap'), 'utf8');
-const OUTSIDE = 'someone@example.com';
+const RAW_FIXTURE = readFileSync(path.join(repoRoot, 'fixtures', 'tap', 'hosted-fail.tap'), 'utf8');
+// built at run time so no non-.test address sits in fixtures/** or literally in this file (AC-24 hygiene)
+const OUTSIDE = ['someone', '@', 'example', '.com'].join('');
+const PLACEHOLDER = '{{OUTSIDE_EMAIL}}';
+const FIXTURE = RAW_FIXTURE.split(PLACEHOLDER).join(OUTSIDE);
 
 const KEPT = [
   '1..5',
@@ -47,6 +51,12 @@ function cli(stdin: string, args: string[] = []) {
 }
 
 describe('tap-log: tapLog() on the hosted-fail fixture', () => {
+  test('the fixture carries the outside-address placeholder 3 times and it is injected', () => {
+    expect(RAW_FIXTURE.split(PLACEHOLDER).length - 1).toBe(3);
+    expect(FIXTURE.split(OUTSIDE).length - 1).toBe(3);
+    expect(FIXTURE).not.toContain(PLACEHOLDER);
+  });
+
   test('exact kept lines in input order, then the count line', () => {
     expect(tapLog(FIXTURE)).toEqual([...KEPT, LAST]);
   });
@@ -87,7 +97,7 @@ describe('tap-log: line rules', () => {
 
   test('psql FATAL and WARNING lines are kept; their non-.test emails redacted', () => {
     const text = [
-      'psql:supabase/tests/02_y_test.sql:9: FATAL:  role for someone@example.com refused',
+      `psql:supabase/tests/02_y_test.sql:9: FATAL:  role for ${OUTSIDE} refused`,
       'psql:supabase/tests/02_y_test.sql:10: WARNING:  owner@nexa.test seen',
     ].join('\n');
     expect(tapLog(text)).toEqual([

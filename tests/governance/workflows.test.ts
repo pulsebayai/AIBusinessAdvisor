@@ -1287,7 +1287,10 @@ describe('A10 R1 (static): regression.yml db step', () => {
 });
 
 describe('A10 R1 (behaviour): the db step in bash with fake psql/npx', () => {
-  const FAIL_TAP = readText(path.join(repoRoot, 'fixtures', 'tap', 'hosted-fail.tap'));
+  // the fixture is .test-only (AC-24); its {{OUTSIDE_EMAIL}} placeholder gets a non-.test address built here
+  const OUTSIDE_EMAIL = ['someone', '@', 'example', '.com'].join('');
+  const FAIL_TAP_RAW = readText(path.join(repoRoot, 'fixtures', 'tap', 'hosted-fail.tap'));
+  const FAIL_TAP = FAIL_TAP_RAW.split('{{OUTSIDE_EMAIL}}').join(OUTSIDE_EMAIL);
   const FAKE_PSQL = [
     '#!/usr/bin/env bash',
     'printf "%s\\n" "$*" >> "$FAKE_LOG"',
@@ -1369,6 +1372,7 @@ describe('A10 R1 (behaviour): the db step in bash with fake psql/npx', () => {
     expect(r.out).toContain('not ok 3 - every auth.users email ends in .test');
     expect(r.out).toContain('ok 5 - planted address <email> is not a member');
     expect(r.out).toMatch(/tap-log: 8 line\(s\) shown, 7 diagnostic line\(s\) withheld/);
+    expect(FAIL_TAP.split(OUTSIDE_EMAIL).length - 1).toBe(3); // placeholder injected, so the next check bites
     for (const s of ['have:', 'want:', 'Extra records:', 'DETAIL', 'example.com']) expect(r.out).not.toContain(s);
     expect(r.tapFiles).toEqual(['00_a_test.tap', '01_bad_test.tap', '02_c_test.tap']);
     expect(r.reports.filter((d) => d !== 'junit')).toEqual([]);
