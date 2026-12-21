@@ -1,0 +1,15 @@
+1..5
+ok 1 - auth.users holds the fixture users
+ok 2 # SKIP hosted: dev holds internal testers (D8) and the SES simulator address (D2), not only .test emails
+not ok 3 - every auth.users email ends in .test
+# Failed test 3: "every auth.users email ends in .test"
+#     Extra records:
+#         (someone@example.com)
+#     Missing records:
+#         have: someone@example.com
+#         want: owner@nexa.test
+ok 4 - owner@nexa.test is an owner member of Nexa Electronics (sample)
+ok 5 - planted address someone@example.com is not a member
+psql:supabase/tests/00_fixture_test.sql:120: ERROR:  duplicate key value violates unique constraint "membership_pkey"
+DETAIL:  Key (user_id, business_id) already exists.
+# Looks like you failed 1 test of 5

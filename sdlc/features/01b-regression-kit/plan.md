@@ -111,7 +111,7 @@ Full suite green on the last code commit (6 commands locally and `ci-gate` in CI
 | 16 | `config.hosted.ts`, `e2e/api/exposure.spec.ts` in run | 12 |
 | 17 | `perf.hosted.ts` + `reports/hosted/perf.json` from run | 6 (local shape), 12 |
 | 18 | `fixture.hosted.ts` in run | 6 (local shape), 12 |
-| 19 | `supabase/tests/*` in `db` job | 6, 12 |
+| 19 | `supabase/tests/*` in `db` job; A10: `tests/governance/workflows.test.ts` (A10 R1 static + bash behaviour), `tests/scripts/tap-log.test.ts` + `fixtures/tap/hosted-fail.tap`; local de-risk (7 `# SKIP hosted:`, 16/16) | 6, 12, 12a |
 | 20 | `tests/hosted/lib/admin-target.test.ts`; hosted `e2e` job | 6, 12 |
 | 21 | `e2e/smoke/*`, `playwright-config.test.ts`; `dev`+`smoke` run URL | 5, 11 |
 | 22 | `e2e/smoke/write-guard.selftest.spec.ts` | 5 |
@@ -144,6 +144,8 @@ Full suite green on the last code commit (6 commands locally and `ci-gate` in CI
 - 2026-12-20 (builder, step 8a): `production-gate.mjs` `checkBash` now runs the per-command checks before the whole-text foreign-ref scan (class 1), so a malformed Postgres URL that also names a non-dev ref (the `c2c-db-push-*-double-at`/`-query-host`/`-multihost` fixtures, `expectClass: 2`) reports class 2. Both still block; only the class label of a doubly-blocked command changes. `REF_PATTERNS` untouched (plain array literal).
 
 - 2026-12-20 (builder, step 10a; orchestrator decision): the `migrate` `mode` step sits **after** the DB target guard (and before `supabase/setup-cli` and the push step), not as the first step after `actions/checkout@v4` as A9 R1(a) says. The A8 test requires that only checkout/setup-node precede the guard in `migrate`; the A9 tests require only "before the push step". Architect to align the A9 wording.
+
+- 2026-12-21 (tester, step 12a; amendment-driven, spec A10): `tests/governance/workflows.test.ts` AC-10 `db` test no longer asserts `/app\.test_target=hosted/` (the `PGOPTIONS` form, which A10 bans because the session pooler drops `options`); it now asserts `set app\.test_target = 'hosted'`, and the new `A10 R1` describes assert no `PGOPTIONS`, the fail-closed precheck before the loop, the in-session `-c "set …"` before `-f`, `tee` to `$RUNNER_TEMP/tap`, `tap-log.mjs` on stdin, plus a bash run with fake `psql`/`npx`. Replaced, not weakened; A10 drove the change.
 
 ## Session log
 
@@ -554,3 +556,14 @@ Verifier PASS on 5a–8a after F1 (6a54e17): clean-worktree lint 0, typecheck 0,
 - Assumptions: [Likely] the session pooler drops the `options` startup parameter; [Likely] session-level `SET` persists across `-c`/`-f` on the session pooler (the precheck proves it on the first run; if it fails, `Blocked - needs architect`).
 - Open issues: Raja — consider deleting run 50732952069's `db-junit` artifact (may hold dev tester emails in `set_eq` diagnostics; public repo).
 - Next: tester — step 12a tests; builder — step 12a; PR to main; then dispatch `dev`+`full`.
+
+#### tester · step 12a tests (spec A10) · 2026-12-21
+- Read: CLAUDE.md (+ product, architecture, roadmap), spec.md A10 (R1–R3, tests, proof), plan.md step 12a + latest entries, `.github/workflows/regression.yml` `db`, `ci.yml` pgTAP step, `tests/governance/workflows.test.ts`, `supabase/tests/00_fixture_test.sql`, `tests/scripts/drift-summary.test.ts` (pattern).
+- Produced (SHA: the `test: 01b step 12a` commit carrying this entry): `tests/governance/workflows.test.ts` (AC-10 `db` assertion replaced per A10, see Deviations; `A10 R1 (static)` 7 tests; `A10 R1 (behaviour)` 3 bash runs with fake `psql`/`npx` in a temp work dir, `scripts/hosted` copied in; `A10 R3` ci.yml unchanged); new `tests/scripts/tap-log.test.ts` (13 tests) + synthetic `fixtures/tap/hosted-fail.tap` (8 kept, 7 withheld; `someone@example.com` only in diagnostics, a description and a DETAIL line); `00_fixture_test.sql` header comment only.
+- Red run (expected reasons): 22 failed / 130 passed of 152 in the two files. tap-log: 13 × `Cannot find module …/scripts/hosted/tap-log.mjs`. workflows: AC-10 `db` (no `set app.test_target = 'hosted'`), no-`PGOPTIONS`, precheck, `-c set` before `-f`, `tee`, `tap-log.mjs` on stdin; behaviour: precheck `''` did not exit 1 and `-f` calls were made, no filtered lines / no `tap-log:` line (3). **Green before code (flagged):** `db pgTAP step exists and runs in bash`, `no cat of a .tap file; no path under reports/ other than reports/junit` (guards; the current step already obeys them), `A10 R3 ci.yml unchanged` (expected by spec).
+- Harness check: against a throwaway spec-exact `tap-log.mjs` + R1 `db` step (working tree only, reverted, not committed) all 152 pass. Note for builder: the CLI guard must survive being run as `node scripts/hosted/tap-log.mjs` from another cwd (the behaviour test copies `scripts/hosted/` into a temp dir).
+- Local proof (local stack only, stopped `--no-backup`): R1 loop line on `00_fixture_test.sql` → `1..16`, 16 `ok`, 7 `# SKIP hosted:`, 0 `not ok`; without the two `-c` (search_path only) → 16 `ok`, 0 skips; precheck prints `hosted`; `npm run test:db` PASS (5 files, 98 tests). lint 0, typecheck 0.
+- State: step 12a tests written and red for the right reasons; no source touched.
+- Assumptions: blank lines in TAP are not counted (fixture has none, tests do not pin it); emails are redacted before the 200-char cap.
+- Open issues: none.
+- Next: builder — step 12a (`regression.yml` `db` per A10 R1, `scripts/hosted/tap-log.mjs` per R2); then verifier/reviewer, PR to main, dispatch `dev`+`full`.

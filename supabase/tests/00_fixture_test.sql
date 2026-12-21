@@ -6,7 +6,7 @@
 -- 'ERROR <sqlstate>: <message>' — so a missing table FAILS an assertion with a
 -- readable `have:` instead of aborting the file.
 --
--- 01b AC-19: on hosted dev (`PGOPTIONS='-c app.test_target=hosted'`) the assertions that need a
+-- 01b AC-19: on hosted dev (set in the session: `set app.test_target = 'hosted'`, A10) the assertions that need a
 -- database holding ONLY the fixture are skipped with a reason; locally (setting unset) they run
 -- unchanged. Dev also holds internal testers (D8), the SES simulator user (D2) and per-run e2e
 -- users, and the hosted `db` job runs in parallel with e2e.
