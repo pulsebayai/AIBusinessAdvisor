@@ -47,12 +47,17 @@ const DSN = ['https://', DSN_KEY, '@o0.ingest.example.invalid/0'].join('');
 // run-time password), so the dev full/deploy URL/ref cases still reach their own rule.
 // A12 (flagged helper change): envFor gains SENTRY_DSN, so the dev + full happy path and the full
 // URL/ref/DB-URL refusal cases still reach their own rule instead of the new missing-DSN rule.
+// A14 (flagged helper change): envFor gains REGRESSION_ASSIGNEE (a synthetic login built at run
+// time), so every smoke/full happy path and every URL/ref/DB-URL refusal case still reaches its own
+// rule instead of the new missing-assignee rule.
+const ASSIGNEE = ['aiba', 'assignee', String(process.pid)].join('-');
 const envFor = (ref: string): Record<string, string> => ({
   SUPABASE_REF: ref,
   SUPABASE_URL: `https://${ref}.supabase.co`,
   SUPABASE_PUBLISHABLE_KEY: KEY,
   SUPABASE_DB_URL: poolerUrl(ref),
   SENTRY_DSN: DSN,
+  REGRESSION_ASSIGNEE: ASSIGNEE,
 });
 
 function preflight(args: string[], vars: Record<string, string>) {
@@ -109,6 +114,7 @@ describe('preflight refusals (AC-9)', () => {
     for (const n of NAMES) expect(r.stderr).toContain(n);
     expect(r.stderr).toContain('SUPABASE_DB_URL'); // A8: fourth required variable in full/deploy
     expect(r.stderr).toContain('SENTRY_DSN'); // A12: fifth required variable in full
+    expect(r.stderr).toContain('REGRESSION_ASSIGNEE'); // A14: required in full and smoke
   });
 
   test.each([
@@ -201,6 +207,7 @@ describe('preflight: SUPABASE_DB_URL (A8 R1)', () => {
     expectRefusal(r, "environment 'dev' is not configured:");
     expect(r.stderr).toContain('SUPABASE_DB_URL');
     expect(r.stderr).not.toMatch(/SUPABASE_URL\b|SUPABASE_REF\b|SUPABASE_PUBLISHABLE_KEY/);
+    expect(r.stderr).not.toContain('REGRESSION_ASSIGNEE'); // A14: tightening, still only SUPABASE_DB_URL named
     expectNoValues(r);
   });
 
@@ -264,6 +271,7 @@ describe('preflight: SENTRY_DSN in full mode (A12 R1)', () => {
     expect(r.stderr).toContain('SENTRY_DSN');
     expect(r.stderr).toContain('see sdlc/releases/README.md');
     expect(r.stderr).not.toMatch(/SUPABASE_URL\b|SUPABASE_REF\b|SUPABASE_PUBLISHABLE_KEY|SUPABASE_DB_URL/);
+    expect(r.stderr).not.toContain('REGRESSION_ASSIGNEE'); // A14: tightening, still only SENTRY_DSN named
     expect(r.out).not.toContain(DSN);
     expect(r.out).not.toContain(DSN_KEY);
     expect(r.out).not.toContain(KEY);
@@ -287,6 +295,77 @@ describe('preflight: SENTRY_DSN in full mode (A12 R1)', () => {
     delete vars.SENTRY_DSN;
     const r = preflight(['--target', target, '--mode', mode], vars);
     expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(r.written.split('\n').filter(Boolean)).toEqual(
+      expect.arrayContaining([`target=${target}`, `mode=${mode}`, `ref=${ref}`]),
+    );
+  });
+});
+
+/**
+ * 01b A14 R1: in modes full and smoke `REGRESSION_ASSIGNEE` is also required (listed last by name when
+ * missing, never its value; empty or whitespace-only counts as missing). deploy never reads it. The
+ * login is never an output (`$GITHUB_OUTPUT` stays target/mode/ref).
+ */
+describe('preflight: REGRESSION_ASSIGNEE (A14 R1)', () => {
+  const cases = [
+    ['dev', 'full', DEV_REF],
+    ['dev', 'smoke', DEV_REF],
+    ['staging', 'smoke', OTHER_REF],
+    ['prod', 'smoke', OTHER_REF],
+  ] as const;
+  const hows = [
+    ['empty', ''],
+    ['whitespace-only', ' \t '],
+    ['unset', undefined],
+  ] as const;
+
+  test.each(cases.flatMap(([t, m, ref]) => hows.map(([how, value]) => [t, m, how, ref, value] as const)))(
+    '%s + %s with REGRESSION_ASSIGNEE %s → "not configured", only REGRESSION_ASSIGNEE named',
+    (target, mode, _how, ref, value) => {
+      const vars = envFor(ref);
+      if (value === undefined) delete vars.REGRESSION_ASSIGNEE;
+      else vars.REGRESSION_ASSIGNEE = value;
+      const r = preflight(['--target', target, '--mode', mode], vars);
+      expectRefusal(r, `environment '${target}' is not configured:`);
+      expect(r.stderr).toContain('REGRESSION_ASSIGNEE');
+      expect(r.stderr).toContain('see sdlc/releases/README.md');
+      expect(r.stderr).not.toMatch(/SUPABASE_URL\b|SUPABASE_REF\b|SUPABASE_PUBLISHABLE_KEY|SUPABASE_DB_URL|SENTRY_DSN/);
+      expect(r.out).not.toContain(ASSIGNEE);
+      expect(r.out).not.toContain(KEY);
+      expect(r.out).not.toContain(ref);
+    },
+  );
+
+  test('dev + full with everything unset → REGRESSION_ASSIGNEE listed last', () => {
+    const r = preflight(['--target', 'dev', '--mode', 'full'], {});
+    expectRefusal(r, "environment 'dev' is not configured:");
+    const at = r.stderr.indexOf('REGRESSION_ASSIGNEE');
+    expect(at).toBeGreaterThan(-1);
+    for (const n of ['SUPABASE_REF', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_DB_URL', 'SENTRY_DSN']) {
+      expect(r.stderr.indexOf(n)).toBeGreaterThan(-1);
+      expect(r.stderr.indexOf(n)).toBeLessThan(at);
+    }
+  });
+
+  test.each(['empty', 'unset'])('dev + deploy with REGRESSION_ASSIGNEE %s → exit 0 (deploy ignores it)', (how) => {
+    const vars = envFor(DEV_REF);
+    if (how === 'empty') vars.REGRESSION_ASSIGNEE = '';
+    else delete vars.REGRESSION_ASSIGNEE;
+    const r = preflight(['--target', 'dev', '--mode', 'deploy'], vars);
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(r.written.split('\n').filter(Boolean)).toEqual(
+      expect.arrayContaining(['target=dev', 'mode=deploy', `ref=${DEV_REF}`]),
+    );
+  });
+
+  test.each([
+    ['dev', 'full', DEV_REF],
+    ['prod', 'smoke', OTHER_REF],
+  ])('%s + %s with REGRESSION_ASSIGNEE set → exit 0, login never printed, not an output', (target, mode, ref) => {
+    const r = preflight(['--target', target, '--mode', mode], envFor(ref));
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(r.stdout + r.stderr + r.written).not.toContain(ASSIGNEE);
+    expect(r.written).not.toMatch(/assignee/i);
     expect(r.written.split('\n').filter(Boolean)).toEqual(
       expect.arrayContaining([`target=${target}`, `mode=${mode}`, `ref=${ref}`]),
     );

@@ -5,7 +5,8 @@
 //
 // Env: SUPABASE_REF, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (the target environment's variables),
 // GITHUB_OUTPUT; in modes full and deploy also SUPABASE_DB_URL (A8), whose classified ref must be
-// SUPABASE_REF; in mode full also SENTRY_DSN (A12: the DSN the e2e build gets; listed by name only).
+// SUPABASE_REF; in mode full also SENTRY_DSN (A12: the DSN the e2e build gets; listed by name only);
+// in modes full and smoke also REGRESSION_ASSIGNEE (A14: notify assigns the failure issue to it).
 // Order: arguments → missing variables → URL/ref → DB URL. On any refusal: exit 1, one-line
 // reason on stderr (names only, never values or refs), nothing written to $GITHUB_OUTPUT.
 // Otherwise exit 0 and append target=, mode=, ref= to $GITHUB_OUTPUT.
@@ -52,9 +53,13 @@ export function check(argv, env) {
   if (target === 'staging' && mode === 'full') throw new Refusal('staging full regression ships with 01c');
   if (mode === 'deploy' && target !== 'dev') throw new Refusal('deploy mode targets dev only');
 
-  // A12 R1: full mode also needs the Sentry DSN (the AC-27 canary cannot send without it).
+  // A12 R1 / A14: full needs SENTRY_DSN; full and smoke need REGRESSION_ASSIGNEE (notify).
   const required =
-    mode === 'smoke' ? VARS : mode === 'deploy' ? [...VARS, 'SUPABASE_DB_URL'] : [...VARS, 'SUPABASE_DB_URL', 'SENTRY_DSN'];
+    mode === 'smoke'
+      ? [...VARS, 'REGRESSION_ASSIGNEE']
+      : mode === 'deploy'
+        ? [...VARS, 'SUPABASE_DB_URL']
+        : [...VARS, 'SUPABASE_DB_URL', 'SENTRY_DSN', 'REGRESSION_ASSIGNEE'];
   const missing = required.filter((n) => !(env[n] ?? '').trim());
   if (missing.length) {
     throw new Refusal(`environment '${target}' is not configured: ${missing.join(', ')} missing; see sdlc/releases/README.md`);
