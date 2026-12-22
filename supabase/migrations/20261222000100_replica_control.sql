@@ -31,7 +31,9 @@ create table app.replica_state (link_id uuid primary key references app.source_l
 create index replica_state_business_id_idx on app.replica_state (business_id);
 alter table app.source_link enable row level security; alter table app.source_consent enable row level security;
 alter table app.replica_state enable row level security;
-grant all on app.source_link, app.source_consent, app.replica_state to service_role;
+grant all on app.source_link, app.replica_state to service_role;
+revoke all on app.source_consent from service_role;               -- A2-19: clears any default-privilege grant first
+grant select, insert, update on app.source_consent to service_role; -- A2-19: no DELETE (a revoke record must survive)
 grant select on app.source_link, app.replica_state to authenticated;
 grant select on app.source_link, app.source_consent to replica_writer;
 grant update (purged_at) on app.source_consent to replica_writer;

@@ -244,8 +244,14 @@ begin
     -- source: one read-only repeatable-read transaction
     -- source_ms = time spent in dblink calls only (v_tc marks a call in flight), summed; local diff work is excluded
     v_src_ms := 0;
+    -- A2-17: a URI-form DSN is refused before any connection (the bounds below are keyword=value only)
+    if p_dsn ~* '^\s*postgres(ql)?://' then
+      raise exception using errcode = '22023', message = 'source DSN must be keyword=value';
+    end if;
     v_tc := clock_timestamp();
-    perform replica_dblink.dblink_connect('aiba_src', p_dsn);
+    -- A2-17: bounds appended after the DSN, so they override any earlier value of the same keyword
+    perform replica_dblink.dblink_connect('aiba_src', p_dsn
+      || ' connect_timeout=10 keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=3 tcp_user_timeout=60000');
     perform replica_dblink.dblink_exec('aiba_src', 'begin isolation level repeatable read read only; '
       || 'set local "TimeZone" = ''UTC''; set local "DateStyle" = ''ISO, YMD''; '
       || 'set local "IntervalStyle" = ''postgres''; set local extra_float_digits = 1');
@@ -426,38 +432,38 @@ begin
                  where src.h is distinct from loc.h)', v_tmp) into v_hashes_ok using v_company;
       execute format($q$select jsonb_build_object(
           'masters', coalesce((select jsonb_object_agg(t, jsonb_build_object('count', n, 'deleted', d)) from (
-              select coalesce(master_type, '') as t, count(*) as n, count(*) filter (where is_deleted) as d
+              select coalesce(master_type, '(none)') as t, count(*) as n, count(*) filter (where is_deleted) as d
                 from %1$s.aiba_sm group by 1) x), '{}'::jsonb),
           'vouchers', coalesce((select jsonb_object_agg(t, jsonb_build_object('count', n, 'amount', a, 'cancelled', c,
                                                                               'optional', o, 'deleted', d)) from (
-              select coalesce(voucher_type, '') as t, count(*) as n, coalesce(sum(amount), 0) as a,
+              select coalesce(voucher_type, '(none)') as t, count(*) as n, coalesce(sum(amount), 0) as a,
                      count(*) filter (where is_cancelled) as c, count(*) filter (where is_optional) as o,
                      count(*) filter (where is_deleted) as d
                 from %1$s.aiba_sv group by 1) x), '{}'::jsonb),
           'ledger_lines', coalesce((select jsonb_object_agg(t, jsonb_build_object('count', n, 'amount', a)) from (
-              select coalesce(voucher_type, '') as t, sum(ln) as n, coalesce(sum(la), 0) as a
+              select coalesce(voucher_type, '(none)') as t, sum(ln) as n, coalesce(sum(la), 0) as a
                 from %1$s.aiba_sv group by 1 having sum(ln) > 0) x), '{}'::jsonb),
           'inventory_lines', coalesce((select jsonb_object_agg(t, jsonb_build_object('count', n, 'amount', a, 'quantity', q)) from (
-              select coalesce(voucher_type, '') as t, sum(inn) as n, coalesce(sum(ia), 0) as a, coalesce(sum(iq), 0) as q
+              select coalesce(voucher_type, '(none)') as t, sum(inn) as n, coalesce(sum(ia), 0) as a, coalesce(sum(iq), 0) as q
                 from %1$s.aiba_sv group by 1 having sum(inn) > 0) x), '{}'::jsonb))$q$, v_tmp)
         into v_recon_src;
       select jsonb_build_object(
           'masters', coalesce((select jsonb_object_agg(x.t, jsonb_build_object('count', x.n, 'deleted', x.d)) from (
-              select coalesce(m.master_type, '') as t, count(*) as n, count(*) filter (where m.is_deleted) as d
+              select coalesce(m.master_type, '(none)') as t, count(*) as n, count(*) filter (where m.is_deleted) as d
                 from src_tally.master m where m.source_company_id = v_company group by 1) x), '{}'::jsonb),
           'vouchers', coalesce((select jsonb_object_agg(x.t, jsonb_build_object('count', x.n, 'amount', x.a, 'cancelled', x.c,
                                                                                 'optional', x.o, 'deleted', x.d)) from (
-              select coalesce(v.voucher_type, '') as t, count(*) as n, coalesce(sum(v.amount), 0) as a,
+              select coalesce(v.voucher_type, '(none)') as t, count(*) as n, coalesce(sum(v.amount), 0) as a,
                      count(*) filter (where v.is_cancelled) as c, count(*) filter (where v.is_optional) as o,
                      count(*) filter (where v.is_deleted) as d
                 from src_tally.voucher v where v.source_company_id = v_company group by 1) x), '{}'::jsonb),
           'ledger_lines', coalesce((select jsonb_object_agg(x.t, jsonb_build_object('count', x.n, 'amount', x.a)) from (
-              select coalesce(v.voucher_type, '') as t, count(*) as n, coalesce(sum(l.amount), 0) as a
+              select coalesce(v.voucher_type, '(none)') as t, count(*) as n, coalesce(sum(l.amount), 0) as a
                 from src_tally.voucher_ledger_line l
                 join src_tally.voucher v on v.source_company_id = l.source_company_id and v.guid = l.voucher_guid
                where l.source_company_id = v_company group by 1) x), '{}'::jsonb),
           'inventory_lines', coalesce((select jsonb_object_agg(x.t, jsonb_build_object('count', x.n, 'amount', x.a, 'quantity', x.q)) from (
-              select coalesce(v.voucher_type, '') as t, count(*) as n, coalesce(sum(i.amount), 0) as a,
+              select coalesce(v.voucher_type, '(none)') as t, count(*) as n, coalesce(sum(i.amount), 0) as a,
                      coalesce(sum(i.quantity), 0) as q
                 from src_tally.voucher_inventory_line i
                 join src_tally.voucher v on v.source_company_id = i.source_company_id and v.guid = i.voucher_guid
@@ -567,6 +573,9 @@ begin
       values (p_run_id, v_l.id, v_c.business_id, v_l.source_company_id, 'purged', 0, clock_timestamp())
       on conflict (run_id, link_id) do nothing;
     end loop;
+    -- A2-18: recon holds rupee totals; statuses, times and counters stay as evidence
+    update src_tally.replica_company_run c set recon = null
+     where c.business_id = v_c.business_id and c.recon is not null;
     update app.source_consent sc set purged_at = clock_timestamp() where sc.id = v_c.id;
     v_n := v_n + 1;
   end loop;
@@ -603,6 +612,7 @@ begin
     for v_l in select l.id, l.business_id from app.source_link l
                 where l.source_system = 'tally' and l.unlinked_at is null order by l.id loop
       continue when exists (select from src_tally.replica_company_run c where c.run_id = v_run and c.link_id = v_l.id);
+      continue when not exists (select from app.source_link l where l.id = v_l.id);   -- A2-20: vanished during the run
       if not exists (select from app.source_consent sc where sc.business_id = v_l.business_id and sc.source_system = 'tally'
                                                          and sc.revoked_at is null) then
         insert into src_tally.replica_company_run (run_id, link_id, business_id, source_company_id, status, source_queries, finished_at)
@@ -635,11 +645,21 @@ language plpgsql security definer set search_path = '' as $fn$
 declare
   v_run bigint;
   v_err text;
+  v_lt text;
 begin
   insert into src_tally.replica_run (trigger, status) values ('cron', 'running') returning id into v_run;
   begin
+    -- A2-17: the wait is bounded at lock_timeout 15min, only when the caller set none (0); a shorter caller value
+    -- stays. Set inside this block, so a 55P03 rolls the setting back; restored right after the lock is taken.
+    v_lt := current_setting('lock_timeout');
+    if v_lt = '0' then
+      perform set_config('lock_timeout', '15min', true);
+    end if;
     -- A2-15: wait for the run lock (as run_pull's, held to commit), so no pull is in flight while revoked consents are purged
     perform pg_advisory_xact_lock(hashtextextended('aiba.src_tally.run_pull', 0));
+    if v_lt = '0' then
+      perform set_config('lock_timeout', v_lt, true);
+    end if;
     perform src_tally.purge(v_run);
     delete from src_tally.company c
      where not exists (select from app.source_link l where l.source_system = 'tally'

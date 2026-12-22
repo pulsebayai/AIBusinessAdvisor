@@ -10,6 +10,13 @@ drop type app.replica_status, app.source_system;
 revoke usage on schema app, src_tally from replica_writer;
 drop extension if exists dblink;
 drop schema if exists replica_dblink;   -- no cascade: fails loudly if anything else was put there
-drop extension if exists pg_cron;
+do $$ begin   -- A2-22: drop pg_cron only if no job other than aiba-* exists (M6 down unscheduled those)
+  if to_regclass('cron.job') is null then return; end if;
+  if not exists (select from cron.job j where j.jobname is null or j.jobname not like 'aiba-%') then
+    drop extension pg_cron;
+  else
+    raise notice 'pg_cron kept: a job other than aiba-* exists';
+  end if;
+end $$;
 revoke replica_writer from postgres;
 drop role if exists replica_writer;
