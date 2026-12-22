@@ -78,6 +78,9 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 
 ## Deviations from plan
 - Branches: PR-A, PR-B and PR-C go one after another from the session's own branch, not from `feat/02-…` (push permission).
+- PR-B and PR-C are one PR: both wait for the same two gates (spike GO, architecture lock), and the job does nothing until its secret is stored.
+- Steps 6–10 were built before the spike's G1–G3, against the local stub. If G1 fails, M6's transport part is reworked.
+- Files beyond the list: `05_replica_faults_test.sql`, `05_replica_review_test.sql`, `tests/hosted/lib/replica-report{,.test}.ts`, `tests/hosted/replica/replica_checks.sql`, one entry in `tests/governance/hosted-config.test.ts`.
 - Step 4's hook was written before step 3 went green, because `TodayScreen` needs `couldntRefresh` to compile.
 
 ## Session log
@@ -180,3 +183,6 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - `service_role` cannot delete consent rows; M4 down keeps pg_cron if other jobs exist; M6: URI DSN refused, socket bounds, `(none)` key, `recon` cleared on purge, vanished links skipped, bounded lock wait in `maintain()`.
 - `test:db` 13 files / 576 in 31 s; perf ×3; every 05 file twice and in hosted mode; all rollbacks in reverse and up again; Jest 1260; lint 0; typecheck 0.
 - Next: PR for the database work, after the header PR merges. Its merge waits for spike 1d (G1–G3) and the architecture lock.
+
+#### orchestrator · PR #20 merged, database PR opened as draft · 2026-12-22
+- Raja approved the merge of #20 (header). Database work rebased onto main and opened as a draft. It must not merge before spike 1d passes on dev and 01b releases the architecture lock (then add the architecture.md rows).
