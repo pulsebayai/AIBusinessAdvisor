@@ -119,3 +119,39 @@ describe('.gitignore keeps prebuild output out (step 8)', () => {
     expect(lines).toEqual(expect.arrayContaining(['apps/mobile/android/', 'apps/mobile/ios/']));
   });
 });
+
+/**
+ * 01b A15 (step 15a): the EAS dev build must not upload source maps. `@sentry/react-native`'s
+ * `sentry.gradle.kts` skips the `SentryUpload` task when the build env has
+ * `SENTRY_DISABLE_AUTO_UPLOAD == "true"` (exact string). No Sentry token lives in EAS config (option a).
+ */
+describe('apps/mobile/eas.json: no Sentry upload in EAS (A15)', () => {
+  const eas = () => readJson<EasJson>(path.join(mobile, 'eas.json'));
+
+  test('build.dev.env.SENTRY_DISABLE_AUTO_UPLOAD is exactly the string "true"', () => {
+    const env = eas().build?.dev?.env as Record<string, unknown> | undefined;
+    expect(env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true');
+  });
+
+  test('no Sentry-token or secret-like key, and no sntr*_ token value, anywhere in eas.json', () => {
+    const badKey = /SENTRY_(AUTH_)?TOKEN|AUTH_TOKEN|SECRET|PASSWORD|_KEY$/i;
+    const badValue = /^sntr[ysu]_/;
+    const keys: string[] = [];
+    const tokenLike: string[] = [];
+    const walk = (node: unknown, at: string): void => {
+      if (Array.isArray(node)) {
+        node.forEach((v, i) => walk(v, `${at}[${i}]`));
+      } else if (node !== null && typeof node === 'object') {
+        for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+          if (badKey.test(k)) keys.push(`${at}.${k}`);
+          walk(v, `${at}.${k}`);
+        }
+      } else if (typeof node === 'string' && badValue.test(node)) {
+        // Report the path only, never the value.
+        tokenLike.push(at);
+      }
+    };
+    walk(eas(), '$');
+    expect({ keys, tokenLike }).toEqual({ keys: [], tokenLike: [] });
+  });
+});
