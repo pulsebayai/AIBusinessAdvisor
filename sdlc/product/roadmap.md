@@ -1,12 +1,12 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-20 · Architecture lock: 01b · Schema lock: none
+Updated: 2026-12-22 · Architecture lock: 01b · Schema lock: 02
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | 01a | walking-skeleton | Expo monorepo, email-OTP sign-in, business + membership with RLS, Today shell with "as of"; PR CI (full suite, ephemeral DB, docs-only skip); agents, hook, REVIEW.md | — | — | auth, business, membership, app shell, CI, .claude | yes | — | R1 | shipped (PR #1, 2026-12-20) |
 | 01b | regression-kit | regression.yml (nightly dev + dispatch, prod smoke), smoke suite, evidence summary + release template, purge procedure, Sentry, first dev deploy (Supabase + EAS), proof-of-kit runs | — | 01a | CI, monitoring, deploy | yes | — | R1 | in-progress |
 | 01c | staging-env | Staging Supabase project + `staging` GitHub environment, EAS staging channel, regression against staging, prod smoke wiring; before the R1 release gate | — | 01b | CI, deploy, environments | yes | — | R1 | planned |
-| 02 | tally-replica | Replicate Tally sync tables into `src_tally` (event + 15-min fallback), freshness and source-vs-replica count checks; per-source consent | Trust | 01b | src_tally, consent, jobs | yes | — | R1 | planned |
+| 02 | tally-replica | Replicate Tally sync tables into `src_tally` (scheduled 5-min pull), freshness and source-vs-replica count checks; per-source consent | Trust | 01b | src_tally, consent, jobs | yes | — | R1 | in-progress |
 | 03 | cdm-mapping | Map `src_tally` → `cdm` with source/freshness fields; reconciliation after every run; stale figures hidden | Trust | 02 | cdm.*, mapping job | yes | — | R1 | planned |
 | 04 | metrics-and-gates | Certified metric definitions (Ossie YAML), metric snapshots, data gates G1–G4, the 15 Dec audit fixes; Data connection screen | Trust | 03 | metrics.*, Data & team screen | yes | — | R1 | planned |
 | 05 | health-score | Score + 4 vitals, drill-down with own history and electronics benchmark ranges, "feels right?" feedback; sector profile onboarding | Health credibility | 04 | health_snapshot, benchmark_range, sector_profile, Today | no | — | R1 | planned |
