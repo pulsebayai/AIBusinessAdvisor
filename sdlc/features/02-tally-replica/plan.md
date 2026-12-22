@@ -44,7 +44,7 @@ Day figures here and in the steps are human-equivalent sizes for comparing steps
 ## Raja's setup
 1. Approve this plan; OK the roadmap edits on main (schema lock → 02 now; architecture lock 01b → 02 at 01b's close-out, before PR-B merges; 02 row "scheduled 5-min pull").
 2. Source SQL editor, quiet hour: put the Nexa company id into `design/tally-reader.sql` (local copy, never committed), run it; then in a separate unsaved query set a long random password.
-3. Dev dashboard → Vault: secret `tally_source_dsn` = session-pooler DSN (`aiba_tally_reader.<source ref>`, `sslmode=require`). Never in chat, repo or CI. Tell the orchestrator "stored".
+3. Dev dashboard → Vault: secret `tally_source_dsn` = session-pooler DSN (`aiba_tally_reader.<source ref>`, `sslmode=require`, `keyword=value` form, not a `postgres://` URL). Never in chat, repo or CI. Tell the orchestrator "stored".
 4. Source SQL editor: run `design/source_check.sql`; report the numbers row.
 5. After PR-C merges: dev SQL editor, run `scripts/admin/link-tally-company.sql` with your dev login, the Nexa id and version `dev-sample-1`.
 6. Phone check (step 12); approve each PR merge.
@@ -162,3 +162,9 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 #### builder · step 8 (M6) · 2026-12-22
 - `20261222000400_replica_job.sql` + rollback. `test:db` 10 files / 499 tests; each 05 file twice and in hosted mode; M6 down/up; Jest 1241; lint 0; typecheck 0. Stub pull: first about 40 ms (9 queries), unchanged about 21 ms (5 queries). Work tables are temp tables reached through dynamic SQL, because `db lint` rejects static references to them.
 - Next: tester adds item 15/16 cases, step 9 (perf ×20) and step 10 (hosted).
+
+#### tester, builder · fault cases, step 9, step 10 · 2026-12-22
+- Tests: `05_replica_faults_test.sql` (28), `05_replica_perf_test.sql` (17), `fixtures/perf/source-scale.sql`, D4 block, `tests/hosted/replica.hosted.ts` + helpers. Red first: maintain without the run lock, source timeout aborting the run, unchanged pull at ×20 (5.6 to 90 s, limit 5 s). `tests/governance/hosted-config.test.ts`: one entry added to its exact file list (existing test, needs Raja's OK in the PR).
+- M6 fixed: `test:db` 12 files / 544 in 28 s; ×20 over 6 runs: first load 2.7–2.8 s (limit 60), unchanged 1.4–1.6 s (limit 5); Nexa size `source_ms` 80–92 (limit 500). Hosted check only dry-run locally.
+#### reviewer · steps 6–10 · 2026-12-22
+- No path found for a wrong or cross-business copy to be marked trusted. 2 Important (hung connection blocks purges; `recon` totals outlive a revoke) and 9 Nits. Decisions: A2 items 17–22. Accepted: N-8 (local-cancel branch checked by probe only). N-9 (temp tables, Vault read, owner change, cron user on hosted) is checked in step 11.
