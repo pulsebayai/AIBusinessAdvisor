@@ -1,5 +1,6 @@
 /**
- * UI copy, verbatim from spec 01a "Copy (exact strings)" (S1–S9, E1–E8, buttons, loading)
+ * UI copy, verbatim from spec 01a "Copy (exact strings)" (S1–S9, E1–E8, buttons, loading),
+ * spec 02 "Freshness line" (F1–F4) and "Body (empty state)" (S7b),
  * and conflict resolutions C2 (UX strings win) and C5 (merged wrong/expired message).
  */
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -35,6 +36,20 @@ export const copy = {
     emptyTitle: 'Your advice will appear here',
     emptyBody:
       "Once your Tally data is connected and checked, you'll see your business health and the 1–2 things to do today.",
+    /** S7b (02): body for any status but `not_synced`. */
+    emptyBodyIncoming:
+      "Your Tally data is coming in. We show a figure only after it matches Tally. Then you'll see your business health and the 1–2 things to do today.",
+    /** F1 (02); `when` from formatAsOf. Visible text and spoken text. */
+    synced: (when: string) => `Tally synced ${when}`,
+    syncedSpoken: (whenSpoken: string) => `Tally synced ${whenSpoken}`,
+    /** F2 (02) */
+    stale: (when: string) => `Tally synced ${when} · Update delayed on our side`,
+    staleSpoken: (whenSpoken: string) => `Tally synced ${whenSpoken}. Update delayed on our side.`,
+    /** F3 (02) */
+    beingChecked: 'Tally data being checked',
+    /** F4 (02) */
+    couldntRefresh: (when: string) => `Tally synced ${when} · Couldn't refresh`,
+    couldntRefreshSpoken: (whenSpoken: string) => `Tally synced ${whenSpoken}. Couldn't refresh.`,
   },
 
   noBusiness: {
