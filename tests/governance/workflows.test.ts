@@ -1423,3 +1423,163 @@ describe('A12 R2: regression.yml preflight checks the DSN the e2e build gets', (
     expect(JSON.stringify(load('deploy-dev.yml').jobs?.preflight ?? {})).not.toMatch(/SENTRY_DSN/);
   });
 });
+
+// ================================================================== A14: the failure issue is never silently unassigned
+// Spec A14 (2026-12-22): issues #12 and #15 opened unassigned and green because REGRESSION_ASSIGNEE was a
+// secret (invisible to `vars.`). R2: preflight checks the same `vars.` expression notify reads.
+// R3: notify opens the issue unassigned and fails loud when the assignee is empty or rejected.
+const VARS_ASSIGNEE = '${{ vars.REGRESSION_ASSIGNEE }}';
+const notifyStep = (): Step | undefined => stepsOf(load('regression.yml').jobs?.notify).find((s) => /gh issue/.test(s.run ?? ''));
+
+describe('A14 R2 (static): preflight and notify read the same repository variable', () => {
+  test('(iv) regression.yml preflight step env REGRESSION_ASSIGNEE is exactly ${{ vars.REGRESSION_ASSIGNEE }} and equals notify ASSIGNEE', () => {
+    const st = preflightStep('regression.yml');
+    expect(st).toBeDefined();
+    expect(envStr(st, 'REGRESSION_ASSIGNEE')).toBe(VARS_ASSIGNEE);
+    expect(envStr(notifyStep(), 'ASSIGNEE')).toBe(VARS_ASSIGNEE);
+    expect(envStr(st, 'REGRESSION_ASSIGNEE')).toBe(envStr(notifyStep(), 'ASSIGNEE'));
+  });
+
+  test('(v) no workflow references secrets.REGRESSION_ASSIGNEE (a secret of that name is invisible to vars.)', () => {
+    const files = readdirSync(WF).filter((f) => /\.ya?ml$/.test(f));
+    expect(files).toEqual(expect.arrayContaining(['ci.yml', 'deploy-dev.yml', 'regression.yml']));
+    const hits = files.filter((f) => /secrets\.REGRESSION_ASSIGNEE\b/.test(readText(path.join(WF, f))));
+    expect(hits).toEqual([]);
+  });
+
+  test('(vi) deploy-dev.yml preflight has no REGRESSION_ASSIGNEE (deploy mode ignores it)', () => {
+    expect(load('deploy-dev.yml').jobs?.preflight).toBeDefined();
+    expect(JSON.stringify(load('deploy-dev.yml').jobs?.preflight ?? {})).not.toMatch(/REGRESSION_ASSIGNEE/);
+  });
+
+  test('(vii) notify binds to no environment (it reads repository variables only)', () => {
+    const job = load('regression.yml').jobs?.notify;
+    expect(job).toBeDefined();
+    expect(job?.environment).toBeUndefined();
+  });
+});
+
+describe('A14 R3 (behaviour): the notify step in bash with a fake gh', () => {
+  const LOGIN = ['aiba', 'assignee', String(process.pid)].join('-');
+  const RUN_URL = 'https://example.invalid/run/1';
+  // fake gh: logs argv as one JSON array per line; `issue list` prints FAKE_OPEN_ISSUE (empty = none);
+  // `issue create` exits 1 when given --assignee and FAKE_REJECT_ASSIGNEE=1; everything else exits 0.
+  const FAKE_GH = [
+    `#!${process.execPath}`,
+    "const fs = require('fs');",
+    'const a = process.argv.slice(2);',
+    "fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(a) + '\\n');",
+    "if (a[0] === 'issue' && a[1] === 'list') { process.stdout.write(process.env.FAKE_OPEN_ISSUE || ''); process.exit(0); }",
+    "if (a[0] === 'issue' && a[1] === 'create') process.exit(a.includes('--assignee') && process.env.FAKE_REJECT_ASSIGNEE === '1' ? 1 : 0);",
+    'process.exit(0);',
+  ].join('\n');
+
+  function runNotify(env: Record<string, string>) {
+    const root = mkdtempSync(path.join(tmpdir(), 'a14-notify-'));
+    const bin = path.join(root, 'bin');
+    spawnSync('mkdir', ['-p', bin]);
+    writeFileSync(path.join(bin, 'gh'), FAKE_GH, { mode: 0o755 });
+    const log = path.join(root, 'gh.log');
+    writeFileSync(log, '');
+    const res = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', notifyStep()?.run ?? 'exit 99'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 30_000,
+      env: {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        HOME: root,
+        FAKE_LOG: log,
+        TARGET: 'dev',
+        EVENT: 'schedule',
+        PREFLIGHT: 'success',
+        RUN_URL,
+        ...env,
+      },
+    });
+    const calls = readFileSync(log, 'utf8')
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => JSON.parse(l) as string[]);
+    rmSync(root, { recursive: true, force: true });
+    return { status: res.status, out: `${res.stdout}${res.stderr}`, calls };
+  }
+  const creates = (calls: string[][]) => calls.filter((c) => c[0] === 'issue' && c[1] === 'create');
+  const flag = (c: string[], name: string) => (c.indexOf(name) >= 0 ? c[c.indexOf(name) + 1] : undefined);
+
+  test('notify step run text exists', () => {
+    expect(notifyStep()?.run ?? '').toMatch(/gh issue create/);
+  });
+
+  test('1: failed, no open issue, assignee set → exit 0; one assigned create', () => {
+    const r = runNotify({ FAILED: 'true', FAKE_OPEN_ISSUE: '', ASSIGNEE: LOGIN });
+    expect(r.status).toBe(0);
+    const c = creates(r.calls);
+    expect(c).toHaveLength(1);
+    expect(flag(c[0], '--assignee')).toBe(LOGIN);
+    expect(flag(c[0], '--label')).toBe('regression-failure');
+    expect(flag(c[0], '--title')).toBe('Regression failing: dev');
+  });
+
+  test('2: failed, no open issue, assignee empty → unassigned create naming the variable, ::error, exit ≠ 0', () => {
+    const r = runNotify({ FAILED: 'true', FAKE_OPEN_ISSUE: '', ASSIGNEE: '' });
+    const c = creates(r.calls);
+    expect(c).toHaveLength(1);
+    expect(c[0]).not.toContain('--assignee');
+    expect(flag(c[0], '--label')).toBe('regression-failure');
+    expect(flag(c[0], '--title')).toBe('Regression failing: dev');
+    expect(flag(c[0], '--body') ?? '').toContain('REGRESSION_ASSIGNEE');
+    expect(flag(c[0], '--body') ?? '').toContain(RUN_URL);
+    const errLine = r.out.split('\n').find((l) => l.includes('::error'));
+    expect(errLine).toBeDefined();
+    expect(errLine).toContain('REGRESSION_ASSIGNEE');
+    expect(r.status).not.toBe(0);
+    expect(r.status).not.toBeNull();
+  });
+
+  test('3: failed, no open issue, assigned create rejected → unassigned retry, ::error without the login, exit ≠ 0', () => {
+    const r = runNotify({ FAILED: 'true', FAKE_OPEN_ISSUE: '', ASSIGNEE: LOGIN, FAKE_REJECT_ASSIGNEE: '1' });
+    const c = creates(r.calls);
+    expect(c).toHaveLength(2);
+    expect(flag(c[0], '--assignee')).toBe(LOGIN);
+    expect(c[1]).not.toContain('--assignee');
+    expect(flag(c[1], '--title')).toBe('Regression failing: dev');
+    expect(flag(c[1], '--label')).toBe('regression-failure');
+    expect(flag(c[1], '--body') ?? '').toContain('REGRESSION_ASSIGNEE');
+    expect(flag(c[1], '--body') ?? '').not.toContain(LOGIN);
+    const errLine = r.out.split('\n').find((l) => l.includes('::error'));
+    expect(errLine).toBeDefined();
+    expect(errLine).toContain('REGRESSION_ASSIGNEE');
+    expect(r.out).not.toContain(LOGIN);
+    expect(r.status).not.toBe(0);
+    expect(r.status).not.toBeNull();
+  });
+
+  test('4: failed, issue 7 open, assignee empty → exit 0; one comment on 7, no create', () => {
+    const r = runNotify({ FAILED: 'true', FAKE_OPEN_ISSUE: '7', ASSIGNEE: '' });
+    expect(r.status).toBe(0);
+    expect(creates(r.calls)).toEqual([]);
+    const comments = r.calls.filter((c) => c[0] === 'issue' && c[1] === 'comment');
+    expect(comments).toHaveLength(1);
+    expect(comments[0][2]).toBe('7');
+    expect(flag(comments[0], '--body') ?? '').toContain(RUN_URL);
+  });
+
+  test('5: green, issue 7 open, assignee empty → exit 0; "Recovered: " comment and close 7', () => {
+    const r = runNotify({ FAILED: 'false', FAKE_OPEN_ISSUE: '7', ASSIGNEE: '' });
+    expect(r.status).toBe(0);
+    expect(creates(r.calls)).toEqual([]);
+    const comments = r.calls.filter((c) => c[0] === 'issue' && c[1] === 'comment');
+    expect(comments).toHaveLength(1);
+    expect(comments[0][2]).toBe('7');
+    expect(flag(comments[0], '--body') ?? '').toMatch(/^Recovered: /);
+    const closes = r.calls.filter((c) => c[0] === 'issue' && c[1] === 'close');
+    expect(closes).toHaveLength(1);
+    expect(closes[0][2]).toBe('7');
+  });
+
+  test('6: refused prod dispatch, failed, assignee empty → exit 0, no gh call', () => {
+    const r = runNotify({ EVENT: 'workflow_dispatch', TARGET: 'prod', PREFLIGHT: 'failure', FAILED: 'true', ASSIGNEE: '' });
+    expect(r.status).toBe(0);
+    expect(r.calls).toEqual([]);
+  });
+});
