@@ -18,12 +18,13 @@ import { freshnessLine, sectorLabel } from './labels';
 import { useTodayHeader } from './useTodayHeader';
 
 /**
- * Today shell (FR-3–5). Header from `today_header` only; body S7 until advice exists.
+ * Today shell (FR-3–5). Header from `today_header` only; body S7 for `not_synced`, S7 title +
+ * S7b for any other status (02), until advice exists.
  * Loading/E6/E7 keep the brand-only header (no business name, chip or freshness).
  */
 export function TodayScreen() {
   const { signOut } = useSession();
-  const { state, header, retry } = useTodayHeader();
+  const { state, header, retry, couldntRefresh } = useTodayHeader();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   // A4: the header title (business name, or the brand on loading/E6/E7) gets focus on open.
@@ -45,7 +46,16 @@ export function TodayScreen() {
         titleRef={titleRef}
         businessName={ready?.businessName}
         sectorLabel={ready ? sectorLabel(ready.sector) : undefined}
-        freshness={ready ? freshnessLine(ready.freshnessStatus) : undefined}
+        freshness={
+          ready
+            ? freshnessLine({
+                status: ready.freshnessStatus,
+                asOf: ready.asOf,
+                now: new Date(),
+                couldntRefresh,
+              })
+            : undefined
+        }
         onMenu={() => setMenuOpen(true)}
       />
       <View testID="today-body" style={styles.body}>
@@ -57,7 +67,14 @@ export function TodayScreen() {
           </View>
         ) : null}
         {ready ? (
-          <EmptyState title={copy.today.emptyTitle} body={copy.today.emptyBody} />
+          <EmptyState
+            title={copy.today.emptyTitle}
+            body={
+              ready.freshnessStatus === 'not_synced'
+                ? copy.today.emptyBody
+                : copy.today.emptyBodyIncoming
+            }
+          />
         ) : null}
         {state === 'error' ? (
           <>

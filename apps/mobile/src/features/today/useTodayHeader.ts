@@ -1,5 +1,6 @@
 import { toTodayHeader, type TodayHeader, type TodayHeaderRow } from '@aiba/shared';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { lastBusiness } from '../../lib/lastBusiness';
 import { withTimeout } from '../../lib/net';
@@ -10,7 +11,28 @@ export type TodayHeaderState = 'loading' | 'ready' | 'none' | 'denied' | 'error'
 
 type Result = { state: TodayHeaderState; header?: TodayHeader };
 
-export type UseTodayHeader = Result & { retry(): void };
+export type UseTodayHeader = Result & {
+  retry(): void;
+  /** `Date.now()` when the last load that returned 'ready' was sent; null until one has. */
+  lastSuccessAt: number | null;
+  /** A silent refetch failed and the last success is ≥ 10 min old (F4). */
+  couldntRefresh: boolean;
+};
+
+/** Silent refetch cadence while Today is open and the app is active (= the pull cadence). */
+export const POLL_MS = 300_000;
+/** On return to the foreground, refetch if the last success is older than this. */
+export const FOREGROUND_REFETCH_MS = 60_000;
+/** A failed silent refetch shows F4 once the last success is at least this old. */
+export const COULDNT_REFRESH_MS = 600_000;
+
+/**
+ * Only `background` pauses polling; `active`, iOS `inactive` (Control Centre, app switcher) and
+ * an unknown value (no native module, Jest) count as in the foreground.
+ */
+function isForeground(appState: unknown): boolean {
+  return appState !== 'background';
+}
 
 /**
  * Loads the Today header from `rpc('today_header')` only (FR-3, AC-3), with a 10 s timeout.
@@ -36,27 +58,116 @@ async function loadTodayHeader(userId: string): Promise<Result> {
   }
 }
 
+/**
+ * First load and "Try again" as in 01a. Once 'ready', refetches silently (02 spec "Refresh
+ * behaviour"): every 5 min while mounted and the app is active, and on return to the
+ * foreground if the last success is > 1 min old. A silent refetch never shows loading or E6:
+ * on failure the header stays and `couldntRefresh` turns on once the last success is ≥ 10 min
+ * old; a success replaces the result (0 rows / missing business → E7 as in 01a).
+ */
 export function useTodayHeader(): UseTodayHeader {
   const { session } = useSession();
   const userId = session?.user.id ?? null;
   const [result, setResult] = useState<Result>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
+  const [couldntRefresh, setCouldntRefresh] = useState(false);
+  const [active, setActive] = useState(() => isForeground(AppState.currentState));
+  // Bumped when a silent refetch settles without a new result, so the "as of" day label is
+  // re-computed (e.g. after IST midnight while offline).
+  const [, setSettled] = useState(0);
+  const lastSuccessRef = useRef<number | null>(null);
+  // Silent refetch sequence: an answer older than one already settled is ignored.
+  const seqRef = useRef(0);
+  const settledSeqRef = useRef(0);
+  // Set on `background`; a return to `active` from there may refetch (not from `inactive`).
+  const wasBackgroundRef = useRef(!isForeground(AppState.currentState));
+  // The current first-load cycle; a silent result from an ended cycle (unmount, Try again,
+  // another user) is dropped.
+  const cycle = useRef<{ alive: boolean }>({ alive: false });
+  const readyRef = useRef(false);
+
+  // Stamped with the time the request was sent, so a slow answer does not delay F4.
+  const markSuccess = useCallback((at: number) => {
+    lastSuccessRef.current = at;
+    setLastSuccessAt(at);
+    setCouldntRefresh(false);
+  }, []);
 
   useEffect(() => {
     if (!userId) return;
-    let alive = true;
+    const current = { alive: true };
+    cycle.current = current;
+    const startedAt = Date.now();
     loadTodayHeader(userId).then((next) => {
-      if (alive) setResult(next);
+      if (!current.alive) return;
+      setResult(next);
+      if (next.state === 'ready') markSuccess(startedAt);
     });
     return () => {
-      alive = false;
+      current.alive = false;
     };
-  }, [userId, attempt]);
+  }, [userId, attempt, markSuccess]);
+
+  const ready = result.state === 'ready';
+  useEffect(() => {
+    readyRef.current = ready;
+  }, [ready]);
+
+  const refetchSilently = useCallback(() => {
+    if (!userId) return;
+    const current = cycle.current;
+    const seq = ++seqRef.current;
+    const startedAt = Date.now();
+    loadTodayHeader(userId).then((next) => {
+      if (!current.alive || !readyRef.current) return;
+      if (seq < settledSeqRef.current) return; // a newer refetch already settled
+      settledSeqRef.current = seq;
+      if (next.state === 'error') {
+        const last = lastSuccessRef.current;
+        if (last !== null && Date.now() - last >= COULDNT_REFRESH_MS) setCouldntRefresh(true);
+        setSettled((n) => n + 1);
+        return;
+      }
+      setResult(next);
+      if (next.state === 'ready') markSuccess(startedAt);
+    });
+  }, [userId, markSuccess]);
+
+  // Foreground tracking; on return from `background`, one refetch if the last success is
+  // > 1 min old. `inactive` changes nothing.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      setActive(isForeground(next));
+      if (next === 'background') {
+        wasBackgroundRef.current = true;
+        return;
+      }
+      if (next !== 'active' || !wasBackgroundRef.current) return;
+      wasBackgroundRef.current = false;
+      const last = lastSuccessRef.current;
+      if (
+        readyRef.current &&
+        last !== null &&
+        Date.now() - last > FOREGROUND_REFETCH_MS
+      ) {
+        refetchSilently();
+      }
+    });
+    return () => sub?.remove();
+  }, [refetchSilently]);
+
+  // Poll every 5 min while ready, mounted and not in the background.
+  useEffect(() => {
+    if (!ready || !active) return;
+    const timer = setInterval(refetchSilently, POLL_MS);
+    return () => clearInterval(timer);
+  }, [ready, active, refetchSilently]);
 
   const retry = useCallback(() => {
     setResult({ state: 'loading' });
     setAttempt((n) => n + 1);
   }, []);
 
-  return { ...result, retry };
+  return { ...result, retry, lastSuccessAt, couldntRefresh };
 }
