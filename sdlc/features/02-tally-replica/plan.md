@@ -154,3 +154,11 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - Assumptions (recommended readings; builder must follow or the architect amends): see the ambiguity list in the orchestrator report (recon shape, run status rule, first-run lag null, purge/no_consent PK collision, maintain's run row, data_keys kind names, EXECUTE-to-postgres lost on owner change, proconfig with M-4 settings, conditional company/sync_run upserts, counters = rows written).
 - Open issues: d22 gap above (proposal: a source-side fault hook in the stub, needs a fixture + reader-script-compatible design); purge scope when an old unlinked link points to a company another business now links (not tested); other bare `set_config` lines in the isolation file still echo non-secret SQL/scripts into TAP.
 - Next: builder step 8 (M6 + down) against these tests; verifier: the 6 + M6 down/up.
+
+#### builder · steps 6–7 · 2026-12-22
+- M4 `20261222000100`, M5 `…000200`, M7 `…000300` + rollbacks; `scripts/db/source-stub.mjs` (local role `tally_stub_admin`), `scripts/source/*` (= design/), `scripts/admin/link-tally-company.sql` ("Nexa live sample": retailer, KA; one `DO` block). pgTAP 00–04 98/98, step 6–7 files 215/215; downs in reverse and ups OK; admin script checked in rolled-back transactions; metrics types unchanged.
+#### architect · amendment A2 · 2026-12-22
+- 14 clarifications for M6 + items 15 (maintain takes the run lock) and 16 (source timeout fails one company), added by the orchestrator from the architect's and builder's findings. Item 12 reworded to agree with AC-9. Approved by Raja with the PR that carries M6.
+#### builder · step 8 (M6) · 2026-12-22
+- `20261222000400_replica_job.sql` + rollback. `test:db` 10 files / 499 tests; each 05 file twice and in hosted mode; M6 down/up; Jest 1241; lint 0; typecheck 0. Stub pull: first about 40 ms (9 queries), unchanged about 21 ms (5 queries). Work tables are temp tables reached through dynamic SQL, because `db lint` rejects static references to them.
+- Next: tester adds item 15/16 cases, step 9 (perf ×20) and step 10 (hosted).
