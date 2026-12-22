@@ -1,5 +1,5 @@
 # Intent: Tally replica (02): copy Tally sync data into `src_tally`, checked and consented
-Author: Claude (sdlc-planner) for Raja · Status: draft · Date: 2026-12-22
+Author: Claude (sdlc-planner) for Raja · Status: approved (Raja, 2026-12-22, decision card: "Approve, Nexa sample company only") · Date: 2026-12-22
 Roadmap item: 02-tally-replica · Release: R1 · Moves product metric: Trust (principle 1). Nothing can be reconciled to Tally (03) or shown (04–07) until advisor core holds a faithful, fresh copy of the source.
 
 ## Problem
@@ -20,12 +20,12 @@ Owners see only the header change. Raja runs a one-time, reviewed change on the 
 ## Recommendations (for Raja's decision below)
 1. **Transport: a pull every 5 minutes from advisor core**, not event/webhook plus a 15-min fallback (roadmap wording). There is no trigger or webhook on the live operational DB, and one path replaces two. Up to 5 min of the 20-min budget is used. [Likely]
 2. **Access: a read-only source role** whose SELECT policies are limited to allow-listed company ids. Raja runs the reviewed script, which ships with a rollback script. Rejected: superuser connection string or service key, because both can write and both see every company.
-3. **Dev source: Nexa only**, enforced by the role's policies in the source DB, not only by our code. Real companies wait for prod (architecture: real data only in prod). Add the small connector test company only if Raja confirms it is synthetic. It is the only way to prove the lag target on dev with a real connector; without it, lag is proven only against a simulated sync.
+3. **Dev source: Nexa only**, enforced by the role's policies in the source DB, not only by our code. Real companies wait for prod (architecture: real data only in prod). The connector test company is not used (decision 3), so lag is proven on dev only against a simulated sync.
 4. **Data minimisation:** copy the typed columns plus an allow-list of `data` keys, chosen with 03's mapping needs. Exclude contact, bank, PAN and payroll keys. Adding a key later needs a re-copy, which is cheap at this size. [Likely]
 5. **Consent:** 02 stores the per-source consent record (PRD §10A.4) and enforces it. Without active consent, nothing is copied. A revoke stops copying at the next run and deletes the landing copy within 7 days. The owner-facing consent screen ships with 04's Data connection screen and is required before any real business. Its wording needs legal review. Nexa gets a seeded consent record.
 
 ## Success metrics (measurable; each becomes an AC)
-1. **Lag:** p95 from source sync finish (`sync_runs.finished_at`, or the newest `synced_at` where no run exists) to landed in `src_tally` is ≤ 10 min. This leaves about 10 min of the 20-min target for 03/04. The nightly asserts it on the connector test company.
+1. **Lag:** p95 from source sync finish (`sync_runs.finished_at`, or the newest `synced_at` where no run exists) to landed in `src_tally` is ≤ 10 min. This leaves about 10 min of the 20-min target for 03/04. Before prod it is asserted against a simulated sync (decision 3).
 2. **Completeness:** after every run, row counts and amount totals per company, table and voucher type match the source exactly, read from one consistent source snapshot. Any mismatch marks the replica not trusted.
 3. **Changes:** source edits, cancellations, soft deletes and line rewrites appear in the replica within one run (tests per case). A company that disappears from the source is marked disconnected and its figures untrusted; it is never silently emptied or left looking current.
 4. **Isolation:** a non-allow-listed or non-consented company never lands (test). `anon` and `authenticated` cannot read `src_tally` (pgTAP + nightly exposure check).
@@ -49,9 +49,10 @@ cdm mapping and reconciliation to Tally balances (03); figures, data gates, the 
 R1 links one Tally company per business, but the link table allows more. The link is by source company id, never by name, because of the duplicates. The only visible app change is the header.
 
 ## Size
-About 2 weeks, at the limit. [Uncertain] The riskiest parts are the source role (untestable before Raja runs it, no staging copy) and the consistent-snapshot compare. Split if it overruns: **02a** = source role, consent record, masters + vouchers pull for Nexa, count/amount checks, isolation tests. **02b** = header freshness, lag proof on the connector test company, the nightly lag check, revoke-and-delete.
+About 2 weeks, at the limit. [Uncertain] The riskiest parts are the source role (untestable before Raja runs it, no staging copy) and the consistent-snapshot compare. Split if it overruns: **02a** = source role, consent record, masters + vouchers pull for Nexa, count/amount checks, isolation tests. **02b** = header freshness, lag proof on a simulated sync, the nightly lag check, revoke-and-delete.
 
-## Decisions for Raja
+## Decisions (Raja, 2026-12-22)
+All five recommendations accepted. Decision 3: **Nexa only**; the connector test company is not used, so before prod the lag target is proven against a simulated sync. The questions as asked:
 1. **5-min pull instead of event + 15-min fallback?** Recommended. Downside: up to 5 min of extra delay, idle polling, and a roadmap/PRD wording change.
 2. **Read-only role with allow-listed SELECT policies, created by you on the live Tally sync DB?** Recommended. Downside: a change on a production DB with no staging copy (mitigated by a reviewed script that only adds, plus rollback).
 3. **Dev reads Nexa only; is the connector test company synthetic and may it be added?** Recommended yes if it is synthetic. Downside without it: before prod, the ≤ 10-min lag is proven only against a simulated sync.
