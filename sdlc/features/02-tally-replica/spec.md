@@ -1,5 +1,5 @@
 # Spec: Tally replica (02)
-Intent: ./intent.md (approved 2026-12-22) · Status: draft · Date: 2026-12-22 · Authors: architect (technical), designer (UX), tester (Test strategy); merged by the orchestrator
+Intent: ./intent.md (approved 2026-12-22) · Status: approved (Raja, 2026-12-22, decision card "Approve the spec", D1–D4 accepted) · Date: 2026-12-22 · Authors: architect (technical), designer (UX), tester (Test strategy); merged by the orchestrator
 Needs: schema lock (free), architecture lock (held by 01b until its close-out PR). Exact SQL that is too long for this page is in `./design/` and is part of this spec. The architect ran the DDL, source script, dblink pull, hash parity and header states on a scratch PG 16; Supabase's own parts (pg_cron, Vault, the pooler) are unproven until the spike.
 
 ## Merge decisions (orchestrator, conflicts between the role drafts)
