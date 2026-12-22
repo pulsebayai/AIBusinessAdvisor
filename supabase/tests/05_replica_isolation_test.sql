@@ -6,7 +6,7 @@
 --       three raises 42501 (the writer's call works); `authenticated` cannot read `app.source_consent` and
 --       reads `app.source_link` / `app.replica_state` only for its own businesses; no API-role writes.
 --       The run-level parts (B linked + consented ⇒ `disconnected`, 0 rows; C ⇒ `no_consent`, 0 queries)
---       need `src_tally.run_pull` (M6) and are added to this file in step 8 (additive block).
+--       need `src_tally.run_pull` (M6): step 8 additive block near the end of this file.
 -- AC-15 (source part) the reader is refused `narration`, `user_id` and every other excluded column (42501).
 -- AC-16 the real `scripts/source/tally-reader.sql`, as applied by `scripts/db/source-stub.mjs`: role shape and
 --       settings, read-only (25006; after `set transaction read write` 42501), allow-list only, re-run replaces
@@ -29,7 +29,7 @@
 -- Fixture ids: users a…01 owner (Nexa), a…02 other (Other Traders), a…03 multi (both), a…04 nomember;
 -- businesses b…01 Nexa, b…02 Other Traders. Stub companies A/B/C/X/Y = 5c000000-0000-4000-8000-00000000000{1..5}.
 begin;
-select plan(89);
+select plan(97);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -126,12 +126,16 @@ end $$;
 create function pg_temp.must(p text) returns text language sql immutable as $$
   select case when p is null or p ~ '^(ERROR|SETUP) ' then 'unavailable: ' || coalesce(p, 'NULL') else p end $$;
 
--- Local only: DSNs from Vault (read as postgres, before any role switch).
-select set_config('t05.reader_dsn', coalesce((select decrypted_secret from vault.decrypted_secrets
-         where name = 'tally_source_dsn_ci'), ''), true),
-       set_config('t05.admin_dsn', coalesce((select decrypted_secret from vault.decrypted_secrets
-         where name = 'tally_source_admin_dsn_ci'), ''), true)
- where not pg_temp.hosted();
+-- Local only: DSNs from Vault (read as postgres, before any role switch). Set inside a DO block so no DSN is
+-- ever printed into the TAP output (a bare `select set_config(...)` echoes its value).
+do $$ begin
+  if not pg_temp.hosted() then
+    perform set_config('t05.reader_dsn', coalesce((select decrypted_secret from vault.decrypted_secrets
+              where name = 'tally_source_dsn_ci'), ''), true);
+    perform set_config('t05.admin_dsn', coalesce((select decrypted_secret from vault.decrypted_secrets
+              where name = 'tally_source_admin_dsn_ci'), ''), true);
+  end if;
+end $$;
 
 -- Remote snapshot of the source's policies and grants (tables, columns, schemas public/auth), one line each.
 select set_config('t05.snapshot_sql', $s$
@@ -488,6 +492,68 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
        '0/0', 'after down: role aiba_tally_reader and its 6 policies are gone'),
     is(pg_temp.close('t05_adm'), 'closed', 'admin: down rolled back, session closed')
   ) end;
+
+-- ============================================================================================================
+-- Step 8 (M6) additive block, AC-4 run level: B (not on the reader allow-list) is linked and consented ⇒
+-- `disconnected`, 0 rows of B in the 6 src_tally data tables, B's header `being_checked`; C (allow-listed, no
+-- consent) ⇒ `no_consent` with 0 source queries and 0 rows of C. Businesses bb…01 → B (owner a…01),
+-- bb…02 → C; links db…01/02 (rolled back). The run also pulls the links set up above (d5…01 → A, d5…02 → X).
+-- ============================================================================================================
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else is(pg_temp.q($$with b as (insert into app.business (id, name, sector, business_type, state_code) values
+        ('bb000000-0000-4000-8000-000000000001', 'Isolation Test B (test)', 'electronics', 'retailer', 'KA'),
+        ('bb000000-0000-4000-8000-000000000002', 'Isolation Test C (test)', 'electronics', 'retailer', 'KA') returning id),
+      m as (insert into app.membership (business_id, user_id, role)
+        select 'bb000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'owner' from b
+         where b.id = 'bb000000-0000-4000-8000-000000000001' returning 1),
+      l as (insert into app.source_link (id, business_id, source_system, source_company_id, sector)
+        select v.id::uuid, v.b::uuid, 'tally', v.c::uuid, 'electronics' from b join (values
+          ('db000000-0000-4000-8000-000000000001', 'bb000000-0000-4000-8000-000000000001', '5c000000-0000-4000-8000-000000000002'),
+          ('db000000-0000-4000-8000-000000000002', 'bb000000-0000-4000-8000-000000000002', '5c000000-0000-4000-8000-000000000003')) v(id, b, c)
+          on v.b::uuid = b.id returning 1),
+      c as (insert into app.source_consent (business_id, source_system, consent_text_version)
+        select id, 'tally', 'test-v1' from b where id = 'bb000000-0000-4000-8000-000000000001' returning 1)
+      select concat_ws('|', (select count(*) from b), (select count(*) from m), (select count(*) from l), (select count(*) from c))$$),
+    '2|1|2|1', 'setup: B linked with consent, C linked without consent') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else ok(pg_temp.q($$select src_tally.run_pull('test', 'tally_source_dsn_ci')$$) in ('ok', 'partial', 'failed'),
+          'AC-4: run_pull completes (no raise, not skipped or unconfigured)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select status from src_tally.replica_company_run where link_id = 'db000000-0000-4000-8000-000000000001'
+                       and run_id = (select max(id) from src_tally.replica_run)$$),
+          'disconnected', 'AC-4: B (not on the allow-list) ends disconnected') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select concat_ws('|',
+            (select count(*) from src_tally.company where source_company_id = '5c000000-0000-4000-8000-000000000002'),
+            (select count(*) from src_tally.master where source_company_id = '5c000000-0000-4000-8000-000000000002'),
+            (select count(*) from src_tally.voucher where source_company_id = '5c000000-0000-4000-8000-000000000002'),
+            (select count(*) from src_tally.voucher_ledger_line where source_company_id = '5c000000-0000-4000-8000-000000000002'),
+            (select count(*) from src_tally.voucher_inventory_line where source_company_id = '5c000000-0000-4000-8000-000000000002'),
+            (select count(*) from src_tally.sync_run where source_company_id = '5c000000-0000-4000-8000-000000000002'))$$),
+          '0|0|0|0|0|0', 'AC-4: 0 rows of B landed in the 6 data tables') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select last_status::text from app.replica_state where link_id = 'db000000-0000-4000-8000-000000000001'$$)
+          || '|' || pg_temp.as_user('a0000000-0000-4000-8000-000000000001',
+               $$select freshness_status from metrics.today_header('bb000000-0000-4000-8000-000000000001')$$),
+          'disconnected|being_checked', 'AC-4: B''s replica_state disconnected, header being_checked') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select status || '|' || coalesce(source_queries, 0) from src_tally.replica_company_run
+                       where link_id = 'db000000-0000-4000-8000-000000000002' and run_id = (select max(id) from src_tally.replica_run)$$),
+          'no_consent|0', 'AC-4: C (no consent) ends no_consent with source_queries 0') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select concat_ws('|',
+            (select count(*) from src_tally.company where source_company_id = '5c000000-0000-4000-8000-000000000003'),
+            (select count(*) from src_tally.master where source_company_id = '5c000000-0000-4000-8000-000000000003'),
+            (select count(*) from src_tally.voucher where source_company_id = '5c000000-0000-4000-8000-000000000003'),
+            (select count(*) from src_tally.voucher_ledger_line where source_company_id = '5c000000-0000-4000-8000-000000000003'),
+            (select count(*) from src_tally.voucher_inventory_line where source_company_id = '5c000000-0000-4000-8000-000000000003'),
+            (select count(*) from src_tally.sync_run where source_company_id = '5c000000-0000-4000-8000-000000000003'))$$),
+          '0|0|0|0|0|0', 'AC-4: 0 rows of C landed') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select string_agg(status, ',' order by link_id) from src_tally.replica_company_run
+                       where link_id in ('d5000000-0000-4000-8000-000000000001', 'd5000000-0000-4000-8000-000000000002')
+                         and run_id = (select max(id) from src_tally.replica_run)$$),
+          'trusted,trusted', 'non-vacuity: the same run pulled the allow-listed, consented A and X (trusted)') end;
 
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(pg_temp.src('admin', replace(replace(current_setting('t05.allow_sql'), '__MUSTNOT__', '{5c000000-0000-4000-8000-000000000002}'), '__MUST__', '{5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000003,5c000000-0000-4000-8000-000000000004,5c000000-0000-4000-8000-000000000005}')),
