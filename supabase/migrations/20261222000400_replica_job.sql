@@ -172,7 +172,8 @@ set "TimeZone" = 'UTC' set "DateStyle" = 'ISO, YMD' set "IntervalStyle" = 'postg
 -- ---------------------------------------------------------------------------------------------------------
 create function src_tally.pull_company(p_run_id bigint, p_link_id uuid, p_dsn text) returns text
 language plpgsql security definer set search_path = ''
-set "TimeZone" = 'UTC' set "DateStyle" = 'ISO, YMD' set "IntervalStyle" = 'postgres' set extra_float_digits = 1 as $fn$
+set "TimeZone" = 'UTC' set "DateStyle" = 'ISO, YMD' set "IntervalStyle" = 'postgres' set extra_float_digits = 1
+set enable_nestloop = off as $fn$
 declare
   v_business uuid;
   v_company uuid;
@@ -180,7 +181,6 @@ declare
   v_status text;
   v_err text;
   v_q int;
-  v_t0 timestamptz;
   v_ms int;
   v_co record;
   v_found boolean;
@@ -204,6 +204,9 @@ declare
   v_landed timestamptz;
   v_lag int;
   v_tmp text;
+  v_src_ms numeric;
+  v_tc timestamptz;
+  v_ctx text;
 begin
   select l.business_id, l.source_company_id into v_business, v_company from app.source_link l where l.id = p_link_id;
   if not found then
@@ -239,13 +242,17 @@ begin
     v_tmp := pg_my_temp_schema()::regnamespace::text;   -- this session's temp schema (known only at run time)
 
     -- source: one read-only repeatable-read transaction
-    v_t0 := clock_timestamp();
+    -- source_ms = time spent in dblink calls only (v_tc marks a call in flight), summed; local diff work is excluded
+    v_src_ms := 0;
+    v_tc := clock_timestamp();
     perform replica_dblink.dblink_connect('aiba_src', p_dsn);
     perform replica_dblink.dblink_exec('aiba_src', 'begin isolation level repeatable read read only; '
       || 'set local "TimeZone" = ''UTC''; set local "DateStyle" = ''ISO, YMD''; '
       || 'set local "IntervalStyle" = ''postgres''; set local extra_float_digits = 1');
+    v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
     v_q := v_q + 1;
 
+    v_tc := clock_timestamp();
     select t.* into v_co
       from replica_dblink.dblink('aiba_src', src_tally.source_sql('company', v_company)) as t(
         id uuid, name text, tally_guid text, books_from date, last_master_alter_id bigint, last_voucher_alter_id bigint,
@@ -253,14 +260,17 @@ begin
         updated_at timestamptz, snapshot_at timestamptz, source_last_sync_at timestamptz, sync_running boolean,
         sync_runs jsonb);
     v_found := found;
+    v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
     v_q := v_q + 1;
 
     if not v_found then
       -- the company is gone from the source (or hidden from the reader): keep the landed rows
+      v_tc := clock_timestamp();
       perform replica_dblink.dblink_exec('aiba_src', 'rollback');
       v_q := v_q + 1;
       perform replica_dblink.dblink_disconnect('aiba_src');
-      v_ms := (extract(epoch from clock_timestamp() - v_t0) * 1000)::int;
+      v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
+      v_ms := round(v_src_ms)::int;
       update src_tally.company c set source_missing_since = clock_timestamp()
        where c.source_company_id = v_company and c.source_missing_since is null;
       v_status := 'disconnected';
@@ -269,14 +279,18 @@ begin
       v_t := v_co.source_last_sync_at;
       v_running := v_co.sync_running;
 
+      v_tc := clock_timestamp();
       execute format('insert into %1$s.aiba_sm select * from replica_dblink.dblink($1, $2)
                  as t(guid text, master_type text, is_deleted boolean, h text)', v_tmp)
         using 'aiba_src', src_tally.source_sql('master_hashes', v_company);
+      v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
       v_q := v_q + 1;
+      v_tc := clock_timestamp();
       execute format('insert into %1$s.aiba_sv select * from replica_dblink.dblink($1, $2)
                  as t(guid text, voucher_type text, amount numeric, is_cancelled boolean, is_optional boolean, is_deleted boolean,
                       ln bigint, la numeric, inn bigint, ia numeric, iq numeric, h text)', v_tmp)
         using 'aiba_src', src_tally.source_sql('voucher_hashes', v_company);
+      v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
       v_q := v_q + 1;
 
       -- diff against hashes recomputed from the replica (a damaged local row heals itself)
@@ -291,35 +305,45 @@ begin
         into v_v_changed, v_v_all;
 
       if v_m_changed is not null then
+        v_tc := clock_timestamp();
         execute format('insert into %1$s.aiba_m select * from replica_dblink.dblink($1, $2)
                    as t(guid text, source_id uuid, master_type text, name text, parent text, alter_id bigint, is_deleted boolean,
                         data jsonb, synced_at timestamptz)', v_tmp)
           using 'aiba_src', src_tally.source_sql('masters', v_company, case when v_m_all then null else v_m_changed end);
+        v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
         v_q := v_q + 1;
       end if;
       if v_v_changed is not null then
+        v_tc := clock_timestamp();
         execute format('insert into %1$s.aiba_v select * from replica_dblink.dblink($1, $2)
                    as t(guid text, source_id uuid, voucher_type text, voucher_number text, date date, party_ledger text,
                         amount numeric(20,4), alter_id bigint, is_cancelled boolean, is_optional boolean, is_deleted boolean,
                         data jsonb, synced_at timestamptz)', v_tmp)
           using 'aiba_src', src_tally.source_sql('vouchers', v_company, case when v_v_all then null else v_v_changed end);
+        v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
         v_q := v_q + 1;
+        v_tc := clock_timestamp();
         execute format('insert into %1$s.aiba_l select * from replica_dblink.dblink($1, $2)
                    as t(voucher_guid text, line_no int, ledger_name text, amount numeric(20,4), is_debit boolean,
                         bill_allocations jsonb)', v_tmp)
           using 'aiba_src', src_tally.source_sql('ledger_lines', v_company, case when v_v_all then null else v_v_changed end);
+        v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
         v_q := v_q + 1;
+        v_tc := clock_timestamp();
         execute format('insert into %1$s.aiba_i select * from replica_dblink.dblink($1, $2)
                    as t(voucher_guid text, line_no int, stock_item text, quantity numeric, unit text, rate numeric,
                         amount numeric, godown text)', v_tmp)
           using 'aiba_src', src_tally.source_sql('inventory_lines', v_company, case when v_v_all then null else v_v_changed end);
+        v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
         v_q := v_q + 1;
       end if;
 
+      v_tc := clock_timestamp();
       perform replica_dblink.dblink_exec('aiba_src', 'commit');
       v_q := v_q + 1;
       perform replica_dblink.dblink_disconnect('aiba_src');
-      v_ms := (extract(epoch from clock_timestamp() - v_t0) * 1000)::int;
+      v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000; v_tc := null;
+      v_ms := round(v_src_ms)::int;
 
       -- apply: written rows carry batch_id = this run; unchanged rows are never touched
       insert into src_tally.company as c (source_company_id, name, tally_guid, books_from, last_master_alter_id,
@@ -454,14 +478,12 @@ begin
       v_status := 'trusted';
     end if;
   exception
-    when query_canceled then
-      -- statement timeout or cancel: close the source connection, then let the cancel go through
-      if 'aiba_src' = any (coalesce(replica_dblink.dblink_get_connections(), '{}'::text[])) then
-        perform replica_dblink.dblink_disconnect('aiba_src');
-      end if;
-      raise;
-    when others then
+    when others or query_canceled then
       v_err := sqlstate;   -- SQLSTATE only: libpq and remote messages may name the host or the user
+      get stacked diagnostics v_ctx = pg_exception_context;
+      if v_tc is not null then   -- a dblink call was in flight
+        v_src_ms := v_src_ms + extract(epoch from clock_timestamp() - v_tc) * 1000;
+      end if;
       begin
         if 'aiba_src' = any (coalesce(replica_dblink.dblink_get_connections(), '{}'::text[])) then
           perform replica_dblink.dblink_disconnect('aiba_src');
@@ -469,8 +491,22 @@ begin
       exception when others then
         null;
       end;
-      if v_ms is null and v_t0 is not null then
-        v_ms := (extract(epoch from clock_timestamp() - v_t0) * 1000)::int;
+      -- A2-16: a cancel (57014) reported by the source carries dblink's context line 'while <action> on dblink
+      -- connection named "aiba_src"' directly above this function's own frame (its 'SQL statement "…"' line, or
+      -- the 'PL/pgSQL function src_tally.pull_company(…)' line for a simple expression). Only the context above
+      -- that frame line is read (the source's own context lines, dblink's line, this function's statement), so
+      -- no caller's query text can fake it. Any other cancel or statement timeout is local: the source
+      -- connection is closed above and the cancel goes through.
+      if v_err = '57014' then
+        v_ctx := E'\n' || coalesce(v_ctx, '');
+        v_ctx := case when strpos(v_ctx, E'\nPL/pgSQL function src_tally.pull_company(') > 0
+                      then left(v_ctx, strpos(v_ctx, E'\nPL/pgSQL function src_tally.pull_company(') - 1) else '' end;
+        if not v_ctx ~ E'\nwhile [a-z ]+ on dblink connection named "aiba_src"(\nSQL statement "|$)' then
+          raise;
+        end if;
+      end if;
+      if v_ms is null and v_src_ms is not null then
+        v_ms := round(v_src_ms)::int;
       end if;
       v_mu := null; v_md := null; v_vu := null; v_vd := null;
       if v_err = 'AIB01' then
@@ -602,6 +638,8 @@ declare
 begin
   insert into src_tally.replica_run (trigger, status) values ('cron', 'running') returning id into v_run;
   begin
+    -- A2-15: wait for the run lock (as run_pull's, held to commit), so no pull is in flight while revoked consents are purged
+    perform pg_advisory_xact_lock(hashtextextended('aiba.src_tally.run_pull', 0));
     perform src_tally.purge(v_run);
     delete from src_tally.company c
      where not exists (select from app.source_link l where l.source_system = 'tally'
