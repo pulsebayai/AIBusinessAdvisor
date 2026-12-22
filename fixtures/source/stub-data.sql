@@ -370,3 +370,7 @@ $fn$;
 revoke all on function stub_admin.reset() from public;
 
 select stub_admin.reset();
+
+-- 02 step 9 (AC-6, AC-17): the Nexa-size / ×20 scaler `stub_admin.scale(code, factor)` (defines a function only;
+-- no rows until a perf test calls it; reset() undoes it). Loaded here so the stub script needs no change.
+\ir ../perf/source-scale.sql

@@ -17,6 +17,8 @@ select set_config('perf.in_txn', 'on', true) \g /dev/null
 
 analyze app.business;
 analyze app.membership;
+analyze app.source_link;
+analyze app.replica_state;
 
 create temp table perf_samples (usr text not null, ms double precision not null) on commit drop;
 

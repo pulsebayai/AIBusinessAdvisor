@@ -41,7 +41,7 @@ describe('npm run test:hosted (01b step 6)', () => {
 
   test('jest.hosted.config.js exists and lists exactly the *.hosted.ts files', () => {
     expect(existsSync(path.join(repoRoot, 'jest.hosted.config.js'))).toBe(true);
-    expect(hostedFiles()).toEqual(['tests/hosted/config.hosted.ts', 'tests/hosted/fixture.hosted.ts', 'tests/hosted/perf.hosted.ts']);
+    expect(hostedFiles()).toEqual(['tests/hosted/config.hosted.ts', 'tests/hosted/fixture.hosted.ts', 'tests/hosted/perf.hosted.ts', 'tests/hosted/replica.hosted.ts']);
     expect(listTests(['-c', 'jest.hosted.config.js'])).toEqual(hostedFiles());
   });
 
