@@ -662,3 +662,13 @@ Verifier PASS on 5a–8a after F1 (6a54e17): clean-worktree lint 0, typecheck 0,
 - Assumptions: [Likely] the Gradle upload task honours `SENTRY_DISABLE_AUTO_UPLOAD` in `@sentry/react-native` 8.28; [Likely] an `eas.json` `env` change does not alter the native fingerprint, so the next deploy still builds (gate finds no finished build).
 - Open issues: A15 and A16 proposed; Raja approves A15 with the 15a PR. A16 needs its own amendment (grace period, fingerprint source), AC and step.
 - Next: tester — step 15a tests; builder — `apps/mobile/eas.json`; verifier/reviewer; PR to main; Raja confirms the finished build and installs it.
+
+#### tester · step 15a tests first (A15) · 2026-12-22
+- Read: CLAUDE.md (+ product, architecture, roadmap), spec.md AC-7 and A15 (Tests i–ii), plan.md step 15a and the architect A15 entry, `apps/mobile/eas.json`, `tests/governance/eas-config.test.ts`, `node_modules/@sentry/react-native/sentry.gradle.kts` (`shouldSentryAutoUploadGeneral`: upload skipped when `SENTRY_DISABLE_AUTO_UPLOAD == "true"`).
+- Produced (uncommitted, per orchestrator; branch `feat/01b-phase2e`; append-only): `tests/governance/eas-config.test.ts` new `describe('apps/mobile/eas.json: no Sentry upload in EAS (A15)')`: (i) `build.dev.env.SENTRY_DISABLE_AUTO_UPLOAD` is exactly `"true"`; (ii) recursive walk: no key matches `/SENTRY_(AUTH_)?TOKEN|AUTH_TOKEN|SECRET|PASSWORD|_KEY$/i`, no string value matches `/^sntr[ysu]_/` (paths reported, never values).
+- Red run (`npx jest tests/governance/eas-config`: 1 failed, 12 passed): (i) red for the expected reason (Received `undefined`, `build.dev.env` absent). No syntax/config/tool reds. lint 0 errors, typecheck 0 errors.
+- Green before code (flagged, as A15 predicts): (ii). All 11 existing AC-7/step 8 cases still pass.
+- State: step 15a tests written and red; builder next. Nothing outside test paths and this log touched.
+- Assumptions: none beyond A15.
+- Open issues: A15 proposed (Raja approves with the PR). No builder file needed for these tests.
+- Next: builder — `apps/mobile/eas.json` `build.dev.env` per A15 R1; rerun `npx jest tests/governance/eas-config` + the 6 commands; verifier/reviewer; PR to main.
