@@ -78,16 +78,26 @@ function clock(p: IstParts, space: string): string {
   return `${h12}:${mm}${space}${p.hours < 12 ? 'AM' : 'PM'}`;
 }
 
+/**
+ * Throws a RangeError for an unparseable `asOf` or an invalid `now` (never returns NaN text);
+ * callers guard first. An `asOf` strictly later than `now` (device clock behind) always shows
+ * the absolute date, never "today"/"yesterday"/"tomorrow".
+ */
 export function formatAsOf(asOf: string, now: Date): { text: string; spoken: string } {
-  const a = istParts(Date.parse(asOf));
-  const n = istParts(now.getTime());
+  const asOfMs = Date.parse(asOf);
+  const nowMs = now.getTime();
+  if (!Number.isFinite(asOfMs)) throw new RangeError('formatAsOf: invalid asOf');
+  if (!Number.isFinite(nowMs)) throw new RangeError('formatAsOf: invalid now');
+  const a = istParts(asOfMs);
+  const n = istParts(nowMs);
   const textTime = clock(a, NBSP);
   const spokenTime = clock(a, ' ');
+  const future = asOfMs > nowMs;
 
-  if (a.dayNumber === n.dayNumber) {
+  if (!future && a.dayNumber === n.dayNumber) {
     return { text: `today, ${textTime}`, spoken: `today, ${spokenTime}` };
   }
-  if (a.dayNumber === n.dayNumber - 1) {
+  if (!future && a.dayNumber === n.dayNumber - 1) {
     return {
       text: `yesterday, ${textTime}`,
       spoken: `yesterday, ${spokenTime}`,
