@@ -376,3 +376,180 @@ describe('useTodayHeader() exposes lastSuccessAt and couldntRefresh', () => {
     expect(result.current.lastSuccessAt).toBe(NOW.getTime() + 3 * POLL);
   });
 });
+
+/*
+ * Review findings on useTodayHeader (02, UX-AC-8/9/10), added by the tester 2026-12-22.
+ * Additive only; the cases above are unchanged.
+ */
+
+/** A pending rpc answer the test settles by hand (resolve before the 10 s timeout). */
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe('UX-AC-8 review: F4 after exactly two missed polls, whatever the last answer took', () => {
+  it('last good poll answered in 400 ms, the next two fail at once → F4 at the second miss (10 min), not the third', async () => {
+    await renderToday();
+    // Poll 1 (t = 300 000) succeeds but its answer arrives 400 ms later.
+    client.rpc.mockImplementationOnce(
+      () => new Promise((r) => setTimeout(() => r(ok([row()])), 400)),
+    );
+    await tick(POLL + 400);
+    expect(calls()).toBe(2);
+    expect(screen.getByText(F1)).toBeOnTheScreen();
+
+    client.rpc.mockImplementation(FAILURES[0][1]); // rejects immediately
+    await tick(POLL - 400); // t = 600 000: first missed poll
+    expect(calls()).toBe(3);
+    expect(screen.queryByText(F4)).not.toBeOnTheScreen();
+
+    await tick(POLL); // t = 900 000: second missed poll
+    expect(calls()).toBe(4);
+    expect(screen.getByText(F4)).toBeOnTheScreen();
+    expect(screen.queryByText(E6)).not.toBeOnTheScreen();
+  });
+
+  it('hook: couldntRefresh is true after the second miss when the last success answered in 400 ms', async () => {
+    client.rpc.mockResolvedValueOnce(ok([row()]));
+    const { result } = await renderHook(() => useTodayHeader());
+    await tick(0);
+    await tick(0);
+    expect(result.current.state).toBe('ready');
+
+    client.rpc.mockImplementationOnce(
+      () => new Promise((r) => setTimeout(() => r(ok([row()])), 400)),
+    );
+    await tick(POLL + 400);
+    client.rpc.mockImplementation(FAILURES[0][1]);
+    await tick(POLL - 400);
+    expect(result.current.couldntRefresh).toBe(false);
+    await tick(POLL);
+    expect(calls()).toBe(4);
+    expect(result.current.couldntRefresh).toBe(true);
+  });
+});
+
+describe('UX-AC-10 review: offline across IST midnight, every settled refetch re-renders the line', () => {
+  const AS_OF_9PM = '2026-12-22T15:30:00Z'; // 21:00 IST 22 Dec
+  const TODAY_9PM = 'Tally synced today, 9:00 PM';
+  const YESTERDAY_9PM = 'Tally synced yesterday, 9:00 PM';
+  const F4_TODAY_9PM = "Tally synced today, 9:00 PM · Couldn't refresh";
+  const F4_YESTERDAY_9PM = "Tally synced yesterday, 9:00 PM · Couldn't refresh";
+
+  it.each(FAILURES)(
+    '%s before F4: first load 23:56 IST "today", failed poll at 00:01 IST → "yesterday"',
+    async (_kind, fail) => {
+      jest.setSystemTime(new Date('2026-12-22T18:26:00Z')); // 23:56 IST 22 Dec
+      await renderToday(row('fresh', AS_OF_9PM));
+      expect(screen.getByText(TODAY_9PM)).toBeOnTheScreen();
+
+      client.rpc.mockImplementation(fail);
+      await tick(POLL + 10_000); // poll at 00:01 IST 23 Dec settled (timeout case included)
+      expect(calls()).toBe(2);
+      expect(screen.getByText(YESTERDAY_9PM)).toBeOnTheScreen();
+      expect(screen.queryByText(TODAY_9PM)).not.toBeOnTheScreen();
+      expect(screen.queryByText(/Couldn't refresh/)).not.toBeOnTheScreen();
+    },
+  );
+
+  it.each(FAILURES)(
+    '%s while F4 shows: F4 "today" at 23:56 IST, the 00:01 IST failed poll → F4 "yesterday"',
+    async (_kind, fail) => {
+      jest.setSystemTime(new Date('2026-12-22T18:16:00Z')); // 23:46 IST 22 Dec
+      await renderToday(row('fresh', AS_OF_9PM));
+      client.rpc.mockImplementation(fail);
+
+      await tick(2 * POLL + 10_000); // second miss settled, 23:56 IST
+      expect(calls()).toBe(3);
+      expect(screen.getByText(F4_TODAY_9PM)).toBeOnTheScreen();
+
+      await tick(POLL); // third miss settled, 00:01 IST 23 Dec
+      expect(calls()).toBe(4);
+      expect(screen.getByText(F4_YESTERDAY_9PM)).toBeOnTheScreen();
+      expect(screen.queryByText(F4_TODAY_9PM)).not.toBeOnTheScreen();
+    },
+  );
+});
+
+describe('UX-AC-9 review: an older in-flight silent answer that lands after a newer one is ignored', () => {
+  it('poll A (fresh) still in flight, foreground refetch B (stale) answers first, then A → F2 stays', async () => {
+    await renderToday();
+    const older = deferred<unknown>();
+    client.rpc.mockImplementationOnce(() => older.promise); // poll A at t = 300 000
+    client.rpc.mockImplementationOnce(() => Promise.resolve(ok([row('stale')]))); // refetch B
+
+    await tick(POLL);
+    expect(calls()).toBe(2);
+    await setAppState('background');
+    await tick(100);
+    await setAppState('active'); // last success 5 min ago → refetch B
+    expect(calls()).toBe(3);
+    await tick(0);
+    expect(screen.getByText(F2)).toBeOnTheScreen();
+
+    await act(async () => {
+      older.resolve(ok([row('fresh')])); // A lands 300 ms after it started, before its timeout
+    });
+    await tick(0);
+    expect(screen.getByText(F2)).toBeOnTheScreen();
+    expect(screen.queryByText(F1)).not.toBeOnTheScreen();
+  });
+
+  it('hook: the older answer does not replace the newer header', async () => {
+    client.rpc.mockResolvedValueOnce(ok([row()]));
+    const { result } = await renderHook(() => useTodayHeader());
+    await tick(0);
+    await tick(0);
+    const older = deferred<unknown>();
+    client.rpc.mockImplementationOnce(() => older.promise);
+    client.rpc.mockImplementationOnce(() => Promise.resolve(ok([row('stale')])));
+
+    await tick(POLL);
+    await setAppState('background');
+    await tick(100);
+    await setAppState('active');
+    expect(calls()).toBe(3);
+    expect(result.current.header?.freshnessStatus).toBe('stale');
+
+    await act(async () => {
+      older.resolve(ok([row('fresh')]));
+    });
+    await tick(0);
+    expect(result.current.header?.freshnessStatus).toBe('stale');
+  });
+});
+
+describe('UX-AC-9 review: iOS `inactive` neither pauses nor restarts the poll clock', () => {
+  it('inactive at 200 s, active at 210 s → no extra call, next poll still at 300 000 ms', async () => {
+    await renderToday();
+    await tick(200_000);
+    await setAppState('inactive'); // e.g. Control Centre pulled down
+    await tick(10_000);
+    await setAppState('active');
+    expect(calls()).toBe(1); // never left the foreground: no return-to-foreground refetch
+    await tick(POLL - 210_000 - 1);
+    expect(calls()).toBe(1);
+    await tick(1);
+    expect(calls()).toBe(2);
+  });
+
+  it('still inactive at 300 000 ms → the poll runs', async () => {
+    await renderToday();
+    await tick(1_000);
+    await setAppState('inactive');
+    await tick(POLL - 1_000);
+    expect(calls()).toBe(2);
+  });
+
+  it('background still pauses: background at 200 s → no poll at 300 000 ms', async () => {
+    await renderToday();
+    await tick(200_000);
+    await setAppState('background');
+    await tick(POLL);
+    expect(calls()).toBe(1);
+  });
+});

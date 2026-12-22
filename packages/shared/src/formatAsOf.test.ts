@@ -221,3 +221,46 @@ describe('export', () => {
     expect(shared.formatAsOf).toBe(formatAsOf);
   });
 });
+
+/*
+ * Review finding (02, UX-AC-3): any `as_of` later than `now` shows the absolute date, also on
+ * the same IST day (spec: "An `as_of` in the future (device clock behind) shows the absolute
+ * date"). Added by the tester 2026-12-22; the cases above are unchanged.
+ */
+describe('UX-AC-3 review: future on the same IST day → absolute date, never "today"', () => {
+  // 2026-12-22 is a Tuesday.
+  const FUTURE_SAME_DAY: Case[] = [
+    {
+      name: '10 min ahead (11:40 vs 11:30 IST 22 Dec)',
+      asOf: '2026-12-22T06:10:00Z',
+      now: '2026-12-22T06:00:00Z',
+      text: `Tue 22 Dec, 11:40${NBSP}AM`,
+      spoken: 'Tuesday 22 December, 11:40 AM',
+    },
+    {
+      name: '1 s ahead (11:30:01 vs 11:30:00 IST 22 Dec)',
+      asOf: '2026-12-22T06:00:01Z',
+      now: '2026-12-22T06:00:00Z',
+      text: `Tue 22 Dec, 11:30${NBSP}AM`,
+      spoken: 'Tuesday 22 December, 11:30 AM',
+    },
+    {
+      name: 'just after IST midnight, as_of late the same day (23:00 vs 00:05 IST 22 Dec)',
+      asOf: '2026-12-22T17:30:00Z', // 23:00 IST 22 Dec
+      now: '2026-12-21T18:35:00Z', // 00:05 IST 22 Dec
+      text: `Tue 22 Dec, 11:00${NBSP}PM`,
+      spoken: 'Tuesday 22 December, 11:00 PM',
+    },
+  ];
+
+  it.each(FUTURE_SAME_DAY)('$name', (c) => {
+    const out = formatAsOf(c.asOf, new Date(c.now));
+    expect(out.text).toBe(c.text);
+    expect(spoken(out.spoken)).toBe(c.spoken);
+  });
+
+  it('as_of equal to now is still "today" (guard: only later than now is future)', () => {
+    const out = formatAsOf('2026-12-22T06:00:00Z', new Date('2026-12-22T06:00:00Z'));
+    expect(out.text).toBe(`today, 11:30${NBSP}AM`);
+  });
+});
