@@ -123,3 +123,10 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - reviewer: 2 Important, 6 Nit. I-1: "Couldn't refresh" came after 15 min instead of 10 when the last good poll was slow. I-2: offline across IST midnight, the line kept saying "today". Both fixed, plus N-1 (late older answers ignored), N-2 (only `background` pauses polling), N-3 (any future `as_of` shows the absolute date; an invalid date throws). N-4 (F2 to F4 is not announced) left as is: UX-AC-12 does not ask for it.
 - tester: 17 additive cases, 15 red first, 2 green guards. builder: `useTodayHeader.ts`, `formatAsOf.ts`; Jest 40 suites / 1245, lint 0, typecheck 0.
 - Next: PR-A; CI runs the full suite.
+
+#### tester · UX-AC-12 web fixture fix (CI red) · 2026-12-22
+- Read: plan.md, spec.md UX `{when}` format, `formatAsOf.ts`, both freshness specs, CI failure note.
+- Produced: `e2e/today-freshness.spec.ts`, UX-AC-12 web only. The poll at about 00:08 IST was served `as_of` 18:40Z (00:10 IST, in the future), so N-3 correctly showed the absolute date. The test was wrong, not the code. Now `as_of` is 18:35Z (00:05 IST) and the expected text is "today, 12:05 AM" (fresh and stale). The 18:45Z value stays, because it is served at about 00:18. No assertion weakened. All other cases in both freshness specs serve an `as_of` before the poll, except the deliberate 1 h ahead case. No commit (coordinator commits).
+- State: fresh web build, local stack. Both freshness specs with `--repeat-each=2`: 59/59 passed. `today.spec.ts`: 10/10 passed. eslint 0 on the file.
+- Assumptions/open: the first `today.spec.ts` run hit the local OTP 60 s per-address throttle in `auth.setup.ts` because two runs came back to back. It passed after the window. Not a product issue.
+- Next: CI full suite on PR-A.

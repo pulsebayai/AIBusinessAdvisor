@@ -420,21 +420,22 @@ test.describe('owner', () => {
     expect(await announced(), 'no announcement on a time-only change (midnight)').toEqual([]);
 
     // Time-only change 2: a newer as_of, same status.
-    ctl.mode = { status: 'fresh', asOf: '2026-12-21T18:40:00Z' }; // 00:10 IST, 22 Dec
+    // Served at the ≈00:08 IST poll, so as_of must be earlier (a future as_of shows the absolute date).
+    ctl.mode = { status: 'fresh', asOf: '2026-12-21T18:35:00Z' }; // 00:05 IST, 22 Dec
     await page.clock.runFor(POLL_MS);
-    await expect(line(page)).toHaveAttribute('aria-label', 'Data status: Tally synced today, 12:10 AM');
+    await expect(line(page)).toHaveAttribute('aria-label', 'Data status: Tally synced today, 12:05 AM');
     expect(await announced(), 'no announcement on a time-only change (new as_of)').toEqual([]);
 
     // State change: fresh → stale. Exactly one polite announcement with the new line.
-    ctl.mode = { status: 'stale', asOf: '2026-12-21T18:40:00Z' };
-    await page.clock.runFor(POLL_MS);
-    const staleName = 'Data status: Tally synced today, 12:10 AM. Update delayed on our side.';
+    ctl.mode = { status: 'stale', asOf: '2026-12-21T18:35:00Z' };
+    await page.clock.runFor(POLL_MS); // ≈ 00:13 IST
+    const staleName = 'Data status: Tally synced today, 12:05 AM. Update delayed on our side.';
     await expect(line(page)).toHaveAttribute('aria-label', staleName);
     await expect.poll(announced).toEqual([`polite|${staleName}`]);
 
     // Same state, later as_of: still one.
-    ctl.mode = { status: 'stale', asOf: '2026-12-21T18:45:00Z' };
-    await page.clock.runFor(POLL_MS);
+    ctl.mode = { status: 'stale', asOf: '2026-12-21T18:45:00Z' }; // 00:15 IST
+    await page.clock.runFor(POLL_MS); // ≈ 00:18 IST
     await expect(line(page)).toHaveAttribute(
       'aria-label',
       'Data status: Tally synced today, 12:15 AM. Update delayed on our side.',
