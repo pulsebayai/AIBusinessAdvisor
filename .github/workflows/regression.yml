@@ -66,6 +66,8 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           # A12: full mode needs the DSN the e2e build gets as EXPO_PUBLIC_SENTRY_DSN; public, so vars, never secrets.
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          # A14: notify assigns the failure issue to this login (AC-13); a repository variable, never a secret or env variable.
+          REGRESSION_ASSIGNEE: ${{ vars.REGRESSION_ASSIGNEE }}
         run: node scripts/hosted/preflight.mjs --target "$TARGET" --mode "$MODE"
 
   canary:
@@ -407,9 +409,14 @@ jobs:
             if [ -n "$number" ]; then
               gh issue comment "$number" --body "$body"
             else
-              assignee=()
-              if [ -n "$ASSIGNEE" ]; then assignee=(--assignee "$ASSIGNEE"); fi
-              gh issue create --title "$title" --label "$label" "${assignee[@]}" --body "$body"
+              if [ -n "$ASSIGNEE" ] && gh issue create --title "$title" --label "$label" --assignee "$ASSIGNEE" --body "$body"; then
+                echo "Opened ${title} (assigned)."
+              else
+                # A14: never lose the failure notice; open it unassigned, then fail loud (name only, never the value).
+                gh issue create --title "$title" --label "$label" --body "${body} · Not assigned: repository variable REGRESSION_ASSIGNEE is empty or not an assignable login (A14)."
+                echo "::error title=notify::failure issue opened unassigned: repository variable REGRESSION_ASSIGNEE is empty or not an assignable login (A14, AC-13)"
+                exit 1
+              fi
             fi
           elif [ -n "$number" ]; then
             gh issue comment "$number" --body "Recovered: ${RUN_URL}"
