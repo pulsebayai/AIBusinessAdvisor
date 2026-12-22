@@ -77,6 +77,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - **Open for architect/designer, recommended answers** (builder must not guess): O1 resolved (architect, 1b): `spike-dev.sql` written and tested; `source_check.sql` stays the pre-spec file. O2 `freshnessLine` takes `status: string` (closed `FreshnessStatus` cannot express UX-AC-7) and a hook-computed `couldntRefresh`. O3 announcement on state change only: an effect keyed on `state` (skip first render) calls `AccessibilityInfo.announceForAccessibility("Data status: " + (spokenText ?? text))`; web uses a visually hidden `aria-live="polite"` node updated only then; the visible line is not a live region. O4 F4 keeps the last line unchanged for `not_synced`/`being_checked` (spec), so `couldntRefresh` is ignored there. O5 stub password: fixed literal `local-stub-only` in `source-stub.mjs` (local cluster only; not secret-shaped).
 
 ## Deviations from plan
+- Branches: PR-A, PR-B and PR-C go one after another from the session's own branch, not from `feat/02-…` (push permission).
+- Step 4's hook was written before step 3 went green, because `TodayScreen` needs `couldntRefresh` to compile.
 
 ## Session log
 #### planner · plan draft · 2026-12-22
@@ -116,3 +118,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - Deviation: the hook (step 4) was written before step 3 went green, because `TodayScreen` needs `couldntRefresh` to compile.
 - Open: designer nit, S7b reuses the ○ icon of S6; native announcements stay manual (step 12).
 - Next: reviewer, PR-A.
+
+#### reviewer → tester → builder · PR-A review · 2026-12-22
+- reviewer: 2 Important, 6 Nit. I-1: "Couldn't refresh" came after 15 min instead of 10 when the last good poll was slow. I-2: offline across IST midnight, the line kept saying "today". Both fixed, plus N-1 (late older answers ignored), N-2 (only `background` pauses polling), N-3 (any future `as_of` shows the absolute date; an invalid date throws). N-4 (F2 to F4 is not announced) left as is: UX-AC-12 does not ask for it.
+- tester: 17 additive cases, 15 red first, 2 green guards. builder: `useTodayHeader.ts`, `formatAsOf.ts`; Jest 40 suites / 1245, lint 0, typecheck 0.
+- Next: PR-A; CI runs the full suite.
