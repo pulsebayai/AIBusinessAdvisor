@@ -13,7 +13,7 @@
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.tests.json --noEmit",
     "test": "jest --ci",
-    "test:db": "supabase db reset --local && supabase db lint --local --schema app,metrics,cdm,src_tally --level error --fail-on error && supabase test db",
+    "test:db": "supabase db reset --local && node scripts/db/source-stub.mjs && supabase db lint --local --schema app,metrics,cdm,src_tally --level error --fail-on error && supabase test db",
     "test:e2e": "playwright test",
     "test:smoke": "playwright test --project=smoke",
     "test:hosted": "jest -c jest.hosted.config.js --ci",
