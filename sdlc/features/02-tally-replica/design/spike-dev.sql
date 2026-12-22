@@ -8,9 +8,9 @@
 --
 -- Leaves nothing behind, and the JSON is still the last result set:
 --   1. The DO block does all work inside an inner BEGIN ... EXCEPTION sub-block that always ends by raising
---      the private SQLSTATE ZZ001. That rolls back the sub-transaction: `create extension dblink` (if it
---      was absent), the two temporary roles, every grant/revoke. PL/pgSQL variables are not transactional,
---      so the collected numbers survive the rollback.
+--      the private SQLSTATE ZZ001. That rolls back the sub-transaction: schema `replica_dblink` and
+--      `create extension dblink` in it (spec A1; both only if absent), pg_cron (if absent), the two temporary
+--      roles, every grant. PL/pgSQL variables are not transactional, so the collected numbers survive the rollback.
 --   2. The remote connection is closed inside the sub-block on every path (remote `rollback`, then
 --      `dblink_disconnect`) before ZZ001, because after the rollback the dblink functions may no longer exist.
 --      The remote side also ends idle sessions after 60 s (reader role setting).
@@ -23,18 +23,24 @@
 -- Expected side effects elsewhere: the source's Postgres log records the 5 refused probe statements
 -- (permission denied / read-only) under aiba_tally_reader; a wrong password logs an auth failure there.
 -- If the connector runs in read-only mode, `create extension` fails: errors.create_extension = 25006.
--- Reading the result (plan step 1): go.G1..G4 as defined there; G4 also needs revoke_fn_errors = 0
--- (a REVOKE on a function the caller holds no privilege on raises 42501, which would fail M4).
+-- Reading the result (plan step 1): go.G1..G4 as defined there. G4 is the spec A1 schema fence: dblink lives
+-- in `replica_dblink` (created here as M4 does), the writer has USAGE and can call it, PUBLIC and the API
+-- roles have no USAGE and get 42501 on a call. dblink's own function ACLs keep PUBLIC EXECUTE (owned by
+-- supabase_admin; postgres can neither revoke nor grant there), so no per-function revoke or grant is tried.
+-- dblink already installed in another schema => m4_would_fail_42710 = true and G4 false (M4 fails loudly).
 -- errors.connect: 08001 = unreachable or wrong password, 2F003 = server did not ask for a password.
 -- Tested 2026-12-22 on scratch PG 16 (superuser and non-superuser callers, superuser-owned dblink,
 -- good / wrong-password / unreachable / trust / missing-secret / no-Vault cases; pg_cron absent there).
+-- A1 version re-tested 2026-12-22 on local Supabase (PG 17, supautils, dblink owned by supabase_admin):
+-- scratch source DB + real reader script, good / missing-secret / dblink-preexisting cases.
 
 do $spike$
 declare
-  r      jsonb := jsonb_build_object('spike', '02-dev', 'v', 1);
+  r      jsonb := jsonb_build_object('spike', '02-dev', 'v', 2);
   err    jsonb := '{}';          -- stage -> SQLSTATE
   stage  text;
   s      text;                   -- schema holding dblink
+  fence  constant text := 'replica_dblink';        -- spec A1: the schema M4 creates for dblink
   cn     constant text := 'aiba_spike02';
   wr     constant text := 'aiba_spike02_writer';   -- stands in for replica_writer (nologin, non-owner)
   pr     constant text := 'aiba_spike02_probe';    -- holds PUBLIC privileges only
@@ -44,9 +50,9 @@ declare
   t0     timestamptz;
   n      bigint;
   txt    text;
-  f      regprocedure;
-  n_err  int := 0;
-  err_states text[] := '{}';
+  rl     text;
+  st     text;
+  calls  jsonb := '{}';          -- role -> 'ok' | SQLSTATE | 'not_tested' (dblink_get_connections() as that role)
   q_counts text;
   q2     text;
   q3     text;
@@ -62,7 +68,9 @@ begin
       'pg_cron_available', exists (select from pg_available_extensions where name = 'pg_cron'),
       'pg_cron_installed', exists (select from pg_extension where extname = 'pg_cron'),
       'vault_available', to_regclass('vault.decrypted_secrets') is not null,
-      'dblink_preexisting', exists (select from pg_extension where extname = 'dblink'));
+      'dblink_preexisting', exists (select from pg_extension where extname = 'dblink'),
+      'dblink_preexisting_schema', (select extnamespace::regnamespace::text from pg_extension where extname = 'dblink'),
+      'fence_schema_preexisting', exists (select from pg_namespace where nspname = fence));
 
     -- L1b pg_cron can be created by this user as M4 does (rolled back; no job is scheduled)
     stage := 'create_pg_cron';
@@ -75,22 +83,22 @@ begin
       err := err || jsonb_build_object(stage, sqlstate); r := r || jsonb_build_object('pg_cron_create_ok', false);
     end;
 
-    -- L2 dblink present (created here if absent; rolled back with the sub-transaction)
+    -- L2 dblink present: created as M4 does (spec A1) if absent; rolled back with the sub-transaction.
+    -- If it already exists elsewhere, that schema is used for G1-G3 and G4 is false (M4 would raise 42710).
     stage := 'create_extension';
     begin
       if not exists (select from pg_extension where extname = 'dblink') then
-        if exists (select from pg_namespace where nspname = 'extensions') then
-          create extension dblink with schema extensions;
-        else
-          create extension dblink;
-        end if;
+        execute format('create schema if not exists %I', fence);
+        execute format('revoke all on schema %I from public', fence);
+        execute format('create extension dblink with schema %I', fence);
       end if;
       select e.extnamespace::regnamespace::text into s from pg_extension e where e.extname = 'dblink';
+      r := r || jsonb_build_object('m4_would_fail_42710', (r ->> 'dblink_preexisting')::boolean and s is distinct from fence);
     exception when others then err := err || jsonb_build_object(stage, sqlstate);
     end;
 
     if s is not null then
-      -- L3 ownership and privileges (the M4 revoke/grant pattern)
+      -- L3 ownership and the A1 schema fence (M4: USAGE on the dblink schema for the writer only)
       stage := 'privileges';
       begin
         r := r || jsonb_build_object('dblink_schema', s,
@@ -101,31 +109,55 @@ begin
                              from pg_depend d join pg_proc p on p.oid = d.objid
                              where d.classid = 'pg_proc'::regclass and d.deptype = 'e'
                                and d.refobjid = (select oid from pg_extension where extname = 'dblink')),
-          'schema_owner', (select pg_get_userbyid(nspowner) from pg_namespace where nspname = s));
+          'schema_owner', (select pg_get_userbyid(nspowner) from pg_namespace where nspname = s),
+          -- informational: can the current user GRANT EXECUTE on the 5 job functions? (false = M4 must not try)
+          'fn_grant_option_current_user', (select bool_and(has_function_privilege(current_user, p.oid, 'EXECUTE WITH GRANT OPTION'))
+                             from pg_proc p where p.oid in (format('%I.dblink_connect(text,text)', s)::regprocedure,
+                               format('%I.dblink(text,text)', s)::regprocedure, format('%I.dblink_exec(text,text)', s)::regprocedure,
+                               format('%I.dblink_disconnect(text)', s)::regprocedure, format('%I.dblink_get_connections()', s)::regprocedure)));
         if not exists (select from pg_roles where rolname = wr) then
           execute format('create role %I nologin noinherit', wr); end if;
         if not exists (select from pg_roles where rolname = pr) then
           execute format('create role %I nologin noinherit', pr); end if;
-        r := r || jsonb_build_object('fns_exec_by_public_before',
+        -- function-level PUBLIC EXECUTE (expected > 0 and harmless behind the fence; has_function_privilege ignores schema USAGE)
+        r := r || jsonb_build_object('fns_public_execute_fn_level',
           (select count(*) from pg_depend d where d.classid = 'pg_proc'::regclass and d.deptype = 'e'
              and d.refobjid = (select oid from pg_extension where extname = 'dblink')
              and has_function_privilege(pr, d.objid, 'EXECUTE')));
         execute format('grant usage on schema %I to %I', s, wr);
-        execute format('grant execute on function %1$I.dblink_connect(text,text), %1$I.dblink_exec(text,text), %1$I.dblink(text,text), '
-                       '%1$I.dblink_disconnect(text), %1$I.dblink_get_connections() to %2$I', s, wr);
-        -- explicit ACL entries for the writer (has_function_privilege alone would also count PUBLIC's grant)
         r := r || jsonb_build_object(
-          'grant_to_writer_effective', (select count(*) = 5 from pg_proc p, aclexplode(p.proacl) a
-             where p.oid in (format('%I.dblink_connect(text,text)', s)::regprocedure, format('%I.dblink(text,text)', s)::regprocedure,
-                             format('%I.dblink_exec(text,text)', s)::regprocedure, format('%I.dblink_disconnect(text)', s)::regprocedure,
-                             format('%I.dblink_get_connections()', s)::regprocedure)
-               and a.grantee = (select oid from pg_roles where rolname = wr) and a.privilege_type = 'EXECUTE'),
-          'schema_usage_to_writer', has_schema_privilege(wr, s, 'USAGE'));
+          'schema_usage_to_writer', has_schema_privilege(wr, s, 'USAGE'),
+          'schema_usage_public', has_schema_privilege(pr, s, 'USAGE'),
+          'api_roles_with_schema_usage', (select coalesce(jsonb_agg(rolname order by rolname), '[]') from pg_roles
+             where rolname in ('anon','authenticated','service_role','authenticator') and has_schema_privilege(oid, s, 'USAGE')),
+          'schema_usage_roles', (select coalesce(jsonb_agg(rolname order by rolname), '[]') from pg_roles
+             where rolname not in (wr, pr) and has_schema_privilege(oid, s, 'USAGE')));
         stage := 'grant_role_to_self';
         execute format('grant %I to %I', wr, current_user);
+        execute format('grant %I to %I', pr, current_user);
         r := r || jsonb_build_object('grant_role_to_self_ok', true);
       exception when others then err := err || jsonb_build_object(stage, sqlstate);
       end;
+
+      -- L3b call dblink_get_connections() as the writer, the PUBLIC-only probe and each API role
+      stage := 'calls';
+      foreach rl in array array[wr, pr, 'anon', 'authenticated', 'service_role'] loop
+        st := 'not_tested';
+        if exists (select from pg_roles where rolname = rl) then
+          begin
+            execute format('set local role %I', rl);
+            begin
+              execute format('select %I.dblink_get_connections()', s);
+              st := 'ok';
+            exception when others then st := sqlstate;
+            end;
+            execute 'reset role';
+          exception when others then st := 'not_tested';   -- this user may not switch to that role
+          end;
+        end if;
+        calls := calls || jsonb_build_object(case rl when wr then 'writer' when pr then 'public' else rl end, st);
+      end loop;
+      r := r || jsonb_build_object('calls', calls, 'writer_call_ok', calls ->> 'writer' = 'ok');
 
       -- L4 DSN from Vault (read as the current user, before any role switch); shape only, never the value
       stage := 'secret';
@@ -149,8 +181,7 @@ begin
         begin  -- R: every remote step; the handler records the failing stage only
           -- R1 connect, as the writer role when it may call dblink, else as the current user
           stage := 'set_role';
-          if coalesce((r ->> 'grant_to_writer_effective')::boolean and (r ->> 'schema_usage_to_writer')::boolean
-                      and (r ->> 'grant_role_to_self_ok')::boolean, false) then
+          if coalesce((r ->> 'writer_call_ok')::boolean and (r ->> 'grant_role_to_self_ok')::boolean, false) then
             execute format('set local role %I', wr); remote_as := 'writer_role';
           else
             remote_as := 'current_user';
@@ -317,37 +348,9 @@ begin
           r := r || jsonb_build_object('disconnected', false);
         end;
       end if;
-
-      -- L5 revoke from PUBLIC/API roles as M4 does, then measure (last, so the current user keeps any
-      -- PUBLIC-derived EXECUTE while the connection is open and closed)
-      stage := 'revoke_public';
-      begin
-        execute 'reset role';
-        for f in select d.objid::regprocedure from pg_depend d where d.classid = 'pg_proc'::regclass and d.deptype = 'e'
-                   and d.refobjid = (select oid from pg_extension where extname = 'dblink') loop
-          begin  -- per function: REVOKE errors (42501) when the caller holds no privilege at all on it
-            execute format('revoke execute on function %s from public', f);
-            if exists (select from pg_roles where rolname = 'anon') then
-              execute format('revoke execute on function %s from anon, authenticated, service_role', f); end if;
-          exception when others then
-            n_err := n_err + 1; err_states := array_append(err_states, sqlstate);
-          end;
-        end loop;
-        r := r || jsonb_build_object('revoke_fn_errors', n_err,
-                    'revoke_fn_error_sqlstates', (select coalesce(jsonb_agg(distinct x), '[]') from unnest(err_states) x));
-        r := r || jsonb_build_object(
-          'fns_exec_by_public_after', (select count(*) from pg_depend d where d.classid = 'pg_proc'::regclass and d.deptype = 'e'
-             and d.refobjid = (select oid from pg_extension where extname = 'dblink')
-             and has_function_privilege(pr, d.objid, 'EXECUTE')),
-          'fns_exec_by_api_roles_after', (select count(*) from pg_depend d cross join pg_roles a
-             where d.classid = 'pg_proc'::regclass and d.deptype = 'e'
-               and d.refobjid = (select oid from pg_extension where extname = 'dblink')
-               and a.rolname in ('anon','authenticated','service_role')
-               and has_function_privilege(a.oid, d.objid, 'EXECUTE')));
-      exception when others then err := err || jsonb_build_object(stage, sqlstate);
-      end;
     end if;
     dsn := null;
+    execute 'reset role';
     raise exception using errcode = 'ZZ001';
   exception
     when sqlstate 'ZZ001' then null;
@@ -363,10 +366,12 @@ begin
                    and r ->> 'write_rw_sqlstate' = '42501' and r ->> 'narration_sqlstate' = '42501', false),
     'G3_one_company', coalesce((r #>> '{remote,companies}')::int = 1 and (r #>> '{remote,masters}')::int > 0
                    and (r #>> '{remote,vouchers}')::int > 0 and (r #>> '{remote,ledger_lines}')::int > 0, false),
-    'G4_privileges', coalesce((r ->> 'grant_to_writer_effective')::boolean and (r ->> 'schema_usage_to_writer')::boolean
-                   and (r ->> 'revoke_fn_errors')::int = 0 and (r ->> 'fns_exec_by_public_after')::int = 0
-                   and (r ->> 'fns_exec_by_api_roles_after')::int = 0 and (r ->> 'pg_cron_create_ok')::boolean
-                   and (r ->> 'vault_available')::boolean, false)));
+    'G4_privileges', coalesce(r ->> 'dblink_schema' = fence and not (r ->> 'm4_would_fail_42710')::boolean
+                   and (r ->> 'schema_usage_to_writer')::boolean and (r ->> 'writer_call_ok')::boolean
+                   and not (r ->> 'schema_usage_public')::boolean and r -> 'api_roles_with_schema_usage' = '[]'::jsonb
+                   and r #>> '{calls,public}' = '42501' and r #>> '{calls,anon}' = '42501'
+                   and r #>> '{calls,authenticated}' = '42501' and r #>> '{calls,service_role}' = '42501'
+                   and (r ->> 'pg_cron_create_ok')::boolean and (r ->> 'vault_available')::boolean, false)));
   perform set_config('aiba.spike02', r::text, false);
 end
 $spike$;
