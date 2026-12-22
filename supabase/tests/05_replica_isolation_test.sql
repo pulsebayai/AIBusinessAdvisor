@@ -7,6 +7,8 @@
 --       reads `app.source_link` / `app.replica_state` only for its own businesses; no API-role writes.
 --       The run-level parts (B linked + consented ⇒ `disconnected`, 0 rows; C ⇒ `no_consent`, 0 queries)
 --       need `src_tally.run_pull` (M6): step 8 additive block near the end of this file.
+-- A2-19 service_role holds exactly SELECT, INSERT, UPDATE on `app.source_consent` (no DELETE: a deleted row
+--       would leave landed data with no revoke record for purge to see); its DELETE is refused (42501).
 -- AC-15 (source part) the reader is refused `narration`, `user_id` and every other excluded column (42501).
 -- AC-16 the real `scripts/source/tally-reader.sql`, as applied by `scripts/db/source-stub.mjs`: role shape and
 --       settings, read-only (25006; after `set transaction read write` 42501), allow-list only, re-run replaces
@@ -29,7 +31,7 @@
 -- Fixture ids: users a…01 owner (Nexa), a…02 other (Other Traders), a…03 multi (both), a…04 nomember;
 -- businesses b…01 Nexa, b…02 Other Traders. Stub companies A/B/C/X/Y = 5c000000-0000-4000-8000-00000000000{1..5}.
 begin;
-select plan(97);
+select plan(99);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -236,6 +238,10 @@ select column_privs_are('app', 'source_consent', 'purged_at', 'replica_writer', 
   'replica_writer may UPDATE app.source_consent.purged_at only');
 select column_privs_are('app', 'source_consent', 'revoked_at', 'replica_writer', array['SELECT'],
   'replica_writer cannot UPDATE app.source_consent.revoked_at');
+select table_privs_are('app', 'source_consent', 'service_role', array['INSERT', 'SELECT', 'UPDATE'],
+  'A2-19: service_role has exactly SELECT, INSERT, UPDATE on app.source_consent (no DELETE, TRUNCATE, REFERENCES, TRIGGER)');
+select is(pg_temp.as_role('service_role', 'with d as (delete from app.source_consent where false returning 1) select count(*)::text from d'),
+  'ERROR 42501', 'A2-19: a DELETE on app.source_consent as service_role is refused (42501)');
 select table_privs_are('app', 'replica_state', 'replica_writer', array['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   'replica_writer has SELECT, INSERT, UPDATE, DELETE on app.replica_state');
 -- Green before code by design (src_tally is empty until M5/M6; 05_replica_control_test asserts the objects exist).

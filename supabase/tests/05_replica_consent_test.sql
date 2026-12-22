@@ -13,11 +13,15 @@
 -- Source stub: reset through `tally_source_admin_dsn_ci` first and last. Businesses, memberships, links and
 -- consents are inserted here and rolled back (spec M-3): b9…01 → stub A, b9…02 → X, b9…03 → Y (owner a…01);
 -- links d9…01/02/03.
+-- A2-18 (review I-2) purge also clears `recon` (it holds rupee totals): after A's purge (run_pull) and X's
+--       purge (maintain), no replica_company_run row of the revoking business has a non-null recon; their
+--       statuses, counters and times stay; the other businesses' recon (X before its own revoke, Y) is
+--       unchanged. Non-vacuity: before the revoke A and Y have history rows with recon.
 -- Hosted dev (`app.test_target = 'hosted'`): structure only (functions exist); never run_pull, maintain,
 -- Vault or the stub.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message).
 begin;
-select plan(37);
+select plan(43);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -163,8 +167,21 @@ do $$ begin
     perform set_config('t05.history', coalesce(pg_temp.q($q$select count(*)::text || '|' || sum(masters_upserted)
       from src_tally.replica_company_run where link_id = 'd9000000-0000-4000-8000-000000000001' and status = 'trusted'$q$), 'NULL'), true);
     perform set_config('t05.x', pg_temp.landed('5c000000-0000-4000-8000-000000000004'), true);
+    perform set_config('t05.maxrun', coalesce(pg_temp.q('select max(id)::text from src_tally.replica_run'), '0'), true);
+    perform set_config('t05.a_evidence', coalesce(pg_temp.q($q$select string_agg(concat_ws('/', run_id, status, masters_upserted,
+        masters_deleted, vouchers_upserted, vouchers_deleted, source_queries, finished_at), ',' order by run_id)
+      from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000001'$q$), 'NULL'), true);
+    perform set_config('t05.x_recon', coalesce(pg_temp.q($q$select md5(string_agg(coalesce(recon::text, 'NULL'), ',' order by run_id))
+      from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000002'$q$), 'NULL'), true);
+    perform set_config('t05.y_recon', coalesce(pg_temp.q($q$select md5(string_agg(coalesce(recon::text, 'NULL'), ',' order by run_id))
+      from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000003'$q$), 'NULL'), true);
   end if;
 end $$;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select concat_ws('|',
+            (select count(*) > 0 from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000001' and recon is not null),
+            (select count(*) > 0 from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000003' and recon is not null))$$),
+          't|t', 'non-vacuity A2-18: before the revoke A''s and Y''s history rows carry recon') end;
 select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
   else is(pg_temp.x($$update app.source_consent set revoked_at = now(), revoked_by = 'a0000000-0000-4000-8000-000000000001'
                       where business_id = 'b9000000-0000-4000-8000-000000000001'$$), 'ok', 'setup: A''s business revokes consent') end;
@@ -193,6 +210,25 @@ select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
   else is(pg_temp.q($$select count(*)::text || '|' || sum(masters_upserted) from src_tally.replica_company_run
                        where link_id = 'd9000000-0000-4000-8000-000000000001' and status = 'trusted'$$),
           pg_temp.must(current_setting('t05.history', true)), 'AC-9: history rows of the earlier pulls stay (counts only)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q($$select count(*)::text from src_tally.replica_company_run
+                       where business_id = 'b9000000-0000-4000-8000-000000000001' and recon is not null$$),
+          '0', 'A2-18: after the purge (run_pull) no history row of A''s business keeps a recon') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q(format($f$select string_agg(concat_ws('/', run_id, status, masters_upserted, masters_deleted, vouchers_upserted,
+            vouchers_deleted, source_queries, finished_at), ',' order by run_id)
+            from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000001' and run_id <= %s$f$,
+            current_setting('t05.maxrun', true)::bigint)),
+          pg_temp.must(current_setting('t05.a_evidence', true)),
+          'A2-18: A''s earlier history rows keep their status, counters, source queries and finish times') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.q(format($f$select md5(string_agg(coalesce(recon::text, 'NULL'), ',' order by run_id))
+            from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000002' and run_id <= %s$f$,
+            current_setting('t05.maxrun', true)::bigint)) || '|'
+          || pg_temp.q($$select md5(string_agg(coalesce(recon::text, 'NULL'), ',' order by run_id))
+            from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000003'$$),
+          pg_temp.must(current_setting('t05.x_recon', true)) || '|' || pg_temp.must(current_setting('t05.y_recon', true)),
+          'A2-18: the other businesses'' recon (X, Y) is untouched by A''s purge') end;
 select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
   else is(pg_temp.latest('d9000000-0000-4000-8000-000000000002') || ';' || pg_temp.landed('5c000000-0000-4000-8000-000000000004'),
           'trusted|>0;' || pg_temp.must(current_setting('t05.x', true)), 'AC-9: X (consent open) still pulled and untouched') end;
@@ -235,6 +271,15 @@ select case when pg_temp.hosted() then skip('hosted: never runs maintain', 1)
           || pg_temp.q($$select count(*)::text from app.replica_state where business_id = 'b9000000-0000-4000-8000-000000000002'$$) || ';'
           || pg_temp.q($$select (purged_at is not null)::text from app.source_consent where business_id = 'b9000000-0000-4000-8000-000000000002'$$),
           '0|0|0|0|0|0;0;true', 'AC-9: maintain() purged X: rows gone, state removed, purged_at set') end;
+select case when pg_temp.hosted() then skip('hosted: never runs maintain', 1)
+  else is(pg_temp.q($$select count(*)::text || '|' || count(*) filter (where recon is not null)
+                       from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000002'
+                        and status not in ('purged')$$) ~ '^[1-9][0-9]*\|0$', true,
+          'A2-18: after the purge (maintain) X''s history rows remain and none keeps a recon') end;
+select case when pg_temp.hosted() then skip('hosted: never runs maintain', 1)
+  else is(pg_temp.q($$select md5(string_agg(coalesce(recon::text, 'NULL'), ',' order by run_id))
+            from src_tally.replica_company_run where business_id = 'b9000000-0000-4000-8000-000000000003'$$),
+          pg_temp.must(current_setting('t05.y_recon', true)), 'A2-18: Y''s recon is untouched by X''s purge') end;
 select case when pg_temp.hosted() then skip('hosted: never runs maintain', 1)
   else is(pg_temp.q($$select string_agg(c.status, ',') from src_tally.replica_company_run c join src_tally.replica_run r on r.id = c.run_id
                        where c.link_id = 'd9000000-0000-4000-8000-000000000002'

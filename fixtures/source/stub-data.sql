@@ -63,6 +63,8 @@ language plpgsql set search_path = '' as $fn$
 declare
   t0 constant timestamptz := date_trunc('second', now());
   c record;
+  v_up text;
+  v_stmt text;
 begin
   truncate public.tally_voucher_ledger_entries, public.tally_voucher_inventory_entries, public.sync_runs,
            public.tally_vouchers, public.tally_masters, public.tally_companies restart identity cascade;
@@ -364,6 +366,24 @@ begin
     end if;
   end loop;
 
+  -- reader role (review N-7): a test that changes the reader's role settings or column grants and then aborts
+  -- must not poison later files, so reset() puts both back as the stored reader script sets them. Only the
+  -- script's own `alter role aiba_tally_reader set …` and `grant usage|select …` statements are replayed
+  -- (comments stripped); a table-level revoke first removes every column grant. Policies (the allow-list)
+  -- are not touched. Skipped before the stub script has created the role or stored the script.
+  select r.body into v_up from stub_admin.reader_script r where r.name = 'tally-reader.sql';
+  if v_up is not null and exists (select from pg_catalog.pg_roles where rolname = 'aiba_tally_reader') then
+    execute 'alter role aiba_tally_reader reset all';
+    execute 'revoke all on public.tally_companies, public.tally_masters, public.tally_vouchers,
+             public.tally_voucher_ledger_entries, public.tally_voucher_inventory_entries, public.sync_runs
+             from aiba_tally_reader';
+    for v_stmt in
+      select m[1] from regexp_matches(regexp_replace(v_up, '--[^\n]*', '', 'g'),
+                                      '((?:alter\s+role\s+aiba_tally_reader\s+set|grant\s+(?:usage|select))\M[^;]*);', 'gi') m
+    loop
+      execute v_stmt;
+    end loop;
+  end if;
 end
 $fn$;
 
