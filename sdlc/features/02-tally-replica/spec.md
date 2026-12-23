@@ -264,7 +264,7 @@ New: 4 migrations + 4 rollbacks; `scripts/source/tally-reader{,.down}.sql`; `scr
 ## Backward compatibility
 Additive only: new tables, functions and jobs. `today_header` keeps its signature, and the 01a fixture still yields `not_synced`. Deploy is inert until Raja stores the secret. Rollback = the down files; the source down script removes the role.
 
-## Proposed architecture changes (flag for architecture.md; 01b holds the lock)
+## Proposed architecture changes (applied to architecture.md 2026-12-23; 02 holds the lock)
 1. External integrations: "Replication: pg_cron every 5 min runs `src_tally.run_pull()`, pulling via dblink with a DSN held in Vault; no webhook or 15-min fallback" (replaces the current line). 2. Auth: `replica_writer` (nologin, owns the src_tally job functions); source-side `aiba_tally_reader` (column grants + allow-list policies, script under `scripts/source/`). 3. Core entities: `app.source_link`, `app.source_consent`, `app.replica_state` (tenancy-adjacent, unexposed); `src_tally` holds a minimised mirror + run history. 4. Rule: the replica only ever holds a trusted snapshot; trust and freshness live in `app.replica_state`. 5. Test-path note: local source stub DB for pgTAP. 6. (A1) Extensions: dblink lives in the unexposed schema `replica_dblink` (USAGE: `replica_writer` only); rule: a network-capable extension (dblink, postgres_fdw, http, pg_net) never goes in `extensions` or `public`, where API roles have USAGE, and its privilege boundary is schema USAGE because Supabase-owned function ACLs cannot be revoked by `postgres`.
 
 ## Risks
