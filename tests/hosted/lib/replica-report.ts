@@ -14,7 +14,7 @@ export const LIMITS = {
   trustedMaxAgeS: 20 * 60, // AC-18: Nexa link trusted, last_trusted_at < 20 min old
   okRunRatio: 0.9, // AC-18: ≥ 90 % of the scheduled runs ok/partial
   lagP95S: 600, // AC-1 hosted: p95 over 7 days ≤ 600 s (only with ≥ 1 sample, M-6)
-  sourceMsP95: 500, // AC-6 hosted: p95 over unchanged runs in 24 h ≤ 500 ms
+  sourceMsP95: 2000, // AC-6 hosted: p95 over unchanged runs in 24 h ≤ 2000 ms (spec 02 Amendment A5; local pgTAP stays 500 ms median)
   sourceMsMinWindowMin: 60, // AC-6 hosted: with no unchanged run yet, skip only while the link is < 60 min old
 } as const;
 
