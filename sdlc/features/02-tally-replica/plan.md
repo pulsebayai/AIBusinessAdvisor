@@ -223,3 +223,11 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - State: Raja moved the architecture lock to 02 today. roadmap.md still says "Architecture lock: 01b" on main; a docs PR on main updates that line after this PR merges (main only takes PRs; feature branches do not edit roadmap.md).
 - Open: the daily `maintain()` job and cron history prune are not in architecture.md (job detail, spec M6). Later features that need dblink use `replica_dblink` through their own role's USAGE (spec Risks).
 - Next: orchestrator commits (`arch:`), marks PR 21 ready; after merge, docs PR for roadmap.md's lock line; 01b flags any further architecture items for the lock holder.
+
+#### orchestrator · step 11 (live on dev) · 2026-12-23
+- PR #21 merged (Raja, decision card; approves A2, A3, A4 and the hosted-config list entry). Deploy dev green: migrate, drift empty, app. Raja created a dev login and ran the admin script.
+- [Certain] First live run 20:55 UTC: `trusted`, recon_ok, hashes_ok, 150 masters + 838 vouchers written, 0 orphan ledger lines, 9 source queries, 1.7 s. Runs 21:00 and 21:05: `trusted`, 0 writes, 5 source queries, `source_ms` 342 and 972.
+- Read as the owner: header `fresh`; another user gets no row; `src_tally` refused (`42501`). Job functions owned by `replica_writer`, `source_dsn` by `postgres`; cron user `postgres`; no temp tables left; no unlisted contact keys in masters.
+- Observed: with no sync_runs, T = newest `synced_at` of masters or vouchers, so a corrected master moves the header time although no voucher arrived. Allowed by A3; matters only for companies without sync runs.
+- Open: AC-6 hosted p95 `source_ms` limit (500 ms, marked [Uncertain number]) may fail; regression run dispatched on main.
+- Next: regression result, then step 12.
