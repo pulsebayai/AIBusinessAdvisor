@@ -10,6 +10,11 @@
 --               else accountant/sales_staff), plus perf-multi@nexa.test
 --               (c1000000-0000-4000-8000-999999999999) → businesses 1..20 as owner.
 -- The Nexa fixture (owner@nexa.test → Nexa only) is untouched, so owner@ stays a 1-business user.
+-- 02 D4 (spec "Decisions for Raja", additive): every scaled business also gets one active Tally link
+--   (e1000000-0000-4000-8000-<n>, synthetic source company f1000000-0000-4000-8000-<n>) and, for n % 10 <> 0, a
+--   replica_state row whose status cycles by n % 4: 0 trusted < 20 min (fresh), 1 trusted 1 h ago (stale),
+--   2 untrusted (being_checked), 3 failed after an old trusted pull (stale); n % 10 = 0 has no state
+--   (not_synced). So today_header's link/state lookup has rows to read for both timed users.
 
 -- Guard: the caller sets the transaction-local marker `perf.in_txn = on` right after `begin`.
 -- Outside that transaction (autocommit, or this file run alone) the marker is unset → refuse.
@@ -59,3 +64,24 @@ insert into app.membership (business_id, user_id, role, created_at)
 select ('b1000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
        'c1000000-0000-4000-8000-999999999999'::uuid, 'owner', '2026-03-01 11:00:00+05:30'::timestamptz
 from generate_series(1, 20) as n;
+
+-- 02 D4: links + replica state for the scaled businesses (see the header).
+insert into app.source_link (id, business_id, source_system, source_company_id, sector, linked_at)
+select ('e1000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+       ('b1000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'tally',
+       ('f1000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'electronics',
+       '2026-03-01 12:00:00+05:30'::timestamptz
+from generate_series(1, 1000) as n;
+
+insert into app.replica_state (link_id, business_id, last_run_id, last_attempt_at, last_status, source_last_sync_at,
+                               last_trusted_at, trusted_as_of)
+select ('e1000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+       ('b1000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, n,
+       now() - interval '2 minutes',
+       (case n % 4 when 2 then 'untrusted' when 3 then 'failed' else 'trusted' end)::app.replica_status,
+       now() - interval '1 day',
+       case n % 4 when 0 then now() - interval '2 minutes' when 1 then now() - interval '1 hour'
+                  else now() - interval '3 hours' end,
+       now() - interval '1 day'
+from generate_series(1, 1000) as n
+where n % 10 <> 0;

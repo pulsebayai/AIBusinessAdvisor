@@ -28,7 +28,18 @@ begin
   grant select (id, voucher_id, line_no, stock_item, quantity, unit, rate, amount, godown)
     on public.tally_voucher_inventory_entries to aiba_tally_reader;
   grant select (id, company_id, trigger, status, started_at, finished_at) on public.sync_runs to aiba_tally_reader;
-  -- (re)create the allow-list policies; re-running the script replaces the list
+  -- the source's own read policies (role public) call this function; without EXECUTE every read fails (42501)
+  if to_regprocedure('public.portal_member_company_ids()') is not null then
+    grant execute on function public.portal_member_company_ids() to aiba_tally_reader;
+  end if;
+  -- (re)create the allow-list policies; re-running the script replaces the list. aiba_reader_allow (permissive)
+  -- lets the reader see the list; aiba_reader_only (restrictive, AND-ed) stops any other policy widening it.
+  drop policy if exists aiba_reader_only on public.tally_companies;
+  drop policy if exists aiba_reader_only on public.tally_masters;
+  drop policy if exists aiba_reader_only on public.tally_vouchers;
+  drop policy if exists aiba_reader_only on public.tally_voucher_ledger_entries;
+  drop policy if exists aiba_reader_only on public.tally_voucher_inventory_entries;
+  drop policy if exists aiba_reader_only on public.sync_runs;
   drop policy if exists aiba_reader_allow on public.tally_companies;
   drop policy if exists aiba_reader_allow on public.tally_masters;
   drop policy if exists aiba_reader_allow on public.tally_vouchers;
@@ -41,5 +52,11 @@ begin
   execute format('create policy aiba_reader_allow on public.sync_runs for select to aiba_tally_reader using (company_id = any (%s))', lst);
   execute format('create policy aiba_reader_allow on public.tally_voucher_ledger_entries for select to aiba_tally_reader using (exists (select 1 from public.tally_vouchers v where v.id = voucher_id and v.company_id = any (%s)))', lst);
   execute format('create policy aiba_reader_allow on public.tally_voucher_inventory_entries for select to aiba_tally_reader using (exists (select 1 from public.tally_vouchers v where v.id = voucher_id and v.company_id = any (%s)))', lst);
+  execute format('create policy aiba_reader_only on public.tally_companies as restrictive for select to aiba_tally_reader using (id = any (%s))', lst);
+  execute format('create policy aiba_reader_only on public.tally_masters as restrictive for select to aiba_tally_reader using (company_id = any (%s))', lst);
+  execute format('create policy aiba_reader_only on public.tally_vouchers as restrictive for select to aiba_tally_reader using (company_id = any (%s))', lst);
+  execute format('create policy aiba_reader_only on public.sync_runs as restrictive for select to aiba_tally_reader using (company_id = any (%s))', lst);
+  execute format('create policy aiba_reader_only on public.tally_voucher_ledger_entries as restrictive for select to aiba_tally_reader using (exists (select 1 from public.tally_vouchers v where v.id = voucher_id and v.company_id = any (%s)))', lst);
+  execute format('create policy aiba_reader_only on public.tally_voucher_inventory_entries as restrictive for select to aiba_tally_reader using (exists (select 1 from public.tally_vouchers v where v.id = voucher_id and v.company_id = any (%s)))', lst);
 end $$;
 commit;
