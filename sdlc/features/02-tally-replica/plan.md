@@ -231,3 +231,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - Observed: with no sync_runs, T = newest `synced_at` of masters or vouchers, so a corrected master moves the header time although no voucher arrived. Allowed by A3; matters only for companies without sync runs.
 - Open: AC-6 hosted p95 `source_ms` limit (500 ms, marked [Uncertain number]) may fail; regression run dispatched on main.
 - Next: regression result, then step 12.
+
+#### orchestrator · hosted regression 51438355587 · 2026-12-23
+- All jobs green except hosted-checks: `replica.hosted.ts` ran (8 passed, 1 skipped, 1 failed). Failure: AC-6 `source_ms` p95 909 ms over 3 runs. Opened issue #22.
+- Proposed: A5 (limit 2,000 ms, hosted only), test change by the tester. Not approved until Raja merges the PR.
+- Next: after the merge, a full dev regression must pass and close #22.
