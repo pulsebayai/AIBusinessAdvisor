@@ -36,6 +36,8 @@ language sql immutable security definer set search_path = '' as $$
 -- cross the wire. Every projected value is cast to its landed type, so the source hash and the local hash
 -- (local_hashes) are taken over the same text. p_guids null = every row of the company.
 --   company          Q1: typed columns, snapshot time, derived Tally sync time T, sync running, sync_runs (30 d)
+--                        (A3: T = latest successful finished_at; the last_synced_at / synced_at fallbacks
+--                        apply only when the company has no sync_runs row at all)
 --   master_hashes    Q2: guid, master_type, is_deleted, h
 --   voucher_hashes   Q3: guid, type, amount, flags, ledger n/Σ, inventory n/Σamount/Σqty, h (lines aggregated
 --                        once per line table, then joined)
@@ -94,10 +96,12 @@ begin
     when 'company' then format($_$select c.id::uuid, c.name::text, c.tally_guid::text, c.books_from::date,
         c.last_master_alter_id::bigint, c.last_voucher_alter_id::bigint, c.last_synced_at::timestamptz, c.last_status::text,
         c.needs_full_resync::boolean, c.created_at::timestamptz, c.updated_at::timestamptz, now(),
-        coalesce((select max(r.finished_at) from public.sync_runs r where r.company_id = c.id and r.status = 'success'),
-                 c.last_synced_at,
-                 greatest((select max(m.synced_at) from public.tally_masters m where m.company_id = c.id),
-                          (select max(v.synced_at) from public.tally_vouchers v where v.company_id = c.id)))::timestamptz,
+        (case when exists (select from public.sync_runs r where r.company_id = c.id)
+              then (select max(r.finished_at) from public.sync_runs r where r.company_id = c.id and r.status = 'success')
+              else coalesce(c.last_synced_at,
+                            greatest((select max(m.synced_at) from public.tally_masters m where m.company_id = c.id),
+                                     (select max(v.synced_at) from public.tally_vouchers v where v.company_id = c.id)))
+         end)::timestamptz,
         coalesce((select bool_or(r.status = 'running') from public.sync_runs r
                    where r.company_id = c.id and coalesce(r.finished_at, r.started_at) > now() - interval '30 days'), false),
         coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'trigger', r.trigger, 'status', r.status,
@@ -535,7 +539,8 @@ begin
       case when v_status = 'trusted' then v_landed end, case when v_status = 'trusted' then v_t end)
   on conflict (link_id) do update set business_id = excluded.business_id, last_run_id = excluded.last_run_id,
       last_attempt_at = excluded.last_attempt_at, last_status = excluded.last_status,
-      source_last_sync_at = coalesce(excluded.source_last_sync_at, s.source_last_sync_at),
+      source_last_sync_at = case when excluded.last_status = 'trusted' then excluded.source_last_sync_at
+                                 else coalesce(excluded.source_last_sync_at, s.source_last_sync_at) end,
       last_trusted_at = case when excluded.last_status = 'trusted' then excluded.last_trusted_at else s.last_trusted_at end,
       trusted_as_of = case when excluded.last_status = 'trusted' then excluded.trusted_as_of else s.trusted_as_of end;
 
