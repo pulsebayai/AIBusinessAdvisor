@@ -32,13 +32,14 @@
 --       skipped (no row), run `ok`, finished, no error; (b) it deletes business 3 (its consent first: the
 --       consent FK is ON DELETE RESTRICT, so a business with consent cannot be deleted) ⇒ links 1 and 2
 --       trusted, link 3 has no row, run `ok`.
+-- A3    T when no sync has succeeded (2026-12-23): stub C linked as be…04 / de…04 (see that section's header).
 -- Tenancy rows are inserted here and rolled back (spec M-3): be…01 → stub A, be…02 → Y, be…03 → X (owner
 -- a…01); links de…01/02/03 (pulled in id order). Vault secrets `tally_t05r_*` are created in this
 -- transaction and rolled back. The stub is reset first and last (remote writes commit outside this transaction).
 -- Hosted dev (`app.test_target = 'hosted'`): only the two function-source checks run.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' / 'RAISED <sqlstate>' (never a message, never a DSN).
 begin;
-select plan(24);
+select plan(34);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -399,6 +400,120 @@ select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
             from src_tally.replica_run r order by r.id desc limit 1$$),
           'ok;ok|t|-|trusted|0|0',
           'A2-20: business 3 deleted during the run: link 1 keeps its trusted result, link 3 skipped, run ok') end;
+
+-- ============================================================================================================
+-- A3: T when no sync has succeeded (stub C, linked here as be…04 / de…04, owner a…01; rolled back)
+-- (1) C has sync_runs but none successful (one failed, one running; its success run deleted) plus a recent
+--     tally_companies.last_synced_at and a recent voucher synced_at: the copy is `trusted`, but T is null:
+--     run row source_last_sync_at null, lag null; replica_state trusted_as_of and source_last_sync_at null;
+--     header `not_synced` with a null as_of (not "synced 10 min ago" from the fallbacks).
+-- (2) a success run then lands: T = its finished_at (run row and trusted_as_of), header `fresh`, as_of = T.
+--     lag stays null: the previous trusted_as_of was null, so this is a "first T" (A2 item 3).
+-- (3) the source then loses its success runs (only failed/running left): T null again ⇒ trusted_as_of null,
+--     header back to `not_synced`, as_of null. replica_state.source_last_sync_at keeps the old T (the upsert
+--     coalesces it), so it disagrees with trusted_as_of: reported (diag), not asserted (flagged to the architect).
+-- A company with NO sync_runs at all keeps the two fallbacks: 05_replica_pull_test AC-1 cases X
+-- (last_synced_at) and Y (newest synced_at), runs 1–4.
+-- ============================================================================================================
+create function pg_temp.c_run() returns text language sql as $$
+  select coalesce(pg_temp.q($q$select concat_ws('|', c.status,
+              coalesce(to_char(c.source_last_sync_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), 'NULL'),
+              coalesce(c.lag_seconds::text, 'NULL'), c.source_sync_running)
+         from src_tally.replica_company_run c
+        where c.link_id = 'de000000-0000-4000-8000-000000000004' and c.run_id = (select max(id) from src_tally.replica_run)$q$),
+         'no row') $$;
+create function pg_temp.c_state() returns text language sql as $$
+  select coalesce(pg_temp.q($q$select concat_ws('|', s.last_status, s.last_trusted_at is not null,
+              coalesce(to_char(s.trusted_as_of at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), 'NULL'),
+              coalesce(to_char(s.source_last_sync_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), 'NULL'))
+         from app.replica_state s where s.link_id = 'de000000-0000-4000-8000-000000000004'$q$), 'no row') $$;
+-- Header for be…04 as its owner: '<freshness_status>|<as_of UTC or NULL>'.
+create function pg_temp.c_hdr() returns text language plpgsql as $$
+declare r text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', 'a0000000-0000-4000-8000-000000000001',
+                     'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select h.freshness_status || '|' || coalesce(to_char(h.as_of at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), 'NULL')
+    into r from metrics.today_header('be000000-0000-4000-8000-000000000004') h;
+  reset role;
+  return coalesce(r, 'no row');
+exception when others then
+  return 'ERROR ' || sqlstate;
+end $$;
+-- C's latest successful finished_at at the stub (UTC text) or 'NULL'.
+create function pg_temp.c_success() returns text language sql as $$
+  select coalesce(pg_temp.src('admin', $q$select coalesce(to_char(max(finished_at) at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), 'NULL')
+                                 from public.sync_runs where company_id = '5c000000-0000-4000-8000-000000000003'
+                                  and status = 'success'$q$), 'NULL') $$;
+
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else is(pg_temp.x($$
+    insert into app.business (id, name, sector, business_type, state_code) values
+      ('be000000-0000-4000-8000-000000000004', 'Review Test C (test)', 'electronics', 'retailer', 'KA');
+    insert into app.membership (business_id, user_id, role) values
+      ('be000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'owner');
+    insert into app.source_link (id, business_id, source_system, source_company_id, sector) values
+      ('de000000-0000-4000-8000-000000000004', 'be000000-0000-4000-8000-000000000004', 'tally', '5c000000-0000-4000-8000-000000000003', 'electronics');
+    insert into app.source_consent (business_id, source_system, consent_text_version, granted_at) values
+      ('be000000-0000-4000-8000-000000000004', 'tally', 'test-v1', now() - interval '10 days')$$), 'ok',
+    'setup A3: business be…04 (owner a…01) linked to stub C with open consent') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.src_exec($$
+    delete from public.sync_runs where company_id = '5c000000-0000-4000-8000-000000000003';
+    insert into public.sync_runs (company_id, trigger, status, started_at, finished_at) values
+      ('5c000000-0000-4000-8000-000000000003', 'auto', 'failed', now() - interval '65 minutes', now() - interval '60 minutes'),
+      ('5c000000-0000-4000-8000-000000000003', 'auto', 'running', now() - interval '5 minutes', null);
+    update public.tally_companies set last_synced_at = now() - interval '10 minutes' where id = '5c000000-0000-4000-8000-000000000003';
+    update public.tally_vouchers set synced_at = now() - interval '5 minutes' where company_id = '5c000000-0000-4000-8000-000000000003'$$)
+          || '|' || pg_temp.src('admin', $$select concat_ws('|',
+               (select count(*) from public.sync_runs where company_id = '5c000000-0000-4000-8000-000000000003'),
+               (select count(*) from public.sync_runs where company_id = '5c000000-0000-4000-8000-000000000003' and status = 'success'),
+               (select last_synced_at > now() - interval '15 minutes' from public.tally_companies where id = '5c000000-0000-4000-8000-000000000003'),
+               (select max(synced_at) > now() - interval '15 minutes' from public.tally_vouchers where company_id = '5c000000-0000-4000-8000-000000000003'))$$),
+          'ok|2|0|t|t',
+          'setup A3 (1): stub C has 2 sync_runs (failed, running), none successful, and recent last_synced_at and synced_at') end;
+
+-- (1) runs exist, none succeeded
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.run('tally_source_dsn_ci') || ';' || pg_temp.c_run(), 'ok;trusted|NULL|NULL|t',
+          'A3 (1): C with only failed/running runs is trusted, but T (source_last_sync_at) is null, lag null, sync running') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.c_state(), 'trusted|t|NULL|NULL',
+          'A3 (1): replica_state trusted with last_trusted_at set, trusted_as_of and source_last_sync_at null (no fallback)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.c_hdr(), 'not_synced|NULL',
+          'A3 (1): header not_synced with a null as_of (not "synced" from last_synced_at or synced_at)') end;
+
+-- (2) a success run lands
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.src_exec($$insert into public.sync_runs (company_id, trigger, status, started_at, finished_at) values
+            ('5c000000-0000-4000-8000-000000000003', 'manual', 'success', now() - interval '95 seconds', now() - interval '90 seconds')$$)
+          || '|' || (pg_temp.c_success() <> 'NULL')::text,
+          'ok|true', 'setup A3 (2): stub C gets a success run (finished clock − 90 s)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.run('tally_source_dsn_ci') || ';' || pg_temp.c_run(),
+          'ok;trusted|' || pg_temp.c_success() || '|NULL|t',
+          'A3 (2): after a success run T = its finished_at; lag null (the previous trusted_as_of was null)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(split_part(pg_temp.c_state(), '|', 3) || ';' || pg_temp.c_hdr(),
+          pg_temp.c_success() || ';fresh|' || pg_temp.c_success(),
+          'A3 (2): trusted_as_of = the success run''s finished_at; header fresh with as_of = that time') end;
+
+-- (3) the source loses its success runs
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.src_exec($$delete from public.sync_runs where company_id = '5c000000-0000-4000-8000-000000000003'
+                               and status = 'success'$$) || '|' || pg_temp.c_success(),
+          'ok|NULL', 'setup A3 (3): stub C loses its success run (failed and running runs left)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.run('tally_source_dsn_ci') || ';' || pg_temp.c_run() || ';' || split_part(pg_temp.c_state(), '|', 3)
+          || ';' || pg_temp.c_hdr(),
+          'ok;trusted|NULL|NULL|t;NULL;not_synced|NULL',
+          'A3 (3): success runs gone at the source: T null, trusted_as_of null, header back to not_synced with no as_of') end;
+select diag('A3 (3) flagged, not asserted: replica_state after losing T = ' || pg_temp.c_state()
+            || ' (last_status|last_trusted|trusted_as_of|source_last_sync_at; the upsert coalesces source_last_sync_at)')
+ where not pg_temp.hosted();
 
 -- ============================================================================================================
 -- The stub is as before

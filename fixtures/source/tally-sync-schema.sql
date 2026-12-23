@@ -13,9 +13,9 @@
 -- Owner access "as in production": RLS on every table, one owner policy `tally_owner_all` for `authenticated`
 -- (`user_id = auth.uid()`), plus table grants to `authenticated` as Supabase's default privileges give them.
 -- The reader script only adds its own policies and grants; AC-16's down test compares against these.
--- Indexes: primary keys and the `(company_id, guid)` uniques only. The line tables have NO `voucher_id` index
--- until spike step 1d reports what the source has (plan step 6: the stub mirrors the source's indexes);
--- the tester updates this file then.
+-- Indexes: primary keys, the `(company_id, guid)` uniques, and the source's `voucher_id` index on each line
+-- table (`tally_vle_voucher_idx`, `tally_vie_voucher_idx`), as the read-only check of the real source found
+-- (2026-12-23, spec A3; plan step 6: the stub mirrors the source's indexes). No other source index is mirrored.
 
 create schema if not exists auth;
 -- auth.uid() stub, as on Supabase: the `sub` claim of the request JWT.
@@ -116,6 +116,10 @@ create table public.sync_runs (
   counts jsonb,
   error text
 );
+
+-- The source's voucher_id indexes on the line tables (names as at the source).
+create index tally_vle_voucher_idx on public.tally_voucher_ledger_entries (voucher_id);
+create index tally_vie_voucher_idx on public.tally_voucher_inventory_entries (voucher_id);
 
 -- Owner access as in production (Supabase Data API, role `authenticated`; the role exists cluster-wide).
 do $$
