@@ -186,3 +186,9 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 
 #### orchestrator · PR #20 merged, database PR opened as draft · 2026-12-22
 - Raja approved the merge of #20 (header). Database work rebased onto main and opened as a draft. It must not merge before spike 1d passes on dev and 01b releases the architecture lock (then add the architecture.md rows).
+
+#### source check on the real Tally database, amendment A3 · 2026-12-23
+- Raja ran `source_check.sql` (read-only; counts only). Result and consequences: spec A3. Raja: build with Nexa only for now; the Tally sync team looks at the failing syncs.
+- tester: 10 cases in `05_replica_review_test.sql` (5 red first: header `fresh` for a company without a successful run), `voucher_id` indexes mirrored in the stub schema. builder: M6 `source_sql('company')` and the `replica_state` upsert. `test:db` 13 files / 586, M6 down/up identical, Jest 1277, lint 0, typecheck 0.
+- For 03: the Nexa daily feed does not refresh `CLOSINGBALANCE` (30 of 61 ledgers agree), so the feed needs a fix before Nexa can be reconciled.
+- Next: Raja or the Tally team creates the read-only login; store the DSN on dev; spike 1d.
