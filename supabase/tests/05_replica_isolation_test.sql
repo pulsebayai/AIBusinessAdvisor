@@ -13,6 +13,13 @@
 -- AC-16 the real `scripts/source/tally-reader.sql`, as applied by `scripts/db/source-stub.mjs`: role shape and
 --       settings, read-only (25006; after `set transaction read write` 42501), allow-list only, re-run replaces
 --       the list, and `tally-reader.down.sql` leaves the source's other policies and grants exactly as before.
+-- A4    the stub carries the source's own permissive `public` policies ("own … read", calling the security-definer
+--       `public.portal_member_company_ids()`, no PUBLIC EXECUTE); with them present the reader still reads its
+--       allow-list (the current script gives 42501, the live failure). The script adds 6 RESTRICTIVE
+--       `aiba_reader_only` policies (same ids as the 6 permissive `aiba_reader_allow`) and EXECUTE on the function
+--       for the reader; a reader session that sets `request.jwt.claim.sub` / `request.jwt.claims` to B's owner or
+--       to an active member of B still sees 0 rows of B in all 6 tables. Re-run replaces both lists; down restores
+--       policies, grants and the function ACL (the snapshot below includes function ACLs of schema public).
 -- Never asserted (A1): dblink function ACLs. Their PUBLIC EXECUTE stays (owned by supabase_admin); the fence
 -- is schema USAGE. The exact `replica_dblink` ACL (AC-14) is in 05_replica_control_test (step 7).
 --
@@ -31,7 +38,7 @@
 -- Fixture ids: users a…01 owner (Nexa), a…02 other (Other Traders), a…03 multi (both), a…04 nomember;
 -- businesses b…01 Nexa, b…02 Other Traders. Stub companies A/B/C/X/Y = 5c000000-0000-4000-8000-00000000000{1..5}.
 begin;
-select plan(99);
+select plan(120);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -162,6 +169,12 @@ select set_config('t05.snapshot_sql', $s$
       from pg_namespace n cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
       left join pg_roles r on r.oid = a.grantee
      where n.nspname in ('public', 'auth')
+    union all
+    select format('function %s.%s %s %s', n.nspname, p.proname, coalesce(r.rolname, 'PUBLIC'), a.privilege_type)
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+      left join pg_roles r on r.oid = a.grantee
+     where n.nspname in ('public', 'auth')
   ) s where __FILTER__ $s$, true);
 
 -- Remote: '<policies matching>/<all aiba_reader_allow policies>' for an allow-list check.
@@ -172,6 +185,19 @@ select set_config('t05.allow_sql', $s$
             and not (select coalesce(bool_or(position(i in qual) > 0), false) from unnest('__MUSTNOT__'::text[]) i)))::text
          || '/' || count(*)::text
     from pg_policies where schemaname = 'public' and policyname = 'aiba_reader_allow' $s$, true);
+
+-- A4, remote: '<policies matching>/<all aiba_reader_only policies>'; same placeholders, RESTRICTIVE only.
+select set_config('t05.only_sql', $s$
+  select (count(*) filter (where cmd = 'SELECT' and roles = '{aiba_tally_reader}' and permissive = 'RESTRICTIVE'
+            and (select bool_and(position(i in qual) > 0) from unnest('__MUST__'::text[]) i)
+            and not (select coalesce(bool_or(position(i in qual) > 0), false) from unnest('__MUSTNOT__'::text[]) i)))::text
+         || '/' || count(*)::text
+    from pg_policies where schemaname = 'public' and policyname = 'aiba_reader_only' $s$, true);
+
+-- A4, remote: the reader's policies as '<table>:<name>:<permissive>', sorted.
+select set_config('t05.reader_pol_sql', $s$
+  select string_agg(tablename || ':' || policyname || ':' || permissive, ',' order by tablename, policyname)
+    from pg_policies where schemaname = 'public' and 'aiba_tally_reader' = any (roles) $s$, true);
 
 -- ============================================================================================================
 -- Guards (red before M4)
@@ -421,6 +447,84 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
   ) end;
 
 -- ============================================================================================================
+-- A4: the source's own policies are present in the stub (fixture guards, admin view)
+-- B's owner = user 5b000002-…; an active member of B = user 5d000002-…-000000000001 (company_members).
+-- ============================================================================================================
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 5)
+  else collect_tap(
+    is(pg_temp.src('admin', $$select (count(*) filter (where permissive = 'PERMISSIVE' and cmd = 'SELECT' and roles = '{public}'
+           and qual like '%auth.uid()%' and qual like '%portal_member_company_ids()%'
+           and (tablename, policyname) in (('tally_companies', 'own companies read'), ('tally_masters', 'own masters read'),
+             ('tally_vouchers', 'own vouchers read'), ('tally_voucher_ledger_entries', 'own vle read'),
+             ('tally_voucher_inventory_entries', 'own vie read'), ('sync_runs', 'own runs read'))))::text
+         from pg_policies where schemaname = 'public'$$),
+       '6', 'A4 stub: the 6 source tables carry the source''s permissive "own … read" SELECT policies for public'),
+    is(pg_temp.src('admin', $$select concat_ws('|', p.prosecdef, p.provolatile, array_to_string(p.proconfig, ','),
+           exists (select from aclexplode(p.proacl) a where a.grantee = 0),
+           has_function_privilege('authenticated', p.oid, 'EXECUTE'), has_function_privilege('service_role', p.oid, 'EXECUTE'))
+         from pg_proc p where p.oid = 'public.portal_member_company_ids()'::regprocedure$$),
+       't|s|search_path=public|f|t|t',
+       'A4 stub: portal_member_company_ids() is security definer, stable, search_path public, no PUBLIC EXECUTE'),
+    is(pg_temp.open('t05_auth', 'admin'), 'OK', 'A4 stub: admin session opened for auth.uid() checks'),
+    is(pg_temp.src('t05_auth', $$select set_config('request.jwt.claims', '', false) || '|'
+           || set_config('request.jwt.claim.sub', '5b000002-0000-4000-8000-000000000000', false)$$) || '>'
+         || pg_temp.src('t05_auth', $$select auth.uid()::text || '|' || (select count(*) from public.tally_vouchers
+           where (user_id = auth.uid()) or (company_id = any (public.portal_member_company_ids())))::text$$) || '>'
+         || pg_temp.src('t05_auth', $$select set_config('request.jwt.claim.sub', '', false) || '|'
+           || set_config('request.jwt.claims', '{"sub": "5d000002-0000-4000-8000-000000000001", "role": "authenticated"}', false)$$) || '>'
+         || pg_temp.src('t05_auth', $$select auth.uid()::text || '|' || public.portal_member_company_ids()::text || '|'
+           || (select count(*) from public.tally_vouchers
+           where (user_id = auth.uid()) or (company_id = any (public.portal_member_company_ids())))::text$$),
+       '|5b000002-0000-4000-8000-000000000000>5b000002-0000-4000-8000-000000000000|2>'
+       '|{"sub": "5d000002-0000-4000-8000-000000000001", "role": "authenticated"}>'
+       '5d000002-0000-4000-8000-000000000001|{5c000000-0000-4000-8000-000000000002}|2',
+       'A4 stub non-vacuity: auth.uid() reads claim.sub and claims; the policy test admits B''s owner and B''s member'),
+    is(pg_temp.close('t05_auth'), 'closed', 'A4 stub: admin session closed')
+  ) end;
+
+-- ============================================================================================================
+-- A4 (AC-4): a reader session that claims to be B's owner or an active member of B still sees nothing of B
+-- ============================================================================================================
+select set_config('t05.b_sql', $s$select concat_ws('|',
+    (select count(*) from public.tally_companies where id = '5c000000-0000-4000-8000-000000000002'),
+    (select count(*) from public.tally_masters where company_id = '5c000000-0000-4000-8000-000000000002'),
+    (select count(*) from public.tally_vouchers where company_id = '5c000000-0000-4000-8000-000000000002'),
+    (select count(*) from public.tally_voucher_ledger_entries where voucher_id::text like '5e000002-%'),
+    (select count(*) from public.tally_voucher_inventory_entries where voucher_id::text like '5e000002-%'),
+    (select count(*) from public.sync_runs where company_id = '5c000000-0000-4000-8000-000000000002'))
+  || ' A=' || (select count(*) from public.tally_vouchers where company_id = '5c000000-0000-4000-8000-000000000001')$s$, true)
+ where not pg_temp.hosted();
+select set_config('t05.a_vouchers', pg_temp.must(pg_temp.src('admin', $$select count(*)::text from public.tally_vouchers
+         where company_id = '5c000000-0000-4000-8000-000000000001'$$)), true)
+ where not pg_temp.hosted();
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 10)
+  else collect_tap(
+    is(pg_temp.open('t05_jwt', 'reader'), 'OK', 'A4: reader session opened for the claim cases'),
+    is(pg_temp.src('t05_jwt', $$select set_config('request.jwt.claims', '', false) || '|'
+         || set_config('request.jwt.claim.sub', '5b000002-0000-4000-8000-000000000000', false)$$),
+       '|5b000002-0000-4000-8000-000000000000', 'A4: reader sets request.jwt.claim.sub = B''s owner'),
+    is(pg_temp.src('t05_jwt', current_setting('t05.b_sql')), '0|0|0|0|0|0 A=' || current_setting('t05.a_vouchers'),
+       'A4: claim.sub = B''s owner: 0 rows of B in all 6 tables, A still read'),
+    is(pg_temp.src('t05_jwt', $$select set_config('request.jwt.claim.sub', '', false) || '|'
+         || set_config('request.jwt.claims', '{"sub": "5b000002-0000-4000-8000-000000000000", "role": "authenticated"}', false)$$),
+       '|{"sub": "5b000002-0000-4000-8000-000000000000", "role": "authenticated"}', 'A4: reader sets request.jwt.claims sub = B''s owner'),
+    is(pg_temp.src('t05_jwt', current_setting('t05.b_sql')), '0|0|0|0|0|0 A=' || current_setting('t05.a_vouchers'),
+       'A4: claims sub = B''s owner: 0 rows of B in all 6 tables, A still read'),
+    is(pg_temp.src('t05_jwt', $$select set_config('request.jwt.claims', '', false) || '|'
+         || set_config('request.jwt.claim.sub', '5d000002-0000-4000-8000-000000000001', false)$$),
+       '|5d000002-0000-4000-8000-000000000001', 'A4: reader sets request.jwt.claim.sub = an active member of B'),
+    is(pg_temp.src('t05_jwt', current_setting('t05.b_sql')), '0|0|0|0|0|0 A=' || current_setting('t05.a_vouchers'),
+       'A4: claim.sub = B''s member: 0 rows of B in all 6 tables, A still read'),
+    is(pg_temp.src('t05_jwt', $$select set_config('request.jwt.claim.sub', '', false) || '|'
+         || set_config('request.jwt.claims', '{"sub": "5d000002-0000-4000-8000-000000000001", "role": "authenticated"}', false)$$),
+       '|{"sub": "5d000002-0000-4000-8000-000000000001", "role": "authenticated"}', 'A4: reader sets request.jwt.claims sub = an active member of B'),
+    is(pg_temp.src('t05_jwt', current_setting('t05.b_sql')), '0|0|0|0|0|0 A=' || current_setting('t05.a_vouchers'),
+       'A4: claims sub = B''s member: 0 rows of B in all 6 tables, A still read'),
+    is(pg_temp.close('t05_jwt'), 'closed', 'A4: reader claim session closed')
+  ) end;
+
+-- ============================================================================================================
 -- AC-16: the reader role as the real script made it
 -- ============================================================================================================
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 9)
@@ -446,7 +550,7 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
        'aiba_tally_reader: login, noinherit, nobypassrls, no create/replication, connection limit 3')
   ) end;
 
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 3)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 6)
   else collect_tap(
     is(pg_temp.src('admin', $$select string_agg(c, ',' order by c) from pg_db_role_setting s
          cross join unnest(s.setconfig) c
@@ -458,7 +562,23 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
            and (m.set_option or m.inherit_option or m.member = 'authenticator'::regrole)$$),
        '0', 'no role (authenticator included) can SET ROLE to or inherit aiba_tally_reader'),
     is(pg_temp.src('admin', replace(replace(current_setting('t05.allow_sql'), '__MUSTNOT__', '{5c000000-0000-4000-8000-000000000002}'), '__MUST__', '{5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000003,5c000000-0000-4000-8000-000000000004,5c000000-0000-4000-8000-000000000005}')),
-       '6/6', 'aiba_reader_allow: 6 SELECT policies to aiba_tally_reader, each naming A, C, X, Y and not B')
+       '6/6', 'aiba_reader_allow: 6 SELECT policies to aiba_tally_reader, each naming A, C, X, Y and not B'),
+    is(pg_temp.src('admin', replace(replace(current_setting('t05.only_sql'), '__MUSTNOT__', '{5c000000-0000-4000-8000-000000000002}'), '__MUST__', '{5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000003,5c000000-0000-4000-8000-000000000004,5c000000-0000-4000-8000-000000000005}')),
+       '6/6', 'A4 aiba_reader_only: 6 RESTRICTIVE SELECT policies to aiba_tally_reader, each naming A, C, X, Y and not B'),
+    is(pg_temp.src('admin', current_setting('t05.reader_pol_sql')),
+       'sync_runs:aiba_reader_allow:PERMISSIVE,sync_runs:aiba_reader_only:RESTRICTIVE,'
+       'tally_companies:aiba_reader_allow:PERMISSIVE,tally_companies:aiba_reader_only:RESTRICTIVE,'
+       'tally_masters:aiba_reader_allow:PERMISSIVE,tally_masters:aiba_reader_only:RESTRICTIVE,'
+       'tally_voucher_inventory_entries:aiba_reader_allow:PERMISSIVE,tally_voucher_inventory_entries:aiba_reader_only:RESTRICTIVE,'
+       'tally_voucher_ledger_entries:aiba_reader_allow:PERMISSIVE,tally_voucher_ledger_entries:aiba_reader_only:RESTRICTIVE,'
+       'tally_vouchers:aiba_reader_allow:PERMISSIVE,tally_vouchers:aiba_reader_only:RESTRICTIVE',
+       'A4: the reader''s policies are exactly aiba_reader_allow (permissive) + aiba_reader_only (restrictive) on each of the 6 tables'),
+    is(pg_temp.src('admin', $$select string_agg(coalesce(r.rolname, 'PUBLIC') || '=' || a.privilege_type, ','
+           order by coalesce(r.rolname, 'PUBLIC') || '=' || a.privilege_type)
+         from pg_proc p cross join lateral aclexplode(p.proacl) a left join pg_roles r on r.oid = a.grantee
+         where p.oid = 'public.portal_member_company_ids()'::regprocedure$$),
+       'aiba_tally_reader=EXECUTE,authenticated=EXECUTE,service_role=EXECUTE,tally_stub_admin=EXECUTE',
+       'A4: the reader may EXECUTE portal_member_company_ids(); the rest of its ACL is the source''s (no PUBLIC)')
   ) end;
 
 -- AC-16: re-run replaces the list; down removes only what the script added (remote transaction, rolled back)
@@ -471,7 +591,7 @@ select set_config('t05.up', coalesce(pg_temp.src('admin',
          $$x not like '%aiba_tally_reader%' and x not like '%aiba_reader_allow%'$$))), true)
  where not pg_temp.hosted();
 
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 11)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 14)
   else collect_tap(
     ok(position('__COMPANY_IDS__' in current_setting('t05.up')) > 0
          and current_setting('t05.up') ~ '\mcommit;\s*$' and current_setting('t05.down') ~ '\mcommit;\s*$'
@@ -484,6 +604,12 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
        'DO', 'tally-reader.sql re-runs on the stub with a new list (A, Y)'),
     is(pg_temp.src('t05_adm', replace(replace(current_setting('t05.allow_sql'), '__MUSTNOT__', '{5c000000-0000-4000-8000-000000000002,5c000000-0000-4000-8000-000000000003,5c000000-0000-4000-8000-000000000004}'), '__MUST__', '{5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000005}')),
        '6/6', 're-run replaced the list: all 6 policies name A and Y only'),
+    is(pg_temp.src('t05_adm', replace(replace(current_setting('t05.only_sql'), '__MUSTNOT__', '{5c000000-0000-4000-8000-000000000002,5c000000-0000-4000-8000-000000000003,5c000000-0000-4000-8000-000000000004}'), '__MUST__', '{5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000005}')),
+       '6/6', 'A4 re-run replaced the restrictive list too: all 6 aiba_reader_only policies name A and Y only'),
+    is(pg_temp.src('t05_adm', $$select count(*)::text || '/' || has_function_privilege('aiba_tally_reader',
+           'public.portal_member_company_ids()', 'EXECUTE')::text
+         from pg_policies where schemaname = 'public' and 'aiba_tally_reader' = any (roles)$$),
+       '12/true', 'A4 re-run: still exactly 12 reader policies, EXECUTE on the function kept'),
     is(pg_temp.src('t05_adm', replace(current_setting('t05.snapshot_sql'), '__FILTER__', $$x not like '%aiba_tally_reader%' and x not like '%aiba_reader_allow%'$$)),
        current_setting('t05.base'),
        're-run leaves every other policy and grant unchanged'),
@@ -496,6 +622,8 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
     is(pg_temp.src('t05_adm', $$select (select count(*) from pg_roles where rolname = 'aiba_tally_reader')::text || '/'
          || (select count(*) from pg_policies where policyname = 'aiba_reader_allow')::text$$),
        '0/0', 'after down: role aiba_tally_reader and its 6 policies are gone'),
+    is(pg_temp.src('t05_adm', $$select count(*)::text from pg_policies where policyname in ('aiba_reader_allow', 'aiba_reader_only')$$),
+       '0', 'A4 after down: no aiba_reader_allow or aiba_reader_only policy remains'),
     is(pg_temp.close('t05_adm'), 'closed', 'admin: down rolled back, session closed')
   ) end;
 

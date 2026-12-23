@@ -53,6 +53,13 @@ insert into stub_admin.stub_company (code, id, name, allow_listed) values
   ('Y', '5c000000-0000-4000-8000-000000000005', 'Stub Partial Y', true)
 on conflict (code) do nothing;
 
+-- Portal members (spec A4): one active member of B, user 5d000002-0000-4000-8000-000000000001 (B's owner is
+-- user 5b000002-0000-4000-8000-000000000000). Static: reset() does not touch company_members.
+insert into public.company_members (id, company_id, email, role, status, member_user_id, invited_by) values
+  ('5f000002-0000-4000-8000-000000000001', '5c000000-0000-4000-8000-000000000002', 'member-b@stub-traders.test',
+   'viewer', 'active', '5d000002-0000-4000-8000-000000000001', '5b000002-0000-4000-8000-000000000000')
+on conflict (id) do nothing;
+
 create table if not exists stub_admin.reader_script (
   name text primary key check (name in ('tally-reader.sql', 'tally-reader.down.sql')),
   body text not null
