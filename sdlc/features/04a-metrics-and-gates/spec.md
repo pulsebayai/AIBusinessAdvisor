@@ -3,7 +3,7 @@ Intent: ./intent.md (approved 2026-12-24) · Definitions: ./metric-catalogue.md 
 Blocked on: step 3's final table and field names (§Input contract). Everything else is ready for review.
 Scope: 04a only. The Data connection screen, consent screen and their text are 04b. **04a adds no screen.**
 
-## Changes from the approved intent (Raja decides)
+## Changes from the approved intent (C1–C4 accepted by Raja, 2026-12-24, decision card: "Accept all four")
 - **C1 G3 drops the "no movement" test.** PRD §8.6 fails a business when over 5% of stock value sits in items with no movement. That is what dead stock looks like, so the check would switch off the dead-stock card for the businesses that need it most. G3 instead requires that stock reconciles, no item is negative, and costing is average cost. The share with no movement is reported, not gated.
 - **C2 G1 gets a guard.** Intent recommendation 3 leaves out customers without bill-wise tracking. Alone, that lets a business pass by not tracking its credit customers. G1 therefore also needs those customers to owe ≤ 10% of receivables (Nexa: 1.4%). 10% is a starting value. [Uncertain]
 - **C3 Margin is compared over 90 days, not a month.** Nexa's monthly margin moves between 8.8% and 9.9% with no real cause, while the PRD's "Watch" starts at a 0.5-point fall. [Certain for Nexa] The rolling 90-day margin stays at roughly 9.1–9.4%. [Likely, from averaging months] Month-to-date margin remains for the dashboard.
