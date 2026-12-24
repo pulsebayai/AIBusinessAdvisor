@@ -286,6 +286,8 @@ declare
   v_ins int := 0;
   v_upd int := 0;
   v_del int := 0;
+  v_k int;
+  v_k2 int;
   v_passed int;
   v_lag int;
   v_end timestamptz;
@@ -312,7 +314,8 @@ begin
     -- 3. Load the copy (non-deleted masters; all vouchers; lines) and its classification into this call's temp tables.
     v_fp := cdm.src_fingerprint(v_company);
     execute 'drop table if exists pg_temp.aiba_cdm_m, pg_temp.aiba_cdm_v, pg_temp.aiba_cdm_l, pg_temp.aiba_cdm_i,
-      pg_temp.aiba_cdm_g, pg_temp.aiba_cdm_t, pg_temp.aiba_cdm_subj, pg_temp.aiba_cdm_issue';
+      pg_temp.aiba_cdm_g, pg_temp.aiba_cdm_t, pg_temp.aiba_cdm_subj, pg_temp.aiba_cdm_issue,
+      pg_temp.aiba_cdm_ledger';
     execute $t$
       create temp table aiba_cdm_m (guid text, master_type text, name text, parent text, data jsonb, synced_at timestamptz,
         ingested_at timestamptz) on commit drop;
@@ -345,7 +348,105 @@ begin
     execute format('insert into %1$s.aiba_cdm_t select t.voucher_type, t.base_type, t.type_issue
                       from cdm.classify_voucher_types($1) t', v_tmp) using v_company;
 
-    -- 4.-6. Desired rows, publish, checks: not built yet (steps 7-9).   -- P2 placeholder
+    -- 4. Desired rows (spec §Classification, §Numbers, §Source fields, §Stable ids), one temp table per cdm table.
+    -- Ledgers: non-deleted ledger masters. Group = typed parent, else data.PARENT. Class from the group's classification;
+    -- a group not found gives group_missing, an unclassified group its own class_issue (A1-9), and two non-deleted
+    -- ledgers with one name are both unclassified (duplicate_name). A balance key that is absent (missing, JSON null,
+    -- '') counts as 0; present and unreadable gives null (checked by C1).
+    execute 'create temp table aiba_cdm_ledger (like cdm.ledger) on commit drop';
+    execute format($q$insert into %1$s.aiba_cdm_ledger (id, business_id, link_id, source_system, source_record_id, ingested_at,
+        source_updated_at, name, group_name, reserved_group, account_class, class_issue, opening_balance, tally_closing_balance,
+        is_bill_wise, default_credit_days, gstin_state)
+      with l as (
+        select m.guid, m.name, m.data, m.synced_at, m.ingested_at,
+               coalesce(nullif(btrim(m.parent), ''), nullif(btrim(cdm.tally_text(m.data -> 'PARENT')), '')) as grp,
+               count(*) over (partition by m.name) as n,
+               m.data -> 'OPENINGBALANCE' as ob, m.data -> 'CLOSINGBALANCE' as cb,
+               btrim(cdm.tally_text(m.data -> 'PARTYGSTIN_STATE')) as gst
+          from %1$s.aiba_cdm_m m
+         where m.master_type = 'ledger'),
+      c as (
+        select l.*, g.reserved_group, g.account_class,
+               case when l.n > 1 then 'duplicate_name' when g.group_name is null then 'group_missing' else g.class_issue end as issue
+          from l left join %1$s.aiba_cdm_g g on g.group_name = l.grp)
+      select md5($1::text || '|ledger|' || c.guid)::uuid, $2, $1, 'tally', c.guid, c.ingested_at,
+             coalesce(c.synced_at, c.ingested_at), c.name, c.grp,
+             case when c.issue is null then c.reserved_group end,
+             case when c.issue is null then c.account_class end,
+             c.issue,
+             case when c.ob is null or jsonb_typeof(c.ob) = 'null' or cdm.tally_text(c.ob) = '' then 0
+                  else cdm.parse_amount(cdm.tally_text(c.ob)) end,
+             case when c.cb is null or jsonb_typeof(c.cb) = 'null' or cdm.tally_text(c.cb) = '' then 0
+                  else cdm.parse_amount(cdm.tally_text(c.cb)) end,
+             coalesce(lower(btrim(cdm.tally_text(c.data -> 'ISBILLWISEON'))) = 'yes', false),
+             cdm.parse_days(cdm.tally_text(c.data -> 'BILLCREDITPERIOD')),
+             case when c.gst ~ '^[0-9]{2}$' then c.gst end
+        from c$q$, v_tmp) using p_link_id, v_business;
+    -- Vouchers, voucher lines, bills, bill allocations: step 8-9.   -- P2 placeholder
+
+    -- 5. Publish. Deletes first (children first: bill_allocation, voucher_line, voucher, bill, ledger), then upserts
+    -- parents first, writing only rows that differ; inserts and updates counted with xmax = 0.
+    execute format('delete from cdm.ledger t where t.link_id = $1
+                      and not exists (select from %1$s.aiba_cdm_ledger d where d.id = t.id)', v_tmp) using p_link_id;
+    get diagnostics v_k = row_count;
+    v_del := v_del + v_k;
+    execute format($q$with u as (
+        insert into cdm.ledger as t (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+            name, group_name, reserved_group, account_class, class_issue, opening_balance, tally_closing_balance, is_bill_wise,
+            default_credit_days, gstin_state)
+        select d.id, d.business_id, d.link_id, d.source_system, d.source_record_id, d.ingested_at, d.source_updated_at,
+               d.name, d.group_name, d.reserved_group, d.account_class, d.class_issue, d.opening_balance, d.tally_closing_balance,
+               d.is_bill_wise, d.default_credit_days, d.gstin_state
+          from %1$s.aiba_cdm_ledger d
+        on conflict (id) do update set business_id = excluded.business_id, link_id = excluded.link_id,
+            source_system = excluded.source_system, source_record_id = excluded.source_record_id,
+            ingested_at = excluded.ingested_at, source_updated_at = excluded.source_updated_at, name = excluded.name,
+            group_name = excluded.group_name, reserved_group = excluded.reserved_group, account_class = excluded.account_class,
+            class_issue = excluded.class_issue, opening_balance = excluded.opening_balance,
+            tally_closing_balance = excluded.tally_closing_balance, is_bill_wise = excluded.is_bill_wise,
+            default_credit_days = excluded.default_credit_days, gstin_state = excluded.gstin_state
+          where (t.business_id, t.link_id, t.source_system, t.source_record_id, t.ingested_at, t.source_updated_at, t.name,
+                 t.group_name, t.reserved_group, t.account_class, t.class_issue, t.opening_balance, t.tally_closing_balance,
+                 t.is_bill_wise, t.default_credit_days, t.gstin_state)
+                is distinct from (excluded.business_id, excluded.link_id, excluded.source_system, excluded.source_record_id,
+                 excluded.ingested_at, excluded.source_updated_at, excluded.name, excluded.group_name, excluded.reserved_group,
+                 excluded.account_class, excluded.class_issue, excluded.opening_balance, excluded.tally_closing_balance,
+                 excluded.is_bill_wise, excluded.default_credit_days, excluded.gstin_state)
+        returning (t.xmax = 0) as ins)
+      select count(*) filter (where u.ins), count(*) filter (where not u.ins) from u$q$, v_tmp) into v_k, v_k2;
+    v_ins := v_ins + v_k;
+    v_upd := v_upd + v_k2;
+
+    -- 6. Checks (spec §Reconciliation checks) on the rows just written, into aiba_cdm_subj / aiba_cdm_issue.
+    -- One subject row per check, area and subject; one issue row per area the failing subject touches.
+    -- C3 ledger_classified: each ledger with class null, all 6 ledger areas, count-only.
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'C3', w.area, l.source_record_id from cdm.ledger l
+       cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)
+       where l.link_id = $1 and l.account_class is null$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, detail)
+      select 'C3', w.area, 'fail', l.class_issue, 'ledger', l.source_record_id, l.source_record_id, l.name,
+             jsonb_build_object('group', l.group_name)
+        from cdm.ledger l
+       cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)
+       where l.link_id = $1 and l.account_class is null$q$, v_tmp) using p_link_id;
+    -- C1 ledger_closing: each classified ledger, area of its class. An unreadable balance gives one issue
+    -- (unreadable_balance) keeping the readable side; difference null (A1-5, A1-9).
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'C1', cdm.class_area(l.account_class), l.source_record_id from cdm.ledger l
+       where l.link_id = $1 and l.account_class is not null$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, expected, actual, difference, detail)
+      select 'C1', cdm.class_area(l.account_class), 'fail', 'unreadable_balance', 'ledger', l.source_record_id,
+             l.source_record_id, l.name, l.tally_closing_balance,
+             l.opening_balance,                       -- P2 placeholder: step 8 adds Σ voucher_line.amount of the ledger
+             null, jsonb_build_object('opening_readable', l.opening_balance is not null,
+                                      'closing_readable', l.tally_closing_balance is not null)
+        from cdm.ledger l
+       where l.link_id = $1 and l.account_class is not null
+         and (l.opening_balance is null or l.tally_closing_balance is null)$q$, v_tmp) using p_link_id;
+    -- C1 balance equation (closing = opening + Σ lines): step 8.   -- P2 placeholder
 
     -- 7. Guard: every pull that writes this company updates replica_state in the same transaction, so an unchanged
     -- last_run_id means every read above came from one landing state.
@@ -354,7 +455,30 @@ begin
       raise exception using errcode = 'AIB21', message = 'replica changed during mapping';
     end if;
 
-    -- 8. Publish the answers. area_result: only rows whose answer changed are written (run_id, published_at follow).
+    -- 8. Publish the answers. area_check: one row per (area, check code) a built check can reach, also with 0
+    -- subjects (A1-3); check_issue: at most 200 per area and check code, largest |difference| first, then by name.
+    execute format($q$insert into cdm.area_check (run_id, link_id, business_id, area, check_code, formula_version, passed,
+        checked_count, failed_count, abs_difference)
+      select $1, $2, $3, p.area, p.code, p.code || '.v1', coalesce(f.failed, 0) = 0, coalesce(s.checked, 0),
+             coalesce(f.failed, 0), f.absd
+        from (select c.code, w.area from unnest(array['C1','C3']) c(code)    -- P2 placeholder: steps 8-9 add C2, C4-C9, B1-B6
+               cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)) p
+        left join (select x.check_code, x.area, count(distinct x.subject_key) as checked from %1$s.aiba_cdm_subj x
+                    group by x.check_code, x.area) s on s.check_code = p.code and s.area = p.area
+        left join (select i.check_code, i.area, count(distinct i.subject_key) as failed, sum(abs(i.difference)) as absd
+                     from %1$s.aiba_cdm_issue i where i.severity = 'fail'
+                    group by i.check_code, i.area) f on f.check_code = p.code and f.area = p.area$q$, v_tmp)
+      using p_run_id, p_link_id, v_business;
+    execute format($q$insert into cdm.check_issue (run_id, link_id, business_id, area, check_code, severity, issue_code,
+        subject_kind, subject_record_id, subject_name, expected, actual, difference, detail)
+      select $1, $2, $3, i.area, i.check_code, i.severity, i.issue_code, i.subject_kind, i.subject_record_id, i.subject_name,
+             i.expected, i.actual, i.difference, coalesce(i.detail, '{}'::jsonb)
+        from (select x.*, row_number() over (partition by x.area, x.check_code
+                                             order by abs(x.difference) desc nulls last, x.subject_name, x.subject_key) as rn
+                from %1$s.aiba_cdm_issue x) i
+       where i.rn <= 200$q$, v_tmp)
+      using p_run_id, p_link_id, v_business;
+    -- area_result: only rows whose answer changed are written (run_id, published_at follow).
     execute format($q$insert into app.area_result as r (link_id, business_id, area, passed, reason, issue_count, run_id, published_at)
       select $1, $2, a.area,
              false,                                                    -- P2 placeholder: no area passes before step 9
