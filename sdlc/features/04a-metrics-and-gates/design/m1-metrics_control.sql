@@ -172,6 +172,4 @@ language sql stable security definer set search_path = '' as $$
 revoke execute on function metrics.data_checks(uuid) from public, anon, service_role;
 grant execute on function metrics.data_checks(uuid) to authenticated;
 
--- Rollback (<M1>.down.sql), after M3 and M2 downs: drop the 4 functions, the 5 tables (children first) and 3 types;
---   alter table app.business drop column is_sample; drop every metrics_job_read policy; revoke the grants above;
---   revoke metrics_job from postgres; drop role metrics_job.
+-- Rollback: m1-metrics_control.down.sql, after the M4, M2 and M3 rollbacks.

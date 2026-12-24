@@ -28,7 +28,8 @@ Forward-only, one rollback file each. Version = the day first committed, then `0
 PR-B is inert on dev: it adds tables and functions that nothing calls. PR-C starts the calculations. Nexa's figures stay `not_certified` until `is_sample` is set (step 11), and no screen shows them in 04a.
 
 ## Interfaces (fixed; the builder makes no design calls)
-All M2 and M4 functions are owned by `metrics_job`, `security definer`, `search_path = ''`, with EXECUTE revoked from `public, anon, authenticated, service_role`.
+All M2 and M4 functions are owned by `metrics_job`, `security definer`, `search_path = ''`. Each of M2a, M2b and M4 follows step 3's order: `grant create on schema metrics to metrics_job` → create functions → revoke EXECUTE from `public, anon, authenticated, service_role` → `alter function … owner to metrics_job` → `revoke create on schema metrics from metrics_job`. M4 then grants EXECUTE on `run_refresh()` and `maintain()` to `postgres`.
+Rollbacks: M1 = `design/m1-metrics_control.down.sql`. M2a and M2b drop their functions. M3 deletes its certifications, then definitions. M4 unschedules both `aiba-metrics-*` jobs, then drops its functions.
 ```
 metrics.books_start(p_link_id uuid) returns date                      -- earliest cdm.voucher.date where posts_ledgers
 metrics.calc_ledger(p_link_id uuid, p_at date)
@@ -45,7 +46,7 @@ metrics.maintain() returns void
 - `calc_values` returns exactly one `business` row per current definition, plus subject rows where the spec says "also per …". A null value carries `inputs.reason`: `zero_divisor`, `no_cost_basis` or `before_books`.
 - `inputs` holds each operand under its spec name (for a ratio: `numerator`, `denominator`, `window_start`, `window_end`). For cost of goods sold: `opening_stock, net_purchases, direct_expense, direct_income, closing_stock`.
 - `receivables_ageing`: the `business` row is the total of open customer bills; buckets are `not_due, d1_30, d31_60, d61_90, d90_plus, no_due_date`.
-- Gate reasons, first match wins: **G1** `no_credit_sales` (not applicable), `bills_not_usable`, `untracked_customers`, `too_few_due_dates`, `ok`. **G2** `cash_bank_not_usable`, `bill_check_failed`, `supplier_due_dates`, `needs_owner_confirmation`. **G3** `no_stock_items` (not applicable), `stock_not_usable`, `negative_stock`, `ok`. **G4** `no_stock_items` (not applicable), `cost_coverage_low`, `ok`.
+- Gate reasons, first match wins: **G1** `no_credit_sales` (not applicable), `bills_not_usable`, `untracked_customers`, `too_few_due_dates`, `ok`. **G2** `cash_bank_not_usable`, `bill_check_failed`, `supplier_due_dates`, `needs_owner_confirmation`. **G3** `no_stock_items` (not applicable), `stock_not_usable`, `negative_stock`, `ok`. **G4** `no_stock_items` (not applicable), `no_recent_sales` (not applicable), `cost_coverage_low`, `ok`. Measures: spec §Gates.
 - `run_refresh` lock: `pg_try_advisory_xact_lock(hashtextextended('aiba.metrics.run_refresh',0))`.
 
 ## Steps
@@ -59,20 +60,25 @@ Per step: the tester commits failing tests and logs the reason they fail; the bu
 - [ ] 3. **Recheck the contract** (0.25 d, architect). Compare step 3's merged migrations with spec §Input contract and M1's grants. Any difference becomes a spec amendment for Raja before step 4. Proof: M1 applies on the merged migrations with `supabase db reset --local`.
 - [ ] 4. **M1 and access** (0.75 d). Tests: `07_metrics_access_test.sql` for AC-9 to AC-12, every status in the order the spec gives, a metric with no area hidden by withdrawn consent, and function owners and EXECUTE lists. *Fails first:* `metrics.metric_definition` missing. Build: M1 verbatim, rollback, regenerated types. Proof: `test:db`; rollback, then re-apply, gives an identical schema.
 - [ ] 5. **M3 seed** (0.25 d). Tests: `--check` against the committed migration; pgTAP: one current version per code, all provisional. *Fails first:* migration missing. Build: run the generator.
-- [ ] 6. **Company M** (0.75 d, tester only). A small made-up company written straight into `cdm` (see Decisions 1), with **answers worked out by hand** and stored as plain numbers. Cases: every AC-3 to AC-7 case; an advance; an on-account payment; a bill with no due date; a bill due exactly on the as-of date; a cash sale posted straight to cash; a transfer between own accounts; an overdraft; freight; a customer return and a supplier return; an item with no sales in 90 days; one part-aged item; books shorter than 180 days. Raja or an accountant can read the answers file. Proof: the fixture loads twice without change.
+- [ ] 6. **Company M** (0.75 d, tester only). A small made-up company written straight into `cdm` (see Decisions 1), with **answers worked out by hand** and stored as plain numbers. Cases: every AC-3 to AC-7 case; an advance; an on-account payment; a bill with no due date; a bill due exactly on the as-of date; a cash sale posted straight to cash; a transfer between own accounts; an overdraft; freight; a customer return and a supplier return; an item with no sales in 90 days; an item sold only on delivery notes; one part-aged item; an item with stock but no cost; a purchase on the first day of a window; a month with no sales; a comparison from 31 March; books shorter than 180 days. Raja or an accountant can read the answers file. Proof: the fixture loads twice without change.
 - [ ] 7. **M2a ledger and bills** (1.25 d). Tests: `07_metrics_values_test.sql`, ledger and bill metrics on 3 dates against the stored answers (AC-2 to AC-5, AC-15). *Fails first:* `calc_ledger` missing. Build: `books_start`, `calc_ledger`, `calc_bills`.
 - [ ] 8. **M2b stock, margin, gates** (1.5 d). Tests: stock and margin values (AC-2, AC-6); `07_metrics_gates_test.sql` with a company on each side of every threshold (AC-8). *Fails first:* `calc_stock` missing. Build: `calc_stock`, `calc_values`, `calc_gates`. Stock is valued only through `cdm.item_valuation`; a test searches the function text for any other cost calculation. Proof: the 6 commands. **Reviewer, then open PR-B.**
 
 ### PR-C: running it
-- [ ] 9. **M4 job** (1.25 d). Tests: `07_metrics_run_test.sql` for AC-7 and AC-13 to AC-18; both jobs by name and exactly two with the `aiba-metrics-` prefix; a failure in one company leaves the other complete; retry after 5 minutes; `maintain()` never deletes a run that a value or gate points to. One end-to-end case runs step 3's own fixture through pull, mapping and metrics. *Fails first:* `run_refresh` missing. Build: M4, following Decisions 2 and 3.
+- [ ] 9. **M4 job** (1.25 d). Tests: `07_metrics_run_test.sql` for AC-7 and AC-13 to AC-18; both jobs by name and exactly two with the `aiba-metrics-` prefix; a failure in one company leaves the other complete; a rightly empty metric does not make a company due again; a definition with no calculation fails the run instead of looping; retry after 5 minutes; `maintain()` never deletes a run that a value or gate points to. One end-to-end case runs step 3's own fixture through pull, mapping and metrics. *Fails first:* `run_refresh` missing. Build: M4, following Decisions 2 and 3.
 - [ ] 10. **Speed and hosted checks** (1 d). Tests: `07_metrics_perf_test.sql` at Nexa ×20 (≤ 10 s calculation, < 50 ms reads); `metrics.hosted.ts` for AC-16 lag and AC-19. Both are expected to pass first time, so the tester proves each can fail with a planted, uncommitted fault. Proof: the 6 commands; `test:hosted` runs after the merge. **Reviewer, then open PR-C.**
 - [ ] 11. **Live on dev** (0.25 d). After the merge and deploy, Raja runs `set-sample-business.sql`. Then: every Nexa metric is `ok` except those behind G2; values are compared with the catalogue; a full regression run on dev is green. Architecture rows are written, the locks released, and 04a is marked shipped.
 
 ## Decisions (approving this plan accepts them)
 1. **Our own test company instead of extending step 3's.** The spec says to extend step 3's example company. Doing that would change step 3's hand-worked answers each time we add a case. Company M is separate, and one end-to-end case still uses step 3's company.
 2. **Calculate only on healthy data.** `run_refresh` skips a company while step 3 reports a whole-business problem (reason rank 8 or lower: no consent, untrusted copy, data too old). Otherwise a gate result calculated during a short problem could stay "failed" after the problem clears. Figures are hidden at read time anyway.
-3. **`refresh_link` order:** read the published run id and Tally time → calculate all dates → write only changed rows, delete rows that no longer apply → re-read both → if either moved, roll back and record `superseded`. The run row is written outside the rolled-back part.
+3. **`refresh_link` order,** all in one transaction, so readers never see a half-written state:
+   1. Read the published run id and Tally time. Insert the run row (`status='ok'`, `started_at=clock_timestamp()`).
+   2. In an inner block: calculate all dates, check completeness, write changed rows, delete rows that no longer apply, then re-read. If the run id or the IST date moved, raise and roll back the inner block.
+   3. Update the run row: `superseded`, or `failed` with SQLSTATE, and `finished_at`.
+   4. `run_refresh` wraps each company in an outer block. If the company was purged at that moment (`23503`), it skips that company and continues.
 4. **Two calculation migrations (M2a, M2b)** instead of the spec's one, so each can be reviewed and rolled back alone.
+5. **Spec amendment A1.** The architect review found rules that could be read two ways. The one change to what an owner can see: **margin, cost of goods sold and stock days are hidden when item costs cover less than 80% of sales** (G4). The approved spec measured this but hid nothing.
 
 ## Raja's part
 | When | What | Time |
@@ -99,3 +105,9 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - Read: CLAUDE.md, spec, catalogue, step 3's spec and design files, 02's plan.
 - Produced: this plan. State: draft.
 - Next: architect review, then Raja's approval.
+#### architect · plan review · 2026-12-24
+- Read: plan, spec, catalogue, M1, step 3's spec and design files.
+- Produced: 10 findings (all Important). All are fixed in spec amendment A1, this plan and `design/m1-metrics_control.down.sql`.
+- State: reviewed. [Certain] M1's hiding rules, access, isolation and purge are sound. [Uncertain] Step 3's build plan did not exist yet, so step 3 of this plan rechecks its merged SQL.
+- Checked: M1, its rollback and M1 again on a scratch Postgres 16 with a non-superuser owner; the rollback leaves nothing behind.
+- Next: Raja's approval.
