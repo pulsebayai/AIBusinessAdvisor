@@ -244,6 +244,12 @@ Architect, 2026-12-24: the plan's open items O1–O4, checked against 02's landi
   - A `skipped` run has `finished_at` set.
   - A link that failed less than 5 minutes ago is left alone completely: no mapping and no refresh (unless forced).
 - **A1-10 A link that vanishes mid-run.** If `app.source_link` has no active row for the link when `map_link` reads it, `map_link` returns `busy` and writes nothing. Raising there would roll back every other link mapped in the same run.
+- **A1-11 Check details.**
+  - C5 and C8 add `bills` when a voucher has a line on any customer or supplier, bill-wise or not. This is the wider reading: it can hide a figure too many, never show a wrong one. C4 stays "bill-wise party line" as written.
+  - In 03a, a stock-only voucher (delivery note, receipt note, stock journal) touches no ledger area, so C5 and C8 do not count it.
+  - B2 with an unreadable opening balance gives `unreadable_balance`; with a readable non-zero one, `opening_bills_missing`.
+  - Variant v9 also fails B1 (the unreadable allocation is missing from the sum). All its failures are in `bills`, so its failing set is unchanged.
+  - A1-4(b) "full-join on `is not distinct from`" describes the matching rule; Postgres needs another form (for example union and group) with the same result.
 
 ## API / interfaces
 - **Exposed (Data API, `metrics`):** `metrics.today_checks(p_business_id uuid default null)` → `(business_id, checks_status, reason, areas_checking, as_of)`, one row per member business, same order as `today_header`. `checks_status`: `passed` (all 7 usable) · `partial` (≥ 1 usable and ≥ 1 not) · `being_checked` (none usable, ≥ 1 being checked) · `none` (all `no_data`). `reason` = the highest-ranked reason among the areas that are not usable (null when `passed`). `areas_checking text[]` = the areas not usable, in the order sales, purchases, party_balances, bills, cash_bank, other, stock; empty unless `partial`. `as_of` = `mapped_as_of`. Also `metrics.data_status(p_business_id uuid default null)` → `(business_id, area, status, reason, as_of)`, one row per area (for 04's Data connection screen; the 03 app may ignore it).
