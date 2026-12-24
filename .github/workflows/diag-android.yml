@@ -1,0 +1,58 @@
+# TEMPORARY diagnostic (not for main): build a release APK locally and capture the startup crash log
+# on an Android 11 emulator. No secrets; fake Supabase values (startup only, no sign-in).
+name: Diag Android startup
+
+on:
+  push:
+    branches: ['claude/diag-android-*']
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      EXPO_PUBLIC_APP_ENV: dev
+      EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_diagnostic
+      EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - name: Prebuild
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --no-install
+      - name: Assemble release (x86_64 only)
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on Android 11 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            adb logcat -c
+            adb shell monkey -p ai.business.advisor -c android.intent.category.LAUNCHER 1
+            sleep 30
+            adb logcat -d -v brief AndroidRuntime:E ReactNativeJS:V ReactNative:V ReactHost:V libc:F DEBUG:F Sentry:V expo:V *:S | tail -200
+            adb shell pidof ai.business.advisor || echo "APP NOT RUNNING (crashed)"
