@@ -131,3 +131,7 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - Assumptions: general rules (as-of date, excluded vouchers, GST, rounding, comparison, gates) sit in the model `description`, which is not part of any `definition_sha`; per-metric formulas repeat the window, `before_books`, `no_cost_basis` and gate rules. The generator also rejects unknown `data` keys and any expression other than the fixed read of `metric_snapshot`.
 - Open: does `before_books` apply to `stock_over_90d` and `stock_unsold_90d` (they use a 90-day movement window)? Formulas say nothing either way; architect to decide before step 8.
 - Next: orchestrator runs the 6 commands, then open PR-A.
+#### builder · PR-A follow-up (rules in definition, stock before_books) · 2026-12-24
+- Read: amended Entry JSON (plan) and `before_books` (spec §Formulas). Produced: generator adds `rules` (model description, required); `stock_over_90d`/`stock_unsold_90d` formulas gain the `before_books` sentence; lock regenerated from `{}` (all v1). Commit: see `build:` commit on this branch.
+- State: `npx jest tests/scripts/metric-definitions` 18/18; `npx eslint scripts/metrics` clean. Resolved: the earlier open question (`before_books` applies to both stock metrics) and the hash assumption (shared rules are now in every `definition_sha`).
+- Next: orchestrator runs the 6 commands, then PR-A.

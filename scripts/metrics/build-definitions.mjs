@@ -7,7 +7,9 @@
 //   node scripts/metrics/build-definitions.mjs --check <file>  # exit 1 if <file> differs from the SQL
 //   node scripts/metrics/build-definitions.mjs --lock          # add new versions to definitions.lock.json
 //
-// definition = {code, description, expression, ...data} (expression = the ANSI_SQL expression string);
+// definition = {code, description, expression, rules, ...data} (expression = the ANSI_SQL expression
+// string; rules = the semantic model's description, the shared rules, required, so a change to a shared
+// rule also needs new versions). A data key may not collide with these (the unknown-key check rejects it).
 // definition_sha = sha256 of it as compact JSON with keys sorted at every level. The lock file
 // ({ code: { version: sha } }, every version ever published) makes "changed without a new version"
 // fail before any migration exists. Errors: one line on stderr naming the metric code, exit 1.
@@ -98,11 +100,14 @@ function parseModel(yamlText) {
   if (typeof md.provisional_on !== 'string' || !DATE_RE.test(md.provisional_on)) {
     fail('r1_metrics', 'provisional_on must be a YYYY-MM-DD date');
   }
+  if (typeof model.description !== 'string' || model.description.trim() === '') {
+    fail('r1_metrics', 'missing description (the shared rules)');
+  }
   if (!Array.isArray(model.metrics) || model.metrics.length === 0) fail('', 'no metrics');
   return { model, provisionalRef: md.provisional_ref, provisionalOn: md.provisional_on };
 }
 
-function parseMetric(m, seen) {
+function parseMetric(m, seen, rules) {
   const code = m?.name;
   if (typeof code !== 'string' || !CODE_RE.test(code)) fail(String(code ?? ''), 'invalid metric code');
   if (seen.has(code)) fail(code, `duplicate code "${code}"`);
@@ -125,7 +130,8 @@ function parseMetric(m, seen) {
   if (!UNITS.includes(d.unit)) fail(code, `unknown unit "${d.unit}"`);
   const areas = stringList(code, d.areas, 'areas', AREAS, 'area');
   const gates = stringList(code, d.gates, 'gates', GATES, 'gate');
-  const definition = canonical({ code, description: m.description, expression: dialects[0].expression, ...d });
+  const expression = dialects[0].expression;
+  const definition = canonical({ code, description: m.description, expression, rules, ...d });
   return {
     code,
     version: d.version,
@@ -142,7 +148,7 @@ function parseMetric(m, seen) {
 export function parseDefinitions(yamlText) {
   const { model } = parseModel(yamlText);
   const seen = new Set();
-  return model.metrics.map((m) => parseMetric(m, seen)).sort((a, b) => (a.code < b.code ? -1 : 1));
+  return model.metrics.map((m) => parseMetric(m, seen, model.description)).sort((a, b) => (a.code < b.code ? -1 : 1));
 }
 
 /** Throws unless every entry's code and version is in the lock with the same sha. */

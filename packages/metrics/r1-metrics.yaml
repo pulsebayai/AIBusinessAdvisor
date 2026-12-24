@@ -551,7 +551,7 @@ semantic_model:
                 "version": 1,
                 "label": "Stock older than 90 days",
                 "unit": "inr",
-                "formula": "Stock is assumed to come from the latest receipts first. For each item, aged quantity = closing quantity on the as-of date − quantity received in the 90 days ending on the as-of date (the as-of date and the 89 days before it) through purchases, receipt notes and rejections in, never below 0. Value = aged quantity × the item's average unit cost on the as-of date (as for stock value), added up over all items. If an item with a quantity other than 0 has no cost, there is no value (reason: no cost basis). Many of these items may still be selling. Also given per item. Hidden unless the stock check (G3) passes.",
+                "formula": "Stock is assumed to come from the latest receipts first. For each item, aged quantity = closing quantity on the as-of date − quantity received in the 90 days ending on the as-of date (the as-of date and the 89 days before it) through purchases, receipt notes and rejections in, never below 0. Value = aged quantity × the item's average unit cost on the as-of date (as for stock value), added up over all items. If an item with a quantity other than 0 has no cost, there is no value (reason: no cost basis). Many of these items may still be selling. Also given per item. No value if the first day of the period is before the start of the books, or if the books have no posted vouchers. Hidden unless the stock check (G3) passes.",
                 "areas": ["stock"],
                 "gates": ["G3"]
               }
@@ -568,7 +568,7 @@ semantic_model:
                 "version": 1,
                 "label": "Stock not sold in 90 days",
                 "unit": "inr",
-                "formula": "Stock value on the as-of date (closing quantity × average cost, as for stock value) of the items whose quantity is above 0 and that have no sales or delivery note movement in the 90 days ending on the as-of date (the as-of date and the 89 days before it), added up over those items. If an item with a quantity other than 0 has no cost, there is no value (reason: no cost basis). Also given per item. Hidden unless the stock check (G3) passes.",
+                "formula": "Stock value on the as-of date (closing quantity × average cost, as for stock value) of the items whose quantity is above 0 and that have no sales or delivery note movement in the 90 days ending on the as-of date (the as-of date and the 89 days before it), added up over those items. If an item with a quantity other than 0 has no cost, there is no value (reason: no cost basis). Also given per item. No value if the first day of the period is before the start of the books, or if the books have no posted vouchers. Hidden unless the stock check (G3) passes.",
                 "areas": ["stock"],
                 "gates": ["G3"]
               }

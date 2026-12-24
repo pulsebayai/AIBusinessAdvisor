@@ -1,107 +1,107 @@
 {
   "cash_bank_balance": {
-    "1": "10de2d4bef06a71e5b3f1144e80a7ba568ccc1a2545a4a59f321c5794cdf8fc2"
+    "1": "9418c0bd9fa595b2f7178ebcf31bb43218f753a46aea80493237a8925c3eb593"
   },
   "cogs_90d": {
-    "1": "09df55f94568dcd67370764d3b482b7ed4f6294073f4854de8377cf6f9c4a016"
+    "1": "561a403d24b6a1a9322bdabc0cf775297d12985451a97a0d536c00bedb550dbf"
   },
   "cogs_mtd": {
-    "1": "6948c21283948d7d4e6fa71e1793a3bec4b810126c50d50a243a3649e7ec5629"
+    "1": "a6821e7dc2b5a93dfc84f0e882d8f82ecc23f72afefea1b747c279b96c2eac10"
   },
   "customer_advances": {
-    "1": "46a78673a048764b16ad0a6bf8493157d8ba84d099603f8c8dd5812ff9610a59"
+    "1": "1442e1f6a7b32f99916a14579e78583a91865bdb7bda678b53b83a3cdf3162e7"
   },
   "days_to_pay": {
-    "1": "d54a8728efdcf8f3ed195c214afb799a8d90e5843ec48be8ac17c994f9000ccd"
+    "1": "d5914e7ebe8feb4c4275c2156df3779afbd98f57ed4a3e7c978f8e2348992ca7"
   },
   "debtor_days": {
-    "1": "7eebf57a209ee044528a651a559c33ab2ccb93853ded4d7407fed5078388152f"
+    "1": "becfcb0864fbc985b9b9792f159d87deeac22cb0a4b25b2096ee497c94d91ced"
   },
   "expenses_mtd": {
-    "1": "7890fce69aa945045f1f1a58ab15482fe00a22e2ba3dd767cdd8ca79f9f96fea"
+    "1": "961e9bee7658bacfa9d9660022b35d64effd68d3a37d8390ea2ecb20267b47b7"
   },
   "gross_margin_pct_90d": {
-    "1": "fe0b248646761523d7f8e519a17c7513013b151e20b78c4673c78a6d20e856d8"
+    "1": "65561e7e0603783b19c7a732e50d59c95710527e928fb8333dddf06ff1c382be"
   },
   "gross_margin_pct_mtd": {
-    "1": "c8c7e8a48c6f501be42f513ec9145a4c8809d78ef5fcb83619fa6a862f83cdfd"
+    "1": "437a0cd3c01e09d65d0f813c897c7978ac65e9243098143d48af9205dc6cee53"
   },
   "gross_profit_90d": {
-    "1": "b443e2cc031953f098042122a64103675fedc695c2c1bc8432833bd842ac23dd"
+    "1": "108bd6cc6b43eef8b0a49cd7994a88cf8b1b917b031224c8949044bfe2cd3ed6"
   },
   "gross_profit_mtd": {
-    "1": "c8f2c1067e4c886a174baf3b82f9bc0b150abf4ff4ccc8cd8a970bfbf6ba5059"
+    "1": "ae7999048a3dc7dc0c20850f6e5a59b0abd71098000df09f17d0006aa3767c0f"
   },
   "money_in_30d": {
-    "1": "932085f95c2585a6f5284dedd47ffdca770310543ce50064d89b49cc958b1a45"
+    "1": "af0e998f900f18e32639051caf6a1d0c63e1982061bd8c3d6f726725cc39323e"
   },
   "money_in_mtd": {
-    "1": "07651afdf31c966d240888f17395791cf268c9efd1e6180c01814d579bfb0c8a"
+    "1": "e683bdee5996854b65e046645ac711a77816c05098e0ededccc5c116f96528c7"
   },
   "money_out_30d": {
-    "1": "ab1418d694018e09a320c3773f5767f9b457af0340519736aa019692ff07640d"
+    "1": "1dbd786c51dc8c538c7fc98d223c80b5d418fa02205a9c493709727be6bb2426"
   },
   "money_out_mtd": {
-    "1": "5f8f5b2f1711c2603ad3bd5ce1105e2fa15761c800833f5fed507bc462deee58"
+    "1": "739cd392359403fc4bd3b57403bbcadea128aef5b48eb33279f4efed53b5b10a"
   },
   "net_purchases_90d": {
-    "1": "bd991081a828cbf0f49ec4d77ff74c77e87653c4f3535f715dfb13a5c534712d"
+    "1": "65e6214928b49a8fbdef7c5a0d7d64aab4261aa5536e0ccd7ef8684838d01822"
   },
   "net_purchases_mtd": {
-    "1": "029ce63c02ef4941462eb17ff88d98afeb7a03f0baca24abb609b92d745a94e5"
+    "1": "e15ff1ad2be861320875c91e67b0891300a467a438d704f39291a1a178943010"
   },
   "net_sales_90d": {
-    "1": "693d57ef9b51d63619ac3d2a16fc5cbd19c7f78a64ad9da5e2c49707065fc9e3"
+    "1": "5894cc6633e223cd63552df9a91915c792a01421803ac6eab073f91c0c72268e"
   },
   "net_sales_mtd": {
-    "1": "c8411affd35d0c379c5522ccad3bc789474a48924b09781e7bdf1ee0228a4151"
+    "1": "36f129dc0f541d3f822f2a2228b73aa4faf430bcd55906641fb60e597296134a"
   },
   "overdue_receivables": {
-    "1": "3f3c19462cdb75773e9c10914bc340d21a9daaebeb7de91efbf72d87589c1ba1"
+    "1": "3906a36bb9bb7afa25537d0e7187beb088e8185bbcc7a4ecc674faf1059fd89c"
   },
   "payables": {
-    "1": "bed136b2247399a2df6f7b82c2ed5722e4fbebe56d3292ee81235834d302716d"
+    "1": "fe3f118914339d3264c70d34049f38a289783d5e871c497011a3ef328a1f5727"
   },
   "payables_due_7d": {
-    "1": "37d21e83d40eea39a09be1e4ab9af3d578b7da6ec66ea7247fc9f8e69a685fa4"
+    "1": "6f072da273e796326b2dcc8c5dd35c706bff5e50fbced982215e6dcc5f8e8750"
   },
   "payables_no_due_date": {
-    "1": "59464e7c95290217d1f1088ef787905692d18deea188cb346037e6134fa8c269"
+    "1": "28800ffcdc97f217abb78c83ed2750549628b906134925eb4d4e0374a9c6045c"
   },
   "payables_overdue": {
-    "1": "0de61045d6fc2b993d5aaa3f0f068562c593b1d1b7f0af55e98de40334743db5"
+    "1": "3d621afc9fc363dff85b45e15b55afef836edf7de9ce9f9cb3492ddfdb98b986"
   },
   "payables_unmatched": {
-    "1": "7f68e5395463a66a211e0e9c9f89b5b4fed8755ccc789cdd5202893b76d4a6c1"
+    "1": "c15d1cf890c3fc510038cb3ac00c243e39a0561f1e9b9eaa69dfe1dd8b7717a6"
   },
   "possible_duplicates": {
-    "1": "f9e1f65861465b47e661e7328dacbf7179e56c69246e917d11c99bf313d1eaba"
+    "1": "cc080ffa5990a0401810ce9ebbbe645da02942cc4c1e276306bdd0157d1a0ad5"
   },
   "receivables": {
-    "1": "499dfcb438d1a77c00bc664888557dd3555f8f37417b6f6a844ea431c8035f6c"
+    "1": "653956a87d40dfdaa7cc5711e5dccbcf4028f137367b75b758f3844618686892"
   },
   "receivables_ageing": {
-    "1": "b02bb17941f6c9a9db06865f42dfe9c5d675428e1288b8b370a0d4d9414a9eb5"
+    "1": "8101f7f05f368defd36300aae0afdfa23530681f4262d614a693fbcd06a75588"
   },
   "stock_days": {
-    "1": "4dab480f2781d18ac4ed1c47f7bad54fa11f61e74eb1190ce71caf4bda45c9ae"
+    "1": "68fddd88111b8240c43d64653cf20b10c4c5bd686260c5be032f69c240d3ae9d"
   },
   "stock_over_90d": {
-    "1": "0ca517eebd9990cd0d3dba4485231bb184e77df4afef094096f74a9f89ba0afa"
+    "1": "44df6f0e89ac9db5c7a7a8ea3636e138e293613af66f9030e2831732e0baeec2"
   },
   "stock_unsold_90d": {
-    "1": "4e996c184b7570694b125f9b34b54b9ca98f686bf3a168a60ce42a3f58430864"
+    "1": "cb0e2e271ef0ebbda2c33ebe07eef7554a790d8960787bbf39e2fb0af1456b5a"
   },
   "stock_value": {
-    "1": "7a9e14a3afa560b600365045b2d883be4bd2a07fde5ec12db1dac8e2c126753d"
+    "1": "ed476fa1a9cb44cef225f2108753f8e33f3569388d3714b2f70d5d594d47898d"
   },
   "supplier_advances": {
-    "1": "d1f295bf0cd2892e5bdcf6e7e5dec6d562a305e146b752f845e51abf99de239c"
+    "1": "69ab10e632b5563ac2f47388bbb84e63bc3df159ef2906dd6ca54e6f037e9963"
   },
   "top3_customer_share_pct": {
-    "1": "fe0b43b60718020c91eca7d37437cf20df50e36b480ecee8a3755b543a005f2c"
+    "1": "d386eb76669a0e0735a7b2514e4377c5703838f262eaa95f48b7291c5ff9318a"
   },
   "top_supplier_share_pct": {
-    "1": "f0ddfbe85ed29fa3f51fcabc68d441ec396667ce0aecacbe51404d5dcb0b3b21"
+    "1": "70b576e2b0b2ed43fe28bee9864c2a3221a6a2b25f90d5de289e9f5fa8c646c6"
   }
 }
