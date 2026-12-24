@@ -332,7 +332,10 @@ select is(pg_temp.q($$select concat_ws('|', schedule, command, active, username,
                      where jobname = 'aiba-cron-history-prune'$$),
   '27 20 * * *|delete from cron.job_run_details where end_time < now() - interval ''7 days''|t|postgres|t',
   'cron aiba-cron-history-prune: 20:27 UTC daily, exact command, active');
-select is(pg_temp.q($$select count(*)::text from cron.job where jobname like 'aiba-%'$$), '3', 'exactly 3 aiba-* cron jobs');
+select is(pg_temp.q($$select count(*)::text || ' ' || coalesce(string_agg(jobname, ',' order by jobname), 'none') from cron.job
+                     where jobname in ('aiba-tally-replica-pull', 'aiba-tally-replica-maintain', 'aiba-cron-history-prune')$$),
+  '3 aiba-cron-history-prune,aiba-tally-replica-maintain,aiba-tally-replica-pull',
+  'the 3 replica cron jobs by name (03 pins its 2 aiba-cdm-* jobs and rejects any other aiba-* job in 06_cdm_shape_test, D3(b))');
 
 -- AC-14: source_dsn reads only tally_% secrets (local: secrets created in this transaction)
 select case when pg_temp.hosted() then skip('hosted: never touches Vault', 1)
