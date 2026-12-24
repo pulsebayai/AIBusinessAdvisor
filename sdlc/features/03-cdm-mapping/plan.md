@@ -117,6 +117,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 ## Deviations from plan
 - Test files: AC-13, AC-11(d) and AC-12(a) are asserted in `06_cdm_fixture_f_test` (where the records first exist) and AC-1's timing in `06_cdm_perf_test`; the spec's map names `06_cdm_job_test`. Same assertions, different file.
 
+- Process (orchestrator): the orchestrator runs the per-step red and green checks and the diff-scope check itself, on its own runs of the commands, instead of dispatching the verifier after each role; the verifier agent runs before each PR. Tests for steps 3 to 5 are written in one batch, because their SQL is fixed in `design/`; the builder still does one step at a time.
+
 ## Session log
 #### planner · intent · 2026-12-24
 - Read: CLAUDE.md (+ product, architecture, roadmap); 02 spec and plan; dev replica counts for Nexa (from 02's session log and the 24 Dec read-only check).
