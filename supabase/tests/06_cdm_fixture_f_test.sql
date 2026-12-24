@@ -17,6 +17,18 @@
 --   type_parent_missing), `src_pull_finished_at`, and `cdm.src_fingerprint(F)`: equal after an unchanged pull, changed
 --   by an update, an insert, a hard delete (stub DML through the admin DSN) and a consent purge; the block ends with
 --   base F landed again under a fresh consent, so later blocks start from a trusted base copy.
+-- Block 3 (plan step 7; red until map_link increment 2): base F mapped (cause new_link) as published by
+--   `cdm.run_mapping('test')`: the 10 cdm.ledger rows with literal class, reserved group, group, opening and closing
+--   (Rent's absent opening = 0, Bharat's absent closing = 0), bill-wise flag and default credit days; AC-5 provenance
+--   (source_system tally, source_record_id = master guid, business and link, source_updated_at = the literal synced_at,
+--   ingested_at = the landing row's); AC-13 id = md5(link_id || '|ledger|' || guid)::uuid; gstin_state null on every
+--   F ledger (A1-1); no `fail` check_issue on base F (AC-7). AC-3: a forced re-run leaves every ledger row untouched
+--   (id and xmin); an edit (variant a1) keeps every id and rewrites only Sales (F). AC-6 issue part for d1-d3 (C3 on
+--   Rent in all 6 ledger areas, class_issue group_cycle / group_missing / reserved_unknown) and h (C1
+--   unreadable_balance on Rent, area other, expected = the filed closing −3,000, actual and difference null):
+--   the run's complete list of `fail` issues (every check, so later checks must stay silent on these variants) and
+--   the C3 / C1 area_check rows per ledger area (A1-3). area_result is not asserted here while P2 placeholders exist
+--   (step 9). The block ends with base F mapped again.
 -- Expected values are literals (spec §Test strategy 2), never computed by cdm.* functions or SQL over cdm or the copy.
 -- Conventions (plan §Steps): stub reset through `tally_source_admin_dsn_ci` first and last (remote writes commit
 -- outside this transaction); the cdm run lock taken at session level before any mapping and released at the end;
@@ -25,7 +37,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): block 1 never touches the stub, so every case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(117);
+select plan(145);
 
 -- Results of block 1 (filled by DO blocks, asserted afterwards) and the base copy snapshot.
 create temp table f_base (k text primary key, c text) on commit drop;
@@ -598,6 +610,199 @@ select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
                     pg_temp.fpdiff(pg_temp.b2('fp6'), pg_temp.b2('fp7'))),
           'ok ok|trusted 1|50|25|48|10|1 master 50 batch, voucher 25 batch, ledger_line 48 batch, inventory_line 10 batch inventory_line,ledger_line,master,voucher',
           'consent granted again: base F is pulled afresh (trusted, literal counts) and the fingerprint moves off the purged value') end;
+
+-- ============================================================================================================
+-- Block 3 (plan step 7): ledgers and classification on base F, AC-3/AC-5/AC-13 for cdm.ledger, AC-6 issue part
+-- for d1-d3 and h. Starts from block 2's end state: base F pulled afresh under a fresh consent, never mapped.
+-- ============================================================================================================
+create function pg_temp.last_map_run() returns bigint language sql stable as $$
+  select coalesce(max(id), 0) from cdm.mapping_run where trigger = 'test' $$;
+
+-- One run_mapping('test', p_force): '<returned>|<status of the run it recorded, or norun>|<link status:cause, or none>'.
+create function pg_temp.map_f(p_force boolean) returns text language plpgsql as $$
+declare v_before bigint := pg_temp.last_map_run(); v_after bigint; r text; st text; l text;
+begin
+  r := pg_temp.q(format('select cdm.run_mapping(%L, %L)', 'test', p_force));
+  v_after := pg_temp.last_map_run();
+  if v_after = v_before then
+    return coalesce(r, 'NULL') || '|norun|none';
+  end if;
+  select status into st from cdm.mapping_run where id = v_after;
+  select coalesce(string_agg(lr.status || ':' || lr.cause, ','), 'none') into l
+    from cdm.mapping_link_run lr where lr.run_id = v_after and lr.link_id = 'd6000000-0000-4000-8000-000000000006';
+  return coalesce(r, 'NULL') || '|' || st || '|' || l;
+end $$;
+
+-- F's cdm.ledger rows in guid order: name | class | reserved | group | class_issue | opening | closing | bill-wise | days | gstin.
+create function pg_temp.ledgers() returns text language sql as $$
+  select pg_temp.q($q$select count(*) || E'\n' || coalesce(string_agg(concat_ws(' | ', name, coalesce(account_class, 'NULL'),
+      coalesce(reserved_group, 'NULL'), coalesce(group_name, 'NULL'), coalesce(class_issue, 'NULL'), coalesce(opening_balance::text, 'NULL'),
+      coalesce(tally_closing_balance::text, 'NULL'), is_bill_wise::text, coalesce(default_credit_days::text, 'NULL'), coalesce(gstin_state, 'NULL')),
+      E'\n' order by source_record_id), '')
+    from cdm.ledger where link_id = 'd6000000-0000-4000-8000-000000000006'$q$) $$;
+
+create function pg_temp.base_ledgers() returns text language sql immutable as $$
+  select concat_ws(E'\n', '10',
+    'Sales (F) | sales | Sales Accounts | Sales Accounts | NULL | 0.0000 | 24000.0000 | false | NULL | NULL',
+    'Purchase (F) | purchase | Purchase Accounts | Purchase Accounts | NULL | 0.0000 | -18000.0000 | false | NULL | NULL',
+    'Bank (F) | bank | Bank Accounts | Bank Accounts | NULL | -100000.0000 | -113000.0000 | false | NULL | NULL',
+    'Cash (F) | cash | Cash-in-Hand | Cash-in-Hand | NULL | -10000.0000 | -10500.0000 | false | NULL | NULL',
+    'Rent (F) | indirect_expense | Indirect Expenses | Indirect Expenses | NULL | 0.0000 | -3000.0000 | false | NULL | NULL',
+    'Capital (F) | capital | Capital Account | Capital Account | NULL | 115000.0000 | 118000.0000 | false | NULL | NULL',
+    'Asha Traders (F) | customer | Sundry Debtors | Walk-in Retail (F) | NULL | 0.0000 | -3000.0000 | true | 30 | NULL',
+    'Bharat Stores (F) | customer | Sundry Debtors | Customers (F) | NULL | 0.0000 | 0.0000 | true | NULL | NULL',
+    'Chand Supplies (F) | supplier | Sundry Creditors | Sundry Creditors | NULL | 0.0000 | 13000.0000 | true | 45 | NULL',
+    'Dev Kirana (F) | customer | Sundry Debtors | Customers (F) | NULL | -5000.0000 | -7500.0000 | false | NULL | NULL') $$;
+
+-- 'guid=id:xmin' per ledger (p_xmin) or 'guid=id' (ids only).
+create function pg_temp.ledger_ids(p_xmin boolean) returns text language sql as $$
+  select pg_temp.q(format($q$select string_agg(source_record_id || '=' || id || case when %L then ':' || xmin::text else '' end, ',' order by source_record_id)
+                             from cdm.ledger where link_id = 'd6000000-0000-4000-8000-000000000006'$q$, p_xmin)) $$;
+
+-- Every `fail` check_issue of the latest test run for F: area check issue subject_kind subject_id subject_name expected actual difference;
+-- 'no mapped run' unless that run mapped F (so 'none' is never vacuous).
+create function pg_temp.fails() returns text language sql as $$
+  select case when not exists (select from cdm.mapping_link_run lr where lr.run_id = pg_temp.last_map_run()
+                                  and lr.link_id = 'd6000000-0000-4000-8000-000000000006' and lr.status = 'mapped') then 'no mapped run' else
+  pg_temp.q($q$select coalesce(string_agg(concat_ws(' ', i.area, i.check_code, i.issue_code, i.subject_kind, coalesce(i.subject_record_id, 'NULL'),
+      coalesce(i.subject_name, 'NULL'), coalesce(i.expected::text, 'NULL'), coalesce(i.actual::text, 'NULL'), coalesce(i.difference::text, 'NULL')),
+      E'\n' order by i.area, i.check_code, i.subject_record_id, i.issue_code), 'none')
+    from cdm.check_issue i where i.run_id = pg_temp.last_map_run() and i.link_id = 'd6000000-0000-4000-8000-000000000006' and i.severity = 'fail'$q$) end $$;
+
+-- The latest test run's area_check rows of one check code for F: area:checked/failed/passed/abs_difference.
+create function pg_temp.checks(p_code text) returns text language sql as $$
+  select pg_temp.q(format($q$select coalesce(string_agg(area || ':' || checked_count || '/' || failed_count || '/' || passed::text || '/'
+                                                      || coalesce(abs_difference::text, 'NULL'), ' ' order by area), 'none')
+                             from cdm.area_check where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'
+                              and check_code = %L$q$, p_code)) $$;
+
+create function pg_temp.rent() returns text language sql as $$
+  select pg_temp.q($q$select concat_ws(' | ', coalesce(account_class, 'NULL'), coalesce(class_issue, 'NULL'), coalesce(reserved_group, 'NULL'),
+      coalesce(group_name, 'NULL'), coalesce(opening_balance::text, 'NULL'), coalesce(tally_closing_balance::text, 'NULL'))
+    from cdm.ledger where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-led-05'$q$) $$;
+
+create temp table f_b3 (k text primary key, v text) on commit drop;
+
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.map_f(false), 'ok|ok|mapped:new_link', 'block 3: base F (pulled, never mapped) is mapped by run_mapping(''test''), cause new_link') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.ledgers(), pg_temp.base_ledgers(),
+          'base F: 10 cdm.ledger rows with class, reserved group, group, opening, closing (Rent opening and Bharat closing absent = 0), bill-wise, credit days') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(concat_ws(' ', l.source_record_id, l.source_system,
+            (l.business_id = 'b6000000-0000-4000-8000-000000000006')::text, (l.link_id = 'd6000000-0000-4000-8000-000000000006')::text,
+            to_char(l.source_updated_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+            (l.ingested_at = (select m.ingested_at from src_tally.master m where m.source_company_id = '5c000000-0000-4000-8000-000000000006'
+                                and m.guid = l.source_record_id))::text), E'\n' order by l.source_record_id)
+          from cdm.ledger l where l.link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+     concat_ws(E'\n',
+       'f-led-01 tally true true 2026-12-23 12:30:21 true', 'f-led-02 tally true true 2026-12-23 12:30:22 true',
+       'f-led-03 tally true true 2026-12-23 12:30:23 true', 'f-led-04 tally true true 2026-12-23 12:30:24 true',
+       'f-led-05 tally true true 2026-12-23 12:30:25 true', 'f-led-06 tally true true 2026-12-23 12:30:26 true',
+       'f-led-07 tally true true 2026-12-23 12:30:27 true', 'f-led-08 tally true true 2026-12-23 12:30:28 true',
+       'f-led-09 tally true true 2026-12-23 12:30:29 true', 'f-led-10 tally true true 2026-12-23 12:30:30 true'),
+     'AC-5 ledger: source_system tally, source_record_id = master guid, business and link of F, source_updated_at = the master''s synced_at, ingested_at = the landing row''s') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select count(*) filter (where id = md5('d6000000-0000-4000-8000-000000000006' || '|' || 'ledger' || '|' || source_record_id)::uuid)
+                         || '/' || count(*) from cdm.ledger where link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+          '10/10', 'AC-13 ledger: every id = md5(link_id || ''|ledger|'' || master guid)::uuid') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select count(*) filter (where gstin_state is null) || '/' || count(*) from cdm.ledger
+                       where link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+          '10/10', 'A1-1: gstin_state is null on every F ledger (F has no PARTYGSTIN_STATE key)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.fails(), 'none', 'AC-7: the base F mapping raises no fail issue') end;
+
+do $$ begin
+  if not pg_temp.hosted() then insert into f_b3 values ('ids_xmin', pg_temp.ledger_ids(true)), ('ids', pg_temp.ledger_ids(false)); end if;
+end $$;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.map_f(true), 'ok|ok|mapped:forced', 'AC-3: a forced re-run on the unchanged copy') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is((pg_temp.ledger_ids(true) = (select v from f_b3 where k = 'ids_xmin'))::text || ' ' || pg_temp.ledgers(),
+          'true ' || pg_temp.base_ledgers(), 'AC-3/AC-13: after the forced re-run every ledger keeps its id and xmin (no write) and its values') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('a1') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'an edit at the source (a1: Sales (F) CLOSINGBALANCE 24000.01) is pulled and mapped, cause changed') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is((pg_temp.ledger_ids(false) = (select v from f_b3 where k = 'ids'))::text || ' '
+          || pg_temp.q($q$select coalesce(string_agg(l.source_record_id, ',' order by l.source_record_id), 'none') from cdm.ledger l
+                         where l.link_id = 'd6000000-0000-4000-8000-000000000006'
+                           and l.source_record_id || '=' || l.id || ':' || l.xmin::text <> all (string_to_array((select v from f_b3 where k = 'ids_xmin'), ','))$q$)
+          || ' ' || pg_temp.q($q$select tally_closing_balance::text from cdm.ledger where link_id = 'd6000000-0000-4000-8000-000000000006'
+                                  and source_record_id = 'f-led-01'$q$),
+          'true f-led-01 24000.0100', 'AC-13/AC-3: after the edit every id is unchanged and only Sales (F) was rewritten (closing 24,000.01)') end;
+
+-- AC-6 issue part: d1-d3 (C3 on Rent, all 6 ledger areas) and h (C1 unreadable_balance on Rent, area other)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('d1') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'd1 (Rent under Loop A (F)) pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.rent(), 'NULL | group_cycle | NULL | Loop A (F) | 0.0000 | -3000.0000', 'd1: Rent (F) is unclassified, class_issue group_cycle') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.fails(), concat_ws(E'\n',
+            'bills C3 group_cycle ledger f-led-05 Rent (F) NULL NULL NULL', 'cash_bank C3 group_cycle ledger f-led-05 Rent (F) NULL NULL NULL',
+            'other C3 group_cycle ledger f-led-05 Rent (F) NULL NULL NULL', 'party_balances C3 group_cycle ledger f-led-05 Rent (F) NULL NULL NULL',
+            'purchases C3 group_cycle ledger f-led-05 Rent (F) NULL NULL NULL', 'sales C3 group_cycle ledger f-led-05 Rent (F) NULL NULL NULL'),
+          'AC-6 d1: the only fail issues are C3 group_cycle naming Rent (F) in each of the 6 ledger areas (count-only: no figures)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.checks('C3'), 'bills:1/1/false/NULL cash_bank:1/1/false/NULL other:1/1/false/NULL party_balances:1/1/false/NULL '
+                                'purchases:1/1/false/NULL sales:1/1/false/NULL',
+          'AC-6 d1: area_check C3 in each ledger area: 1 checked, 1 failed, not passed, no rupee difference') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('d2') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'd2 (Rent under Orphan Group (F)) pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.rent(), 'NULL | group_missing | NULL | Orphan Group (F) | 0.0000 | -3000.0000', 'd2: Rent (F) is unclassified, class_issue group_missing') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.fails(), concat_ws(E'\n',
+            'bills C3 group_missing ledger f-led-05 Rent (F) NULL NULL NULL', 'cash_bank C3 group_missing ledger f-led-05 Rent (F) NULL NULL NULL',
+            'other C3 group_missing ledger f-led-05 Rent (F) NULL NULL NULL', 'party_balances C3 group_missing ledger f-led-05 Rent (F) NULL NULL NULL',
+            'purchases C3 group_missing ledger f-led-05 Rent (F) NULL NULL NULL', 'sales C3 group_missing ledger f-led-05 Rent (F) NULL NULL NULL'),
+          'AC-6 d2: the only fail issues are C3 group_missing naming Rent (F) in each of the 6 ledger areas') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.checks('C3'), 'bills:1/1/false/NULL cash_bank:1/1/false/NULL other:1/1/false/NULL party_balances:1/1/false/NULL '
+                                'purchases:1/1/false/NULL sales:1/1/false/NULL',
+          'AC-6 d2: area_check C3 in each ledger area: 1 checked, 1 failed') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('d3') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'd3 (Rent under Odd Reserved (F)) pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.rent(), 'NULL | reserved_unknown | NULL | Odd Reserved (F) | 0.0000 | -3000.0000', 'd3: Rent (F) is unclassified, class_issue reserved_unknown') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.fails(), concat_ws(E'\n',
+            'bills C3 reserved_unknown ledger f-led-05 Rent (F) NULL NULL NULL', 'cash_bank C3 reserved_unknown ledger f-led-05 Rent (F) NULL NULL NULL',
+            'other C3 reserved_unknown ledger f-led-05 Rent (F) NULL NULL NULL', 'party_balances C3 reserved_unknown ledger f-led-05 Rent (F) NULL NULL NULL',
+            'purchases C3 reserved_unknown ledger f-led-05 Rent (F) NULL NULL NULL', 'sales C3 reserved_unknown ledger f-led-05 Rent (F) NULL NULL NULL'),
+          'AC-6 d3: the only fail issues are C3 reserved_unknown naming Rent (F) in each of the 6 ledger areas') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.checks('C3'), 'bills:1/1/false/NULL cash_bank:1/1/false/NULL other:1/1/false/NULL party_balances:1/1/false/NULL '
+                                'purchases:1/1/false/NULL sales:1/1/false/NULL',
+          'AC-6 d3: area_check C3 in each ledger area: 1 checked, 1 failed') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('h') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'h (Rent OPENINGBALANCE "1,000.00") pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.rent(), 'indirect_expense | NULL | Indirect Expenses | Indirect Expenses | NULL | -3000.0000',
+          'h: Rent (F) stays classified; its unreadable opening is stored as null, never 0') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.fails(), 'other C1 unreadable_balance ledger f-led-05 Rent (F) -3000.0000 NULL NULL',
+          'AC-6 h: the only fail issue is C1 unreadable_balance on Rent (F) in other: expected = filed closing −3,000, actual and difference null') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.checks('C1'), 'bills:0/0/true/NULL cash_bank:2/0/true/NULL other:2/1/false/NULL party_balances:4/0/true/NULL '
+                                'purchases:1/0/true/NULL sales:1/0/true/NULL',
+          'AC-6 h: area_check C1 per ledger area (classified ledgers: sales 1, purchases 1, party 4, bills 0, cash_bank 2, other 2); only other fails') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('base') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'base F loaded, pulled and mapped again') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.fails() || E'\n' || pg_temp.ledgers(), 'none' || E'\n' || pg_temp.base_ledgers(),
+          'back on base F: no fail issue and the 10 ledgers as in the oracle') end;
 
 -- ============================================================================================================
 -- Unknown variants; reset() leaves no F row
