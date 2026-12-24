@@ -1,4 +1,4 @@
-# TEMPORARY diagnostic (not for main): build a release APK locally and capture the startup crash log
+# TEMPORARY diagnostic (not for main): run the EAS-built dev APK and capture the startup crash log
 # on an Android 11 emulator. No secrets; fake Supabase values (startup only, no sign-in).
 name: Diag Android startup
 
@@ -22,21 +22,8 @@ jobs:
       EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - run: npm ci
-      - name: Prebuild
-        working-directory: apps/mobile
-        run: npx expo prebuild --platform android --no-install
-      - name: Assemble release (x86_64 only)
-        working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Download EAS APK
+        run: curl -fsSL -o eas.apk "https://expo.dev/artifacts/eas/CBERZFUMZtqXBeh-bclhskEGJSxe4X7uKixYtVk_jMM.apk" && ls -la eas.apk && unzip -l eas.apk | grep -E "lib/.*/libhermes|lib/.*/libreactnative" | head
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -50,9 +37,14 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            adb install -r eas.apk
             adb logcat -c
             adb shell monkey -p ai.business.advisor -c android.intent.category.LAUNCHER 1
             sleep 30
-            adb logcat -d -v brief AndroidRuntime:E ReactNativeJS:V ReactNative:V ReactHost:V libc:F DEBUG:F Sentry:V expo:V *:S | tail -200
-            adb shell pidof ai.business.advisor || echo "APP NOT RUNNING (crashed)"
+            echo "=== LAUNCH 1 ==="; adb logcat -d -v brief '*:E' ReactNativeJS:V ReactNative:V Sentry:V expo:V EXUpdates:V | grep -v -E "^E/(netmgr|wifi|Wifi|cutils|ExoPlayer|bt|Bluetooth)" | tail -150
+            adb shell pidof ai.business.advisor || echo "APP NOT RUNNING after launch 1"
+            adb shell am force-stop ai.business.advisor; adb logcat -c
+            adb shell monkey -p ai.business.advisor -c android.intent.category.LAUNCHER 1
+            sleep 30
+            echo "=== LAUNCH 2 ==="; adb logcat -d -v brief '*:E' ReactNativeJS:V ReactNative:V Sentry:V expo:V EXUpdates:V | grep -v -E "^E/(netmgr|wifi|Wifi|cutils|ExoPlayer|bt|Bluetooth)" | tail -150
+            adb shell pidof ai.business.advisor || echo "APP NOT RUNNING after launch 2"
