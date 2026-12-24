@@ -1,5 +1,5 @@
 # Spec: 01b regression kit
-Intent: ./intent.md (approved 2026-12-20) · Status: approved (Raja, 2026-12-20; D1–D8 resolved, see "Spec decisions"; Maestro/native ACs moved to 01c; amendments A1–A9 2026-12-20, A10–A13 2026-12-21 (A13 approved by Raja 2026-12-21), A14 2026-12-22 (proposed), see "Amendments") · Date: 2026-12-20 · Needs: **architecture lock** (held by 01b since PR #9) · Schema lock: **not needed** (no migration; see Data model changes)
+Intent: ./intent.md (approved 2026-12-20) · Status: **shipped 2026-12-24** (A14 approved by Raja via PR #17, A15 via PR #18; AC-12 met under Raja's one-green-nightly rule of 2026-12-22, see plan Deviations; AC-39 PASS 2026-12-24) · approved (Raja, 2026-12-20; D1–D8 resolved, see "Spec decisions"; Maestro/native ACs moved to 01c; amendments A1–A9 2026-12-20, A10–A13 2026-12-21 (A13 approved by Raja 2026-12-21), A14 2026-12-22 (proposed), see "Amendments") · Date: 2026-12-20 · Needs: **architecture lock** (held by 01b since PR #9) · Schema lock: **not needed** (no migration; see Data model changes)
 Architect draft: technical sections and the gate ACs. Designer and tester sections are stubs to fill. Confidence tags: [Certain] checked in this repo or with the pinned tool; [Likely] documented behaviour not run here; [Uncertain] needs a proof or a decision.
 
 ## User stories & acceptance criteria
