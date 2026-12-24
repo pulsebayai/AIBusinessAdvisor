@@ -71,7 +71,7 @@ language sql stable security invoker set search_path = '' as $$
   select f.id, f.q, c.cost,
          case when f.costing_supported and f.q = 0 then 0 else round(f.q * c.cost, 2) end
     from f cross join lateral (
-      select case when f.costing_supported and f.in_q > 0 then f.in_v / f.in_q end as cost) c $$;
+      select case when f.costing_supported and f.in_q > 0 and f.in_v >= 0 then f.in_v / f.in_q end as cost) c $$;
 revoke execute on function cdm.item_valuation(uuid, date) from public, anon, authenticated, service_role;
 grant execute on function cdm.item_valuation(uuid, date) to cdm_mapper;   -- owner postgres, invoker; 04 grants metrics_job
 
@@ -479,7 +479,7 @@ begin
     -- Stock movements (spec §Stock): inventory lines of stock-moving vouchers (not cancelled, optional or deleted)
     -- with an amount other than 0. Direction only from the amount's sign (< 0 into stock); quantity = sign × |qty|,
     -- value = −amount. An unknown or ambiguous item is kept with item_id null (S1). Lines without an amount or a
-    -- quantity are not stored (S3).
+    -- quantity, or with an amount of more than 4 decimals (never stored rounded, A1-17(d)), are not stored (S3).
     execute 'create temp table aiba_cdm_stock_movement (like cdm.stock_movement) on commit drop';
     execute format($q$insert into %1$s.aiba_cdm_stock_movement (id, business_id, link_id, source_system, source_record_id,
         ingested_at, source_updated_at, voucher_id, line_no, date, item_name, item_id, movement_kind, quantity, value, unit,
@@ -493,7 +493,8 @@ begin
                   when 'Material In' then 'material_in' when 'Material Out' then 'material_out' when 'Journal' then 'journal' end,
              case when s.amount < 0 then abs(s.quantity) else - abs(s.quantity) end, - s.amount, s.unit, s.godown
         from %1$s.aiba_cdm_si s
-       where s.moves and s.amount is not null and s.amount <> 0 and s.quantity is not null$q$, v_tmp)
+       where s.moves and s.amount is not null and s.amount <> 0 and s.amount = round(s.amount, 4)
+         and s.quantity is not null$q$, v_tmp)
       using p_link_id, v_business;
 
     -- 5. Publish. Deletes first (children first: bill_allocation, voucher_line, voucher, bill, ledger), then upserts
@@ -881,16 +882,18 @@ begin
         from u join %1$s.aiba_cdm_si s on s.item_id = u.id
        where u.simple and s.moves and nullif(btrim(s.unit), '') is not null and btrim(s.unit) <> u.base_unit$q$, v_tmp)
       using p_link_id;
-    -- S3 movement_value: each inventory line of a stock-moving voucher: amount not null and not 0 (and a quantity).
+    -- S3 movement_value: each inventory line of a stock-moving voucher: amount not null, not 0 and with at most 4
+    -- decimals (A1-17(d)), and a quantity.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
       select 'S3', 'stock', s.k from %1$s.aiba_cdm_si s where s.moves$q$, v_tmp);
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, detail)
       select 'S3', 'stock', 'fail', 'movement_value', 'stock_movement', s.k, s.k, s.stock_item,
              jsonb_build_object('voucher_number', s.voucher_number, 'line_no', s.line_no,
-                                'field', case when s.amount is null or s.amount = 0 then 'amount' else 'quantity' end)
+                                'field', case when s.amount is null or s.amount = 0 or s.amount <> round(s.amount, 4)
+                                              then 'amount' else 'quantity' end)
         from %1$s.aiba_cdm_si s
-       where s.moves and (s.amount is null or s.amount = 0 or s.quantity is null)$q$, v_tmp);
+       where s.moves and (s.amount is null or s.amount = 0 or s.amount <> round(s.amount, 4) or s.quantity is null)$q$, v_tmp);
     -- S5 voucher_kind: inventory lines on Physical Stock (voucher_kind) or on Receipt, Payment, Contra, Payroll
     -- (unexpected_inventory), not cancelled or optional (failing lines only).
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
@@ -933,10 +936,14 @@ begin
        where i.link_id = $1
          and (i.opening_qty is null or i.tally_closing_qty is null or i.tally_closing_qty <> i.opening_qty + coalesce(t.q, 0))$q$, v_tmp)
       using p_link_id;
-    -- S7 stock_value: one subject, the business. Computed value = cdm.item_valuation(link, 'infinity') (an item with
-    -- no value and quantity 0 counts 0); pass iff |Σ filed − Σ computed| <= round(0.005 × |Σ filed|, 2), or both 0
-    -- when the filed total is 0. An unknown side (an unreadable value, an item with quantity but no value) fails with
-    -- that side and the difference null. A supported item with quantity and no cost basis also gets no_cost_basis.
+    -- S7 stock_value: one subject, the business. Computed value per item = cdm.item_valuation(link, 'infinity'); an
+    -- item with no value and quantity 0 counts 0, unless its opening value is unreadable (null): such an item has no
+    -- computed value even when it ends at quantity 0 (A1-17(a)). expected / actual = the totals of the filed and the
+    -- computed values, difference = expected − actual. An unknown side (an unreadable value, an item without a
+    -- computed value) fails with that side and the difference null (unreadable_balance when an opening or filed value
+    -- is unreadable, else stock_value). Otherwise the compared amount (A1-17(b), marked below) must be
+    -- <= round(0.005 × |Σ filed|, 2), or 0 when the filed total is 0. detail names at most 50 items without a value
+    -- plus their count (A1-17(e)). A supported item with quantity and no cost basis also gets no_cost_basis.
     execute format($q$create temp table aiba_cdm_val on commit drop as
       select v.item_id, v.qty, v.unit_cost, v.value from cdm.item_valuation($1, 'infinity') v$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key) values ('S7', 'stock', 'business')$q$, v_tmp);
@@ -948,25 +955,41 @@ begin
        where i.costing_supported and v.qty <> 0 and v.unit_cost is null and i.opening_value is not null$q$, v_tmp);
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, expected, actual, difference, detail)
-      with t as (
-        select count(*) as n, sum(i.tally_closing_value) as e, count(*) filter (where i.tally_closing_value is null) as e_null,
-               sum(case when v.value is null and v.qty = 0 then 0 else v.value end) as a,
-               count(*) filter (where v.value is null and v.qty is distinct from 0) as a_null,
-               count(*) filter (where i.opening_value is null or i.tally_closing_value is null) as unreadable,
-               coalesce(jsonb_agg(left(i.name, 64) order by i.name) filter (where v.value is null and v.qty is distinct from 0
-                                                                            or i.tally_closing_value is null), '[]'::jsonb) as names
+      with p as (   -- per item: filed value e, computed value a (null = unknown)
+        select i.name, i.opening_value, i.tally_closing_value as e,
+               case when i.opening_value is null then null
+                    when v.value is null and v.qty = 0 then 0 else v.value end as a
           from %1$s.aiba_cdm_p_item i left join %1$s.aiba_cdm_val v on v.item_id = i.id
          where i.link_id = $1),
+      t as (
+        select count(*) as n, sum(p.e) as e, count(*) filter (where p.e is null) as e_null,
+               sum(p.a) as a, count(*) filter (where p.a is null) as a_null,
+               count(*) filter (where p.opening_value is null or p.e is null) as unreadable,
+               case when count(*) filter (where p.e is null or p.a is null) = 0 then coalesce(sum(abs(p.e - p.a)), 0) end
+                 as sum_abs,
+               count(*) filter (where p.a is null or p.e is null) as nv_n,
+               array_agg(left(p.name, 64) order by p.name) filter (where p.a is null or p.e is null) as nv
+          from p),
       c as (
         select t.*, case when t.e_null > 0 then null else coalesce(t.e, 0) end as ev,
                case when t.a_null > 0 then null else coalesce(t.a, 0) end as av
-          from t)
-      select 'S7', 'stock', 'fail', case when c.unreadable > 0 then 'unreadable_balance' else 'stock_value' end, 'company',
-             'business', null, null, c.ev, c.av, c.ev - c.av,
-             jsonb_build_object('tolerance', round(0.005 * abs(c.ev), 2), 'items', c.n, 'items_without_value', c.names)
-        from c
-       where c.ev is null or c.av is null
-          or case when c.ev = 0 then c.av <> 0 else abs(c.ev - c.av) > round(0.005 * abs(c.ev), 2) end$q$, v_tmp)
+          from t),
+      k as (
+        select c.*, round(0.005 * abs(c.ev), 2) as tol,
+               -- ===== A1-17(b) PENDING RAJA'S DECISION: the compared amount. =====================================
+               -- New rule (recommended, built): Σ over items of |filed − computed|, so item errors cannot cancel out.
+               -- Old rule, if Raja keeps it: `abs(c.ev - c.av)` here, and drop 'sum_abs_difference' from detail below.
+               c.sum_abs as cmp
+               -- ===== end of A1-17(b) ================================================================================
+          from c)
+      select 'S7', 'stock', 'fail', case when k.unreadable > 0 then 'unreadable_balance' else 'stock_value' end, 'company',
+             'business', null, null, k.ev, k.av, k.ev - k.av,
+             jsonb_build_object('tolerance', k.tol, 'items', k.n, 'sum_abs_difference', k.sum_abs,   -- A1-17(b)
+                                'items_without_value', coalesce(to_jsonb(k.nv[1:50]), '[]'::jsonb),
+                                'items_without_value_count', k.nv_n)
+        from k
+       where k.ev is null or k.av is null
+          or case when k.ev = 0 then k.cmp <> 0 else k.cmp > k.tol end$q$, v_tmp)
       using p_link_id;
 
     -- 7. Guard: every pull that writes this company updates replica_state in the same transaction, so an unchanged
