@@ -11,6 +11,12 @@
 --   leaves the other stub companies untouched; an unknown or null variant raises 22023 and changes nothing;
 --   `reset()` leaves no F row in any source table (and reloads A). PII: tests/fixtures/pii-scan.test.ts (existing)
 --   scans fixture-f.sql.
+-- Block 2 (plan step 4; red until M10 part 1a): on the pulled base F, as cdm_mapper: the read API counts, AC-14
+--   `cdm.classify_groups(F)` and `cdm.classify_voucher_types(F)` row by row (renamed predefined group, 4-deep chain,
+--   group_cycle, group_missing, reserved_unknown, no_reserved_ancestor, duplicate_group; custom type 2 deep, no_base,
+--   type_parent_missing), `src_pull_finished_at`, and `cdm.src_fingerprint(F)`: equal after an unchanged pull, changed
+--   by an update, an insert, a hard delete (stub DML through the admin DSN) and a consent purge; the block ends with
+--   base F landed again under a fresh consent, so later blocks start from a trusted base copy.
 -- Expected values are literals (spec §Test strategy 2), never computed by cdm.* functions or SQL over cdm or the copy.
 -- Conventions (plan §Steps): stub reset through `tally_source_admin_dsn_ci` first and last (remote writes commit
 -- outside this transaction); the cdm run lock taken at session level before any mapping and released at the end;
@@ -19,7 +25,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): block 1 never touches the stub, so every case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(105);
+select plan(117);
 
 -- Results of block 1 (filled by DO blocks, asserted afterwards) and the base copy snapshot.
 create temp table f_base (k text primary key, c text) on commit drop;
@@ -395,6 +401,203 @@ select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
   else is(s.diff || ' => ' || s.probe, s.expected, format('%s: only %s differs from base, planted value landed', s.variant, s.diff_expected)) end
   from (select c.ord, c.variant, r.diff, r.probe, c.diff as diff_expected, c.diff || ' => ' || c.probe as expected
           from f_case c left join f_result r on r.ord = c.ord order by c.ord) s;
+
+-- ============================================================================================================
+-- Block 2 (plan step 4): classification (AC-14) and change detection (spec §Change detection) on the pulled base F
+-- (the last row of block 1 reloaded and pulled base F). The read API and classify_* are called as cdm_mapper, the
+-- role map_link runs as. Expected rows are the oracle's literals (fixture-f.sql header):
+--   groups: the 10 predefined (name = reserved name) classify by their own reserved name; Customers (F) is the
+--     renamed Sundry Debtors → customer; Retail Customers (F) and Walk-in Retail (F) (the 4-deep chain) → customer
+--     via Sundry Debtors; Loop A/B (F) group_cycle; Orphan Group (F) group_missing; Odd Reserved (F)
+--     reserved_unknown; Top Custom (F) no_reserved_ancestor; the two Twin Group (F) one row, duplicate_group.
+--   voucher types: the 14 predefined are their own base; Retail Sale (F) → Sales and Counter Sale (F) → Sales (custom,
+--     2 deep); Loop Type (F) no_base (its own parent); Lost Type (F) type_parent_missing.
+--   fingerprint: = (count, max batch_id) per master, voucher, ledger_line, inventory_line; equal after an unchanged
+--     pull; changes on a stub update (master), insert (voucher), hard delete (voucher + its ledger lines) and purge
+--     (all 4 = [0, null]); the restore and re-grant steps leave base F landed with open consent for later blocks.
+-- ============================================================================================================
+create function pg_temp.as_role(p_role text, p_sql text) returns text language plpgsql as $$
+declare r text;
+begin
+  execute format('set local role %I', p_role);
+  execute p_sql into r;
+  reset role;
+  return coalesce(r, 'NULL');
+exception when others then
+  reset role;
+  return 'ERROR ' || sqlstate;
+end $$;
+
+create function pg_temp.fp() returns text language sql as $$
+  select pg_temp.as_role('cdm_mapper', $q$select cdm.src_fingerprint('5c000000-0000-4000-8000-000000000006')::text$q$) $$;
+
+-- Components (sorted) whose value differs between two fingerprints; 'none' if equal; 'ERROR' if either is unreadable.
+create function pg_temp.fpdiff(a text, b text) returns text language plpgsql as $$
+declare r text;
+begin
+  select coalesce(string_agg(k, ',' order by k), 'none') into r
+    from unnest(array['inventory_line', 'ledger_line', 'master', 'voucher']) k
+   where (a::jsonb -> k) is distinct from (b::jsonb -> k);
+  return r;
+exception when others then
+  return 'ERROR';
+end $$;
+
+-- '<component> <count> <batch|null>' for the 4 components in fixed order.
+create function pg_temp.fpshape(a text) returns text language plpgsql as $$
+declare r text;
+begin
+  select string_agg(k || ' ' || coalesce(a::jsonb -> k ->> 0, 'missing') || ' '
+                    || case when a::jsonb -> k ->> 1 is null then 'null' else 'batch' end, ', ' order by o) into r
+    from unnest(array['master', 'voucher', 'ledger_line', 'inventory_line']) with ordinality u(k, o);
+  return r;
+exception when others then
+  return 'unreadable: ' || coalesce(a, 'NULL');
+end $$;
+
+-- The latest replica run id, for "the max batch_id is the run that just wrote".
+create function pg_temp.last_run() returns text language sql as $$ select max(id)::text from src_tally.replica_run $$;
+
+create temp table f_b2 (k text primary key, v text) on commit drop;
+
+do $$ begin
+  if not pg_temp.hosted() then
+    insert into f_b2 values
+      ('read', pg_temp.as_role('cdm_mapper', $q$select concat_ws('|',
+          (select count(*) from cdm.src_masters('5c000000-0000-4000-8000-000000000006')),
+          (select count(*) from cdm.src_vouchers('5c000000-0000-4000-8000-000000000006')),
+          (select count(*) from cdm.src_ledger_lines('5c000000-0000-4000-8000-000000000006')),
+          (select count(*) from cdm.src_inventory_lines('5c000000-0000-4000-8000-000000000006')),
+          (select count(*) from cdm.src_masters('5c000000-0000-4000-8000-0000000000ff')))$q$)),
+      ('groups', pg_temp.as_role('cdm_mapper', $q$select string_agg(concat_ws(' | ', group_name, coalesce(reserved_group, 'NULL'),
+          coalesce(account_class, 'NULL'), coalesce(class_issue, 'NULL')), E'\n' order by group_name collate "C")
+          from cdm.classify_groups('5c000000-0000-4000-8000-000000000006')$q$)),
+      ('types', pg_temp.as_role('cdm_mapper', $q$select string_agg(concat_ws(' | ', voucher_type, coalesce(base_type, 'NULL'),
+          coalesce(type_issue, 'NULL')), E'\n' order by voucher_type collate "C")
+          from cdm.classify_voucher_types('5c000000-0000-4000-8000-000000000006')$q$)),
+      ('finished', pg_temp.as_role('cdm_mapper', format($q$select concat_ws('|',
+          cdm.src_pull_finished_at(%s, 'd6000000-0000-4000-8000-000000000006') is not distinct from %L::timestamptz,
+          cdm.src_pull_finished_at(%s, 'd6000000-0000-4000-8000-000000000006') is not null,
+          coalesce(cdm.src_pull_finished_at(0, 'd6000000-0000-4000-8000-000000000006')::text, 'NULL'))$q$,
+          pg_temp.last_run(), (select finished_at from src_tally.replica_company_run where link_id = 'd6000000-0000-4000-8000-000000000006'
+                                 and run_id = pg_temp.last_run()::bigint), pg_temp.last_run())));
+    -- fingerprint: base, then an unchanged pull
+    insert into f_b2 values ('fp0', pg_temp.fp());
+    insert into f_b2 values ('pull1', pg_temp.pull());
+    insert into f_b2 values ('fp1', pg_temp.fp());
+    -- update at the stub: Sales (F) CLOSINGBALANCE
+    insert into f_b2 values ('dml2', pg_temp.src($q$with u as (update public.tally_masters set data = jsonb_set(data, '{CLOSINGBALANCE}', '"24000.01"')
+        where company_id = '5c000000-0000-4000-8000-000000000006' and guid = 'f-led-01' returning 1) select count(*)::text from u$q$));
+    insert into f_b2 values ('pull2', pg_temp.pull());
+    insert into f_b2 values ('run2', pg_temp.last_run());
+    insert into f_b2 values ('fp2', pg_temp.fp());
+    -- insert at the stub: a voucher V26 without lines
+    insert into f_b2 values ('dml3', pg_temp.src($q$with i as (insert into public.tally_vouchers (id, company_id, user_id, guid, voucher_type,
+        voucher_number, date, party_ledger, amount, narration, alter_id, is_cancelled, is_optional, is_deleted, data, synced_at)
+        values ('5e000006-0000-4000-8000-000000000026', '5c000000-0000-4000-8000-000000000006', '5b000006-0000-4000-8000-000000000000',
+                'f-vch-026', 'Sales', 'F/26', date '2026-12-21', null, 100.00, null, 6026, false, false, false,
+                '{"BASEVOUCHERTYPE": "Sales"}', timestamptz '2026-12-24 10:00:00+05:30') returning 1) select count(*)::text from i$q$));
+    insert into f_b2 values ('pull3', pg_temp.pull());
+    insert into f_b2 values ('run3', pg_temp.last_run());
+    insert into f_b2 values ('fp3', pg_temp.fp());
+    -- hard delete at the stub: V16 and (cascade) its 2 ledger lines
+    insert into f_b2 values ('dml4', pg_temp.src($q$with d as (delete from public.tally_vouchers where id = '5e000006-0000-4000-8000-000000000016'
+        returning 1) select count(*)::text from d$q$));
+    insert into f_b2 values ('pull4', pg_temp.pull());
+    insert into f_b2 values ('fp4', pg_temp.fp());
+    -- restore base F
+    insert into f_b2 values ('load5', pg_temp.load_f('base'));
+    insert into f_b2 values ('pull5', pg_temp.pull());
+    insert into f_b2 values ('landed5', pg_temp.landed());
+    insert into f_b2 values ('fp5', pg_temp.fp());
+    -- purge: consent revoked, the next pull deletes F's copy
+    insert into f_b2 values ('revoke6', pg_temp.x($q$update app.source_consent set revoked_at = now()
+        where business_id = 'b6000000-0000-4000-8000-000000000006' and revoked_at is null$q$));
+    insert into f_b2 values ('pull6', pg_temp.pull());
+    insert into f_b2 values ('landed6', pg_temp.landed());
+    insert into f_b2 values ('fp6', pg_temp.fp());
+    -- consent granted again: the next pull lands base F afresh (later blocks start from here)
+    insert into f_b2 values ('grant7', pg_temp.x($q$insert into app.source_consent (business_id, source_system, consent_text_version)
+        values ('b6000000-0000-4000-8000-000000000006', 'tally', 'test-v1')$q$));
+    insert into f_b2 values ('pull7', pg_temp.pull());
+    insert into f_b2 values ('landed7', pg_temp.landed());
+    insert into f_b2 values ('fp7', pg_temp.fp());
+  end if;
+end $$;
+
+create function pg_temp.b2(p_k text) returns text language sql stable as $$ select coalesce((select v from f_b2 where k = p_k), 'unset') $$;
+
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.b2('read'), '50|25|48|10|0',
+          'read API as cdm_mapper on base F: masters 50, vouchers 25, ledger lines 48, inventory lines 10; another company id 0') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.b2('groups'), concat_ws(E'\n',
+       'Bank Accounts | Bank Accounts | bank | NULL',
+       'Capital Account | Capital Account | capital | NULL',
+       'Cash-in-Hand | Cash-in-Hand | cash | NULL',
+       'Current Assets | Current Assets | other_asset | NULL',
+       'Current Liabilities | Current Liabilities | other_liability | NULL',
+       'Customers (F) | Sundry Debtors | customer | NULL',
+       'Indirect Expenses | Indirect Expenses | indirect_expense | NULL',
+       'Loop A (F) | NULL | NULL | group_cycle',
+       'Loop B (F) | NULL | NULL | group_cycle',
+       'Odd Reserved (F) | NULL | NULL | reserved_unknown',
+       'Orphan Group (F) | NULL | NULL | group_missing',
+       'Purchase Accounts | Purchase Accounts | purchase | NULL',
+       'Retail Customers (F) | Sundry Debtors | customer | NULL',
+       'Sales Accounts | Sales Accounts | sales | NULL',
+       'Sundry Creditors | Sundry Creditors | supplier | NULL',
+       'Top Custom (F) | NULL | NULL | no_reserved_ancestor',
+       'Twin Group (F) | NULL | NULL | duplicate_group',
+       'Walk-in Retail (F) | Sundry Debtors | customer | NULL'),
+     'AC-14 classify_groups(F): renamed predefined by reserved name, 4-deep chain → customer, cycle, missing parent, unknown reserved, top custom, duplicate (18 names)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.b2('types'), concat_ws(E'\n',
+       'Contra | Contra | NULL', 'Counter Sale (F) | Sales | NULL', 'Credit Note | Credit Note | NULL', 'Debit Note | Debit Note | NULL',
+       'Delivery Note | Delivery Note | NULL', 'Journal | Journal | NULL', 'Loop Type (F) | NULL | no_base',
+       'Lost Type (F) | NULL | type_parent_missing', 'Memorandum | Memorandum | NULL', 'Payment | Payment | NULL', 'Purchase | Purchase | NULL',
+       'Receipt | Receipt | NULL', 'Receipt Note | Receipt Note | NULL', 'Retail Sale (F) | Sales | NULL',
+       'Reversing Journal | Reversing Journal | NULL', 'Sales | Sales | NULL', 'Sales Order | Sales Order | NULL',
+       'Stock Journal | Stock Journal | NULL'),
+     'AC-14 classify_voucher_types(F): predefined are their own base, custom 2 deep → Sales, self-parent no_base, missing parent (18 types)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.b2('finished'), 't|t|NULL',
+          'src_pull_finished_at: the finish time of F''s company run in the latest pull; null for an unknown run') end;
+
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.fpshape(pg_temp.b2('fp0')), 'master 50 batch, voucher 25 batch, ledger_line 48 batch, inventory_line 10 batch',
+          'src_fingerprint(F) = (count, max batch_id) for master 50, voucher 25, ledger_line 48, inventory_line 10') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(pg_temp.b2('pull1') || ' ' || pg_temp.fpdiff(pg_temp.b2('fp0'), pg_temp.b2('fp1')), 'ok|trusted none',
+          'an unchanged pull leaves the fingerprint equal') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(concat_ws(' ', pg_temp.b2('dml2'), pg_temp.b2('pull2'), pg_temp.fpdiff(pg_temp.b2('fp1'), pg_temp.b2('fp2')),
+                    pg_temp.q(format($q$select (%L::jsonb -> 'master' ->> 1) = %L$q$, pg_temp.b2('fp2'), pg_temp.b2('run2')))),
+          '1 ok|trusted master true', 'an update at the source changes the fingerprint (master only; its max batch_id = the run that wrote it)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(concat_ws(' ', pg_temp.b2('dml3'), pg_temp.b2('pull3'), pg_temp.fpdiff(pg_temp.b2('fp2'), pg_temp.b2('fp3')),
+                    pg_temp.q(format($q$select (%L::jsonb -> 'voucher' ->> 0) || ' ' || ((%L::jsonb -> 'voucher' ->> 1) = %L)::text$q$,
+                                     pg_temp.b2('fp3'), pg_temp.b2('fp3'), pg_temp.b2('run3')))),
+          '1 ok|trusted voucher 26 true', 'an insert at the source changes the fingerprint (voucher count 26, max batch_id = that run)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(concat_ws(' ', pg_temp.b2('dml4'), pg_temp.b2('pull4'), pg_temp.fpdiff(pg_temp.b2('fp3'), pg_temp.b2('fp4')),
+                    pg_temp.q(format($q$select (%L::jsonb -> 'voucher' ->> 0) || ' ' || (%L::jsonb -> 'ledger_line' ->> 0)$q$,
+                                     pg_temp.b2('fp4'), pg_temp.b2('fp4')))),
+          '1 ok|trusted ledger_line,voucher 25 46',
+          'a hard delete at the source (V16 and its 2 lines, no write) changes the fingerprint through the counts (vouchers 25, lines 46)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(concat_ws(' ', pg_temp.b2('load5'), pg_temp.b2('pull5'), pg_temp.b2('landed5'), pg_temp.fpdiff(pg_temp.b2('fp4'), pg_temp.b2('fp5'))),
+          'loaded ok|trusted 1|50|25|48|10|1 ledger_line,master,voucher', 'restoring base F lands it again and changes master, voucher and ledger_line') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(concat_ws(' ', pg_temp.b2('revoke6'), pg_temp.b2('pull6'), pg_temp.b2('landed6'),
+                    pg_temp.q(format($q$select (%L::jsonb = '{"master": [0, null], "voucher": [0, null], "ledger_line": [0, null], "inventory_line": [0, null]}'::jsonb)::text$q$,
+                                     pg_temp.b2('fp6')))),
+          'ok ok|purged 0|0|0|0|0|0 true', 'a consent purge empties F''s copy: every fingerprint component is [0, null]') end;
+select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
+  else is(concat_ws(' ', pg_temp.b2('grant7'), pg_temp.b2('pull7'), pg_temp.b2('landed7'), pg_temp.fpshape(pg_temp.b2('fp7')),
+                    pg_temp.fpdiff(pg_temp.b2('fp6'), pg_temp.b2('fp7'))),
+          'ok ok|trusted 1|50|25|48|10|1 master 50 batch, voucher 25 batch, ledger_line 48 batch, inventory_line 10 batch inventory_line,ledger_line,master,voucher',
+          'consent granted again: base F is pulled afresh (trusted, literal counts) and the fingerprint moves off the purged value') end;
 
 -- ============================================================================================================
 -- Unknown variants; reset() leaves no F row
