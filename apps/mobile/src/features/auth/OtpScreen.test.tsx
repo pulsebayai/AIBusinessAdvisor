@@ -344,3 +344,104 @@ describe('AC-8 verify offline or timed out → E2 + "Try again", code kept', () 
     expect(auth.verifyOtp).toHaveBeenLastCalledWith({ email: EMAIL, token: '123456', type: 'email' });
   });
 });
+
+/**
+ * Spec 01b A17 (A17-UX-2, -3, -5; A17-T1): server failures on "Verify" show E10 and on
+ * "Send a new code" show E9, never E2. auth-js throws `AuthRetryableFetchError` with
+ * status = HTTP status for 5xx. Copy verbatim from spec A17.
+ */
+describe('A17 server failure on verify (E10) and resend (E9)', () => {
+  const E9 = "We couldn't send the code right now. Try again in a minute.";
+  const E10 = "We couldn't check the code right now. Try again in a minute.";
+
+  /** Nearest ancestor with role `alert` (not an accessibility element, so not *ByRole-visible). */
+  function alertOf(node: Node): Node {
+    for (let n: Node = node; n; n = n.parent) {
+      if (n.props.role === 'alert' || n.props.accessibilityRole === 'alert') return n;
+    }
+    return null;
+  }
+
+  const focusedLabels = () =>
+    focusSpy.mock.contexts.map(
+      (c) => (c as { props?: { accessibilityLabel?: string } })?.props?.accessibilityLabel,
+    );
+
+  it('verify with AuthRetryableFetchError 503 → E10 in role alert, code kept, focus not moved', async () => {
+    auth.verifyOtp.mockResolvedValue({
+      ...NO_SESSION,
+      error: authError('AuthRetryableFetchError', 'Service Unavailable', 503),
+    });
+    await renderOtp();
+    await enterCode('123456');
+
+    const message = await screen.findByText(E10);
+    const alert = alertOf(message);
+    expect(alert).not.toBeNull();
+    expect(alertOf(screen.getByText('⚠', { includeHiddenElements: true }))).toBe(alert);
+    expect(liveRegionOf(message)).toBe('polite');
+    for (const s of [E2, E9, C5]) expect(screen.queryByText(s)).not.toBeOnTheScreen();
+    expect(codeField()).toHaveDisplayValue('123456');
+    expect(focusedLabels()).not.toContain('6-digit code');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
+  it('verify 503: "Try again" verifies the same code again', async () => {
+    auth.verifyOtp
+      .mockResolvedValueOnce({
+        ...NO_SESSION,
+        error: authError('AuthRetryableFetchError', 'Service Unavailable', 503),
+      })
+      .mockReturnValueOnce(new Promise(() => {}));
+    await renderOtp();
+    await enterCode('123456');
+    expect(await screen.findByText(E10)).toBeOnTheScreen();
+
+    await fire(fireEvent.press(screen.getByRole('button', { name: 'Try again' })));
+
+    expect(auth.verifyOtp).toHaveBeenCalledTimes(2);
+    expect(auth.verifyOtp).toHaveBeenLastCalledWith({ email: EMAIL, token: '123456', type: 'email' });
+  });
+
+  it('resend with AuthRetryableFetchError 500 → E9 (not E10, not E2), countdown not restarted', async () => {
+    auth.signInWithOtp.mockResolvedValue({
+      ...NO_SESSION,
+      error: authError('AuthRetryableFetchError', 'Internal Server Error', 500),
+    });
+    await renderOtp();
+    await tick(60_000);
+    await fire(fireEvent.press(screen.getByRole('button', { name: 'Send a new code' })));
+
+    expect(alertOf(await screen.findByText(E9))).not.toBeNull();
+    expect(screen.queryByText(E10)).not.toBeOnTheScreen();
+    expect(screen.queryByText(E2)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Send a new code in/)).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Send a new code' })).toBeEnabled();
+    expect(screen.getByText('Enter your code')).toBeOnTheScreen();
+  });
+
+  it('A17-UX-5: verify with a status-0 AuthRetryableFetchError still shows E2', async () => {
+    auth.verifyOtp.mockResolvedValue({
+      ...NO_SESSION,
+      error: authError('AuthRetryableFetchError', 'Failed to fetch', 0),
+    });
+    await renderOtp();
+    await enterCode('123456');
+
+    expect(await screen.findByText(E2)).toBeOnTheScreen();
+    expect(screen.queryByText(E10)).not.toBeOnTheScreen();
+  });
+
+  it('A17-UX-5: resend with a status-0 AuthRetryableFetchError still shows E2', async () => {
+    auth.signInWithOtp.mockResolvedValue({
+      ...NO_SESSION,
+      error: authError('AuthRetryableFetchError', 'Failed to fetch', 0),
+    });
+    await renderOtp();
+    await tick(60_000);
+    await fire(fireEvent.press(screen.getByRole('button', { name: 'Send a new code' })));
+
+    expect(await screen.findByText(E2)).toBeOnTheScreen();
+    expect(screen.queryByText(E9)).not.toBeOnTheScreen();
+  });
+});

@@ -79,6 +79,10 @@ export const copy = {
     wrongOrExpiredCode: 'Code is wrong or expired. Request a new one.',
     /** E5 */
     rateLimited: 'Too many tries. Please wait a few minutes and try again.',
+    /** E9 (A17) */
+    sendFailed: "We couldn't send the code right now. Try again in a minute.",
+    /** E10 (A17) */
+    verifyFailed: "We couldn't check the code right now. Try again in a minute.",
     /** E6 */
     loadFailed: "We couldn't load your business. Try again.",
     /** E7 */
