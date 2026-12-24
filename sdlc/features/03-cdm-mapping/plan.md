@@ -203,3 +203,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - Deviation: `checks` optional (see Deviations from plan).
 - Assumptions: row 3 matches on `reason = too_old` whatever `checks_status` is (tests 3×8, 3×9); row 7 sorts 2 areas into the fixed order before naming them.
 - Next: orchestrator green check and diff scope; then step 14 (hook) after PR-1's types.
+
+#### orchestrator · step 2 verification, corrected · 2026-12-24
+- Correction: the commit "03 step 2 verified (jest 1556, e2e 96, build)" was made before its e2e run had passed. That run had failed in sign-in setup (2 failed, 64 did not run), and so had the one before it (1 failed): local auth allows one code per user per minute, and I had restarted too soon. No app test had run on this branch at that point.
+- Re-run on a freshly reset local stack, more than a minute after the last sign-in: e2e 96 passed, exit 0. Jest 1556, lint, typecheck and build: the builder's run. Step 2 is verified as of this entry.
+- Rule for local e2e: wait over 60 s between runs, or reset the database first.
