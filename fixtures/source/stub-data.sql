@@ -3,8 +3,8 @@
 -- stub admin role. Ends with `select stub_admin.reset();`, so loading the file also loads the rows.
 --
 -- What `scripts/db/source-stub.mjs` (builder) relies on:
---   * `stub_admin.stub_company`: the 5 companies and their fixed ids. The reader allow-list = the ids with
---     `allow_listed` (A, C, X, Y; B is left out), comma separated, in place of `__COMPANY_IDS__`:
+--   * `stub_admin.stub_company`: the 6 companies and their fixed ids. The reader allow-list = the ids with
+--     `allow_listed` (A, C, F, X, Y; B is left out), comma separated, in place of `__COMPANY_IDS__`:
 --       select string_agg(id::text, ',' order by code) from stub_admin.stub_company where allow_listed;
 --   * `stub_admin.reader_script`: after loading, the stub script stores the UNMODIFIED text of
 --     `scripts/source/tally-reader.sql` and `scripts/source/tally-reader.down.sql` here (names = file names,
@@ -12,6 +12,7 @@
 --     from here for AC-16 (re-run replaces the list; down restores policies and grants). reset() keeps it.
 --   * `stub_admin.reset()`: truncate + reload the 6 source tables; idempotent. Every 05 pgTAP file calls it
 --     through `tally_source_admin_dsn_ci` first and last (remote writes commit outside the test transaction).
+--     reset() loads A, B, C, X, Y only: F's rows are truncated with the rest and never reloaded.
 --
 -- Companies (ids `5c000000-0000-4000-8000-00000000000N`; voucher ids start `5e00000N`):
 --   A (1) "Nexa Sample Computers (stub)": Nexa-shaped computer/IT retail. Groups, ledgers, stock groups,
@@ -29,6 +30,9 @@
 --         last_synced_at = now()-3 h. AC-1 case 2: T = tally_companies.last_synced_at.
 --   Y (5) "Stub Partial Y": allow-listed, clean; no sync_runs, last_synced_at null.
 --         AC-1 case 3: T = newest synced_at over masters and vouchers (= now()-4 h, voucher Y-S-2).
+--   F (6) "Fixture F Traders (stub)": allow-listed; 03's hand-computed Fixture F (fixtures/source/fixture-f.sql,
+--         `\ir` below). Loaded only on demand by `stub_admin.load_f(variant)`, so the reader normally sees no F
+--         row (05_replica_isolation_test's reader list A, C, X, Y stays true).
 -- Leak markers (must never reach the replica, AC-15): narration, user_id, connection_id, last_error,
 -- cost_allocations, batch_allocations, sync_runs.counts/error, and data keys outside `data_keys`
 -- (EMAIL, LEDGERCONTACT, LEDGERMOBILE, ADDRESS.LIST, INCOMETAXNUMBER, DESCRIPTION, SORTPOSITION, PREFIXLIST,
@@ -40,7 +44,7 @@ create schema if not exists stub_admin;
 revoke all on schema stub_admin from public;
 
 create table if not exists stub_admin.stub_company (
-  code text primary key check (code in ('A', 'B', 'C', 'X', 'Y')),
+  code text primary key check (code in ('A', 'B', 'C', 'F', 'X', 'Y')),
   id uuid not null unique,
   name text not null,
   allow_listed boolean not null
@@ -50,7 +54,8 @@ insert into stub_admin.stub_company (code, id, name, allow_listed) values
   ('B', '5c000000-0000-4000-8000-000000000002', 'Other Stub Traders', false),
   ('C', '5c000000-0000-4000-8000-000000000003', 'Consentless Stub Co', true),
   ('X', '5c000000-0000-4000-8000-000000000004', 'Stub Partial X', true),
-  ('Y', '5c000000-0000-4000-8000-000000000005', 'Stub Partial Y', true)
+  ('Y', '5c000000-0000-4000-8000-000000000005', 'Stub Partial Y', true),
+  ('F', '5c000000-0000-4000-8000-000000000006', 'Fixture F Traders (stub)', true)
 on conflict (code) do nothing;
 
 -- Portal members (spec A4): one active member of B, user 5d000002-0000-4000-8000-000000000001 (B's owner is
@@ -401,3 +406,7 @@ select stub_admin.reset();
 -- 02 step 9 (AC-6, AC-17): the Nexa-size / ×20 scaler `stub_admin.scale(code, factor)` (defines a function only;
 -- no rows until a perf test calls it; reset() undoes it). Loaded here so the stub script needs no change.
 \ir ../perf/source-scale.sql
+
+-- 03 step 1 (AC-7): Fixture F, `stub_admin.load_f(variant)` (defines a function only; no rows until a test calls it;
+-- reset() removes F's rows and never reloads them).
+\ir fixture-f.sql
