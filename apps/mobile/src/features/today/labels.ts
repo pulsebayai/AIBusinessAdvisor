@@ -36,14 +36,17 @@ export type FreshnessLineInput = {
 const AREA_ORDER = Object.keys(copy.today.areaNames);
 
 /**
- * {Areas} (03 spec, A1-6): 1 area → its owner name; 2 → "First and second" in the fixed order,
- * "Some" if either name contains "and"; 0, 3 or more, or any unknown key → "Some".
+ * {Areas} (03 spec, A1-6, A1-15): 1 area → its owner name; 2 → "First and second" in the fixed
+ * order, "Some" if either name contains "and"; 0, 3 or more, or any unknown key → "Some".
+ * A value that is not a list reads "Some"; repeated keys count once.
  */
-function areasWord(areas: string[]): string {
+function areasWord(value: unknown): string {
   const some = copy.today.someAreas;
+  if (!Array.isArray(value)) return some;
+  const areas = [...new Set<unknown>(value)];
   if (areas.length === 0 || areas.length > 2) return some;
-  if (areas.some((a) => !AREA_ORDER.includes(a))) return some;
-  const names = [...areas]
+  if (areas.some((a) => typeof a !== 'string' || !AREA_ORDER.includes(a))) return some;
+  const names = (areas as string[])
     .sort((a, b) => AREA_ORDER.indexOf(a) - AREA_ORDER.indexOf(b))
     .map((a) => copy.today.areaNames[a]);
   if (names.length === 1) return names[0];
@@ -59,19 +62,22 @@ const validTime = (t: string | null): t is string => !!t && !Number.isNaN(Date.p
  * 3 checks reason too_old → F7 · 4 couldntRefresh → F4 (02 rule) · 5 checks being_checked, or
  * none + not_yet_mapped → F6 · 6 stale → F2 · 7 checks partial → F5 · 8 checks passed → F1+ ·
  * 9 fresh otherwise → F1. Checks are read only for fresh/stale. `{when}` in rows 3, 7, 8 is the
- * checks' `asOf` (the header's if null); the other rows use the header's (A1-8).
+ * checks' `asOf` (the header's if null); the other rows use the header's (A1-8). A checks
+ * `asOf` that is present but not a valid time makes the whole checks answer count as missing
+ * (A1-15), because the figures' time is then unknown.
  */
 export function freshnessLine({
   status,
   asOf,
   now,
   couldntRefresh,
-  checks = null,
+  checks: given = null,
 }: FreshnessLineInput): FreshnessLineProps {
   if (status === 'not_synced') return { state: 'never', text: copy.today.notSynced };
   if ((status !== 'fresh' && status !== 'stale') || !validTime(asOf)) {
     return { state: 'checking', text: copy.today.beingChecked };
   }
+  const checks = given && given.asOf != null && !validTime(given.asOf) ? null : given;
   const when = formatAsOf(asOf, now);
   const checkedWhen = checks && validTime(checks.asOf) ? formatAsOf(checks.asOf, now) : when;
   if (checks?.reason === 'too_old') {

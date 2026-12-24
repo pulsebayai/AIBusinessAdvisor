@@ -11,6 +11,9 @@ export type FreshnessLineProps = {
   spokenText?: string;
 };
 
+/** On web, the hidden live-region text is cleared this long after an announcement (03 A1-15). */
+const LIVE_CLEAR_MS = 2000;
+
 const look: Record<FreshnessLineProps['state'], { icon: string; color: ColorToken }> = {
   synced: { icon: '✓', color: 'greenInk' },
   stale: { icon: '◷', color: 'amber' },
@@ -24,7 +27,8 @@ const look: Record<FreshnessLineProps['state'], { icon: string; color: ColorToke
  * Icon + text, never a coloured dot alone. Read as "Data status: {spokenText ?? text}".
  * Not interactive (no role, not a Tab stop). When `state` changes (never on first render or a
  * time-only change) the new line is announced politely once: native via
- * `AccessibilityInfo.announceForAccessibility`, web via a visually hidden `aria-live` node.
+ * `AccessibilityInfo.announceForAccessibility`, web via a visually hidden `aria-live` node,
+ * whose text is cleared 2 s after each announcement so it never keeps an old claim (03 A1-15).
  * The visible line itself is not a live region.
  */
 export function FreshnessLine({ state, text, spokenText }: FreshnessLineProps) {
@@ -36,6 +40,16 @@ export function FreshnessLine({ state, text, spokenText }: FreshnessLineProps) {
   if (Platform.OS === 'web' && webAnnouncement.state !== state) {
     setWebAnnouncement({ state, text: name });
   }
+
+  // Web: clear the hidden text 2 s after each announcement; a new announcement restarts the
+  // wait, and an unmount cancels it.
+  useEffect(() => {
+    if (webAnnouncement.text === '') return;
+    const timer = setTimeout(() => {
+      setWebAnnouncement((a) => (a.text === '' ? a : { state: a.state, text: '' }));
+    }, LIVE_CLEAR_MS);
+    return () => clearTimeout(timer);
+  }, [webAnnouncement]);
 
   // Native: announce once per state change, never on the first render.
   const prevState = useRef(state);

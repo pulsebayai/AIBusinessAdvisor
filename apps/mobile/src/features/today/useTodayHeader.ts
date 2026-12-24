@@ -47,7 +47,8 @@ function isForeground(appState: unknown): boolean {
 }
 
 /**
- * Loads the Today header from `rpc('today_header')` only (FR-3, AC-3), with a 10 s timeout.
+ * Loads the Today header from `rpc('today_header')` (FR-3, AC-3), with a 10 s timeout, and then,
+ * for a `fresh` or `stale` header, the checks from `rpc('today_checks')` (03).
  * - ≥ 1 rows → row 0 (C1), stored as the last business — unless a stored id is missing from
  *   the rows (C4) → 'denied' (E7)
  * - 0 rows → 'denied' if a last business is stored (access removed, C4), else 'none' (S8)
