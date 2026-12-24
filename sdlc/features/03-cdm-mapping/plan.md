@@ -397,3 +397,10 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - Assumptions: [Likely] the ×20 first mapping (22–27 s) fits one `run_mapping` tick under A1-12's 30 s budget only as the first link of a run; later links wait for the next tick (A1-12(e)), as in 03a.
 - Open issues: none for Raja. Deviation: step 18 alone is not green (Deviations from plan). Not pushed.
 - Next: orchestrator proof for steps 17–19 (the 6 commands incl. e2e; verifier diffs M12 against design + stock part); PR-3 after PR-1 merges.
+
+#### orchestrator + reviewer · PR-3 proof and review · 2026-12-24
+- Proof on 5e4b87c: test:db 1349, e2e 96, both exit 0; scopes clean.
+- Reviewer: I-1 (unreadable opening value passes when the item ends at 0), I-2 (item errors can cancel out in S7), 8 minor. Taken up in A1-17. I-2 changes an approved check, so Raja is asked; the build follows the recommendation meanwhile.
+- The two version keys in `06_cdm_job_test` (#25, #26) landed in PR-1 (86d0826) under P4, before any merge.
+- Next: tester, builder for A1-17; architect updates architecture.md for 03b.
+

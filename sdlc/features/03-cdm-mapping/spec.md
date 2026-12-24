@@ -265,6 +265,14 @@ Architect, 2026-12-24: the plan's open items O1–O4, checked against 02's landi
   - S5 on Physical Stock uses `voucher_kind`; on Receipt, Payment, Contra and Payroll `unexpected_inventory`.
   - A movement whose item is unknown is stored with `item_id` null and fails S1; it belongs to no item's quantity or value.
   - Every S-issue names the item in `subject_name`; for a line, `subject_kind` is `stock_movement` and `detail` holds the voucher number.
+- **A1-17 Stock checks after the PR-3 review (03b).**
+  - (a) An item whose `opening_value` is null (present and unreadable, or absent while the opening quantity is not 0) fails S7 with `unreadable_balance`, also when the item ends at quantity 0. The issue is the business one; `actual` and `difference` are null.
+  - (b) **Pending Raja's decision:** S7 compares Σ over items of |filed closing value − computed value| (each item, null counts as failing) with the same tolerance, `round(0.005 × |Σ tally_closing_value|, 2)`, instead of the difference of the two totals, so errors in two items cannot cancel out. `expected` and `actual` stay the two totals; `difference` stays their difference; `detail.sum_abs_difference` holds the compared sum. If Tally's total is 0, the sum must be 0. On Nexa (dev, 2026-12-24) the sum is ₹735.79 against ₹50,912.05 allowed.
+  - (c) `item_valuation` returns a null cost when the inward value is negative as well (`no_cost_basis`): a negative unit cost is never right.
+  - (d) S3 also fails a stock-moving line whose amount has more than 4 decimals; it is not stored rounded.
+  - (e) `detail.items_without_value` lists at most 50 names, plus `items_without_value_count`.
+  - (f) For 04: S7 reconciles the latest date only, and allows one item to be off by up to the tolerance. Past month-end values and single-item values come from the same function but are not themselves compared with Tally.
+  - (g) Risk: a delivery or receipt note followed by its tracked invoice moves stock twice in the copy, so S6 fails and stock stays hidden for businesses that work this way. To settle before a real company is onboarded.
 
 ## API / interfaces
 - **Exposed (Data API, `metrics`):** `metrics.today_checks(p_business_id uuid default null)` → `(business_id, checks_status, reason, areas_checking, as_of)`, one row per member business, same order as `today_header`. `checks_status`: `passed` (all 7 usable) · `partial` (≥ 1 usable and ≥ 1 not) · `being_checked` (none usable, ≥ 1 being checked) · `none` (all `no_data`). `reason` = the highest-ranked reason among the areas that are not usable (null when `passed`). `areas_checking text[]` = the areas not usable, in the order sales, purchases, party_balances, bills, cash_bank, other, stock; empty unless `partial`. `as_of` = `mapped_as_of`. Also `metrics.data_status(p_business_id uuid default null)` → `(business_id, area, status, reason, as_of)`, one row per area (for 04's Data connection screen; the 03 app may ignore it).
