@@ -347,3 +347,11 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - On the last code commit (a8ec45a): test:db 1284, Jest 1411, e2e 96, lint 0, typecheck 0, build 0, `gen:types` no diff. All exit 0.
 - Review findings: I1, N1, N3, N4 fixed (A1-12, A1-13); N2 and N5 noted (A1-14); N6 needs nothing in PR-1; N7 done.
 - Next: PR-1 opens; Raja approves the merge.
+
+#### tester · P4 keys for 06_cdm_job_test #25 and #26 · 2026-12-24
+- Read: CLAUDE.md (+ product, architecture, roadmap); plan P4, step 9, the latest entries; `06_cdm_job_test.sql`; the other 03a tests (`06_*`, `07_*`, `tests/hosted/**`) for stock and `partial` expectations.
+- Produced: the commit carrying this entry (`test:`). `supabase/tests/06_cdm_job_test.sql` only, two expected values now keyed on the `app.cdm_mapping_version()` prefix (P4), both oracles literals: #25 "first publish" stock part `'t,null,0'` (03b) else `'f,not_built,0'`; #26 "AC-12(d): once mapped" `'ok 0'` (03b) else `'not_built 0'`. Query, names and count unchanged.
+- Search (no other edit needed): already keyed: `06_cdm_fixture_f_test` (`v03()`, `stock_ar()`, AC-7 area_result/area_status/today_checks), `07_cdm_concurrency_test` (`areas()`, `checks_per_run()`), `06_cdm_purge_test:177` (61/70), `tests/hosted/perf/today_checks_p95.sql`, `tests/hosted/lib/cdm-report.ts` (+ test). Outside P4 (no mapping of base F): `06_cdm_status_test` (seeded rows, `stock_not_built` by hand), `06_cdm_shape_test` (seeded constraint cases; object lists keyed on `to_regclass` already), `06_cdm_perf_test` (C3 ledger areas only), purge `no_consent`/`no_link` answers, job-test run statuses `partial` (run status, not areas).
+- Results (local stack only): 03a job file 97/97; planted wrong 03a literals (uncommitted, reverted; `f,not_built,1`, `not_built 9`) → exactly 25 and 26 fail; full `npm run test:db` 21 files / 1284 PASS. 03b side not run here (checked by the stock tester).
+- Open issues: none. Not pushed.
+- Next: orchestrator (PR-1 proof note if wanted).
