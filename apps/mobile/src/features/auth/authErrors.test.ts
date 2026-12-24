@@ -5,8 +5,9 @@
  * as `AuthApiError { code: 'otp_expired', status: 403 }`, so C5's merged path applies
  * (`wrong_or_expired`). Errors are built by shape (supabase-js is not imported here).
  */
+import { copy } from '../../copy';
 import { NetworkError } from '../../lib/net';
-import { classifyAuthError } from './authErrors';
+import { authErrorView, classifyAuthError, type AuthErrorKind } from './authErrors';
 
 /** An error shaped like supabase-js's AuthApiError / AuthRetryableFetchError. */
 function authError(name: string, message: string, status: number, code?: string): Error {
@@ -86,6 +87,82 @@ describe('classifyAuthError', () => {
       ['a plain object', { message: 'no status' }],
     ])('%s → unknown', (_label, value) => {
       expect(classifyAuthError(value)).toBe('unknown');
+    });
+  });
+});
+
+/**
+ * Spec 01b A17 (F1): auth-js 2.120.1 throws `AuthRetryableFetchError` with `status` = the HTTP
+ * status for 500–504/520–530 and status 0 when no response arrived. A response means the device
+ * is online, so 5xx → `unknown` (E9 on send/resend, E10 on verify); only no-response → `network`
+ * (E2). `authErrorView(kind, action)` takes the action (A17 R1.2).
+ */
+describe('A17', () => {
+  const E9 = "We couldn't send the code right now. Try again in a minute.";
+  const E10 = "We couldn't check the code right now. Try again in a minute.";
+
+  describe('(i) classifyAuthError: AuthRetryableFetchError split on status', () => {
+    it.each([500, 502, 503, 504, 520])('status %i → unknown (a response arrived)', (status) => {
+      const e = authError('AuthRetryableFetchError', 'Internal Server Error', status);
+      expect(classifyAuthError(e)).toBe('unknown');
+    });
+
+    it('status 0 (no response) → network', () => {
+      expect(classifyAuthError(authError('AuthRetryableFetchError', 'Failed to fetch', 0))).toBe(
+        'network',
+      );
+    });
+
+    it('name set and no status → network', () => {
+      const e = new Error('Failed to fetch');
+      e.name = 'AuthRetryableFetchError';
+      expect(classifyAuthError(e)).toBe('network');
+    });
+  });
+
+  describe('(ii) authErrorView: unknown depends on the action', () => {
+    it("unknown + send → E9 (copy.errors.sendFailed), polite, retry", () => {
+      expect(authErrorView('unknown', 'send')).toEqual({
+        message: copy.errors.sendFailed,
+        live: 'polite',
+        retry: true,
+      });
+      expect(authErrorView('unknown', 'send').message).toBe(E9);
+    });
+
+    it("unknown + verify → E10 (copy.errors.verifyFailed), polite, retry", () => {
+      expect(authErrorView('unknown', 'verify')).toEqual({
+        message: copy.errors.verifyFailed,
+        live: 'polite',
+        retry: true,
+      });
+      expect(authErrorView('unknown', 'verify').message).toBe(E10);
+    });
+  });
+
+  describe('(iii) every other kind is independent of the action', () => {
+    const OTHER: AuthErrorKind[] = ['wrong', 'expired', 'wrong_or_expired', 'rate_limited', 'network'];
+
+    it.each(OTHER)('%s: send view deep-equals verify view', (kind) => {
+      expect(authErrorView(kind, 'send')).toEqual(authErrorView(kind, 'verify'));
+    });
+
+    it.each(['send', 'verify'] as const)('network + %s → E2 (copy.errors.network), polite, retry', (action) => {
+      expect(authErrorView('network', action)).toEqual({
+        message: copy.errors.network,
+        live: 'polite',
+        retry: true,
+      });
+    });
+  });
+
+  describe('(iv) exact A17 copy', () => {
+    it('E9 sendFailed', () => {
+      expect(copy.errors.sendFailed).toBe(E9);
+    });
+
+    it('E10 verifyFailed', () => {
+      expect(copy.errors.verifyFailed).toBe(E10);
     });
   });
 });

@@ -260,3 +260,93 @@ describe('AC-8 request offline or timed out → E2 + "Try again", email kept', (
     expect(onCodeSent).toHaveBeenCalledWith(FIXTURE_EMAIL);
   });
 });
+
+/**
+ * Spec 01b A17 (A17-UX-1, -4, -5; A17-T1): a server failure on "Send code" shows E9, never E2.
+ * auth-js throws `AuthRetryableFetchError` with status = HTTP status for 5xx; an
+ * `AuthApiError`/500 is also covered. Copy verbatim from spec A17 (not imported from copy.ts).
+ */
+describe('A17 "Send code" server failure → E9 + "Try again", email kept', () => {
+  const E9 = "We couldn't send the code right now. Try again in a minute.";
+
+  type Node = ReturnType<typeof screen.getByText> | null;
+  /**
+   * The nearest ancestor with role `alert` (InlineAlert's View is not an accessibility element,
+   * so RNTL's *ByRole cannot see it; the role prop is what screen readers get).
+   */
+  function alertOf(node: Node): Node {
+    for (let n: Node = node; n; n = n.parent) {
+      if (n.props.role === 'alert' || n.props.accessibilityRole === 'alert') return n;
+    }
+    return null;
+  }
+
+  it.each<[string, () => Error]>([
+    ['AuthRetryableFetchError 500', () => authError('AuthRetryableFetchError', 'Internal Server Error', 500)],
+    ['AuthApiError 500 unexpected_failure', () => authError('AuthApiError', 'x', 500, 'unexpected_failure')],
+  ])('%s → E9 in role alert (polite, ⚠ + words), E2 absent, email kept', async (_label, make) => {
+    auth.signInWithOtp.mockResolvedValue({ data: { user: null, session: null }, error: make() });
+    const onCodeSent = jest.fn();
+    await render(<SignInScreen onCodeSent={onCodeSent} />);
+
+    await submitEmail(FIXTURE_EMAIL);
+
+    const message = await screen.findByText(E9);
+    const alert = alertOf(message);
+    expect(alert).not.toBeNull();
+    expect(alertOf(screen.getByText('⚠', { includeHiddenElements: true }))).toBe(alert);
+    expect(alert?.props['aria-live'] ?? alert?.props.accessibilityLiveRegion).toBe('polite');
+    expect(screen.queryByText(E2)).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.getByLabelText('Email')).toHaveDisplayValue(FIXTURE_EMAIL);
+    expect(onCodeSent).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => Error]>([
+    ['AuthRetryableFetchError 500', () => authError('AuthRetryableFetchError', 'Internal Server Error', 500)],
+    ['AuthApiError 500 unexpected_failure', () => authError('AuthApiError', 'x', 500, 'unexpected_failure')],
+  ])('%s: "Try again" re-sends the same email and proceeds once it succeeds', async (_label, make) => {
+    auth.signInWithOtp
+      .mockResolvedValueOnce({ data: { user: null, session: null }, error: make() })
+      .mockResolvedValueOnce(OK);
+    const onCodeSent = jest.fn();
+    await render(<SignInScreen onCodeSent={onCodeSent} />);
+
+    await submitEmail(FIXTURE_EMAIL);
+    expect(await screen.findByText(E9)).toBeOnTheScreen();
+    await fire(fireEvent.press(screen.getByRole('button', { name: 'Try again' })));
+
+    expect(auth.signInWithOtp).toHaveBeenCalledTimes(2);
+    expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
+      email: FIXTURE_EMAIL,
+      options: { shouldCreateUser: true },
+    });
+    expect(onCodeSent).toHaveBeenCalledWith(FIXTURE_EMAIL);
+  });
+
+  it('A17-UX-5: a status-0 AuthRetryableFetchError still shows E2, not E9', async () => {
+    auth.signInWithOtp.mockResolvedValue({
+      data: { user: null, session: null },
+      error: authError('AuthRetryableFetchError', 'Failed to fetch', 0),
+    });
+    await render(<SignInScreen onCodeSent={jest.fn()} />);
+
+    await submitEmail(FIXTURE_EMAIL);
+
+    expect(await screen.findByText(E2)).toBeOnTheScreen();
+    expect(screen.queryByText(E9)).not.toBeOnTheScreen();
+  });
+
+  it('A17-UX-5: a 429 still shows E5, not E9', async () => {
+    auth.signInWithOtp.mockResolvedValue({
+      data: { user: null, session: null },
+      error: authError('AuthApiError', 'email rate limit exceeded', 429, 'over_email_send_rate_limit'),
+    });
+    await render(<SignInScreen onCodeSent={jest.fn()} />);
+
+    await submitEmail(FIXTURE_EMAIL);
+
+    expect(await screen.findByText(E5)).toBeOnTheScreen();
+    expect(screen.queryByText(E9)).not.toBeOnTheScreen();
+  });
+});

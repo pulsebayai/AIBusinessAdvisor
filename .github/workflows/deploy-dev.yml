@@ -169,6 +169,13 @@ jobs:
         with:
           eas-version: 28.5.0
           token: ${{ secrets.EXPO_TOKEN }}
+      # A17 F3: validate the EAS `development` EXPO_PUBLIC_* values (what eas update/build inline) before
+      # shipping. The ref is an argument (EAS variables override env); values are never printed.
+      - name: Check EAS development env (A17)
+        working-directory: apps/mobile
+        env:
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: eas env:exec development "node ../../scripts/hosted/check-eas-env.mjs --expected-ref $SUPABASE_REF" --non-interactive
       - name: EAS update on channel dev
         working-directory: apps/mobile
         run: eas update --channel dev --environment development --message "${GITHUB_SHA::7}" --non-interactive
