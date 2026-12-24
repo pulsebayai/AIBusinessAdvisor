@@ -22,6 +22,8 @@
 --         mapped (a changed copy) and purged, and while purge_link refuses B; authenticated reads area_result and
 --         mapping_state only for its own businesses. replica_writer's privileges are in 06_cdm_shape_test STEP 10.
 --   AC-13 after purge + re-pull + re-map, every record id of F equals the id before the purge (twice).
+--   A1-12(d) right after the purge (F's replica_state row gone, link still active) map_link returns busy and writes
+--         nothing (no mapping_state row recreated, no link run).
 -- Businesses (rolled back): b64…06 → stub F (link d64…06, owner a…01), b64…01 → stub A (link d64…01, no member;
 -- "B" of AC-4), b64…04 → stub X (link d64…04, owner a…01), b64…0e → no source company, unlinked (link d64…0e).
 -- Expected values are literals (spec §Test strategy 2: F has 10 ledgers, 24 vouchers, 32 lines, 6 bills, 15
@@ -32,7 +34,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): the function check runs; every case that writes skips with the reason.
 -- Helpers return the value as text or 'ERROR <sqlstate>', so a missing function fails each assertion by name.
 begin;
-select plan(49);
+select plan(51);
 
 create temp table p_kv (k text primary key, v text) on commit drop;
 
@@ -436,6 +438,30 @@ select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
 select case when pg_temp.hosted() then skip('hosted: never runs run_pull', 1)
   else is(pg_temp.sig('d6400000-0000-4000-8000-000000000001'), pg_temp.get('b_sig'),
           'AC-4/AC-10: purging F left every row of B unchanged (xmin); B''s pull in the purging run was trusted') end;
+
+-- ============================================================================================================
+-- A1-12(d) (PR-1 review): a purge has just committed (F's app.replica_state row is gone; its source_link is still
+-- active) when map_link reads R0 → map_link returns busy and writes nothing: no mapping_state row comes back, no
+-- link run, no area_check row (as A1-10). Called directly with a hand-made running test run, as in 06_cdm_job_test.
+-- ============================================================================================================
+do $$ begin
+  if not pg_temp.hosted() then
+    perform pg_temp.put('d_run', pg_temp.q($q$with r as (insert into cdm.mapping_run (trigger, status) values ('test', 'running') returning id)
+                                              select id::text from r$q$));
+  end if;
+end $$;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($$select count(*)::text from app.replica_state where link_id = 'd6400000-0000-4000-8000-000000000006'$$) || '|'
+          || pg_temp.q($$select count(*)::text from app.source_link where id = 'd6400000-0000-4000-8000-000000000006' and unlinked_at is null$$) || '|'
+          || (pg_temp.get('d_run') ~ '^[0-9]+$')::text || '|'
+          || pg_temp.q(format($q$select cdm.map_link(%s, 'd6400000-0000-4000-8000-000000000006', 'changed')$q$, pg_temp.get('d_run'))),
+          '0|1|true|busy', 'A1-12(d): after the purge F has no replica_state row but an active link; map_link returns busy and raises nothing') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.rows('d6400000-0000-4000-8000-000000000006') || ';' || pg_temp.t_issue('d6400000-0000-4000-8000-000000000006') || ';'
+          || (pg_temp.f_link_runs() = pg_temp.get('f_runs'))::text || ';'
+          || pg_temp.q(format($q$select count(*)::text from cdm.mapping_link_run where run_id = %s$q$, pg_temp.get('d_run'))),
+          '0|0|0|0|0|0|0|0|0;false;true;0',
+          'A1-12(d): busy wrote nothing: no cdm, mapping_state, area_result, area_check or check_issue row for F; its link runs unchanged; none in that run') end;
 
 -- ============================================================================================================
 -- AC-13: re-grant, re-pull, re-map → the same ids

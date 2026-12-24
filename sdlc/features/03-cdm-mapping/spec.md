@@ -351,6 +351,7 @@ New unless marked existing; pgTAP files are in `supabase/tests/`.
 | AC-19 | `06_cdm_perf_test.sql` (F, stub A, stub Y ×20 from `fixtures/perf/source-scale.sql`, idle tick, RPC p95 over 200 calls); `tests/hosted/perf/today_checks_p95.sql` + `tests/hosted/cdm-perf.hosted.ts` | pgTAP; hosted, Phase 2 | 03a/03b |
 | AC-20 | `06_cdm_stock_test` | pgTAP | 03b |
 | AC-21 | `06_cdm_job_test` (31-day-old runs deleted with their link runs, checks and issues; 29-day-old kept) | pgTAP | 03a |
+| A1-12, A1-13 | `06_cdm_job_test` (cap keeps fail before warn; run order by `last_attempt_at` nulls first, then link id; budget via `aiba.cdm_run_budget_ms` with a sleeping test trigger, forced and unset runs map all, default 30000 checked in the definition; a real `statement_timeout` cancel → `failed` 57014, nothing published, no further link, 5-minute wait; `maintain` keeps a published old run); `06_cdm_purge_test` (A1-12(d): right after a purge `map_link` → `busy`, nothing written) | pgTAP | 03a |
 | UX-AC-1–3 | Jest `apps/mobile/src/features/today/labelsChecks.test.ts`, `TodayChecks.test.tsx`; `packages/shared/src/todayChecks.test.ts` (mapper); e2e `e2e/today-checks.spec.ts` | unit; e2e | 03a |
 | UX-AC-4 | same files; fixed now, `TZ` = UTC and Asia/Kolkata; `page.clock` | unit; e2e | 03a |
 | UX-AC-5 | `labelsChecks.test.ts` (every pair of the 9 rows, table-driven) | unit | 03a |

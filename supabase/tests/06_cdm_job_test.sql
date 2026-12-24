@@ -33,6 +33,14 @@
 --     app.replica_state.last_run_id while the mapping writes a changed ledger (variant a1 again after base) → guard
 --     AIB21 → link `retry`, run `partial`; published_run_id, area_result and cdm.ledger unchanged; mapped (cause
 --     retry) at the next call. Red at step 6: no ledger row is written, so the trigger never fires.
+--   A1-13 / A1-12 (PR-1 review), after A1-10: check_issue's cap of 200 keeps fail rows ahead of warn rows (B3 in
+--     bills, 202 issues on an edited copy); with two more links (d62…07 → stub A, d62…08 → stub X): (b) due links in
+--     last_attempt_at order, nulls first, then link id; (a) aiba.cdm_run_budget_ms = 200 and a 0.3 s sleep in a test
+--     trigger on cdm.mapping_link_run → no further link started, run partial, the rest mapped next call; forced runs
+--     and an unset budget map all; the default 30000 is checked in the definition (not timed); (c) a real
+--     statement_timeout (400 ms, set as its own statement so it is armed for the next) cancels d62…08's mapping →
+--     link failed 57014, published state intact, no further link, others mapped next call, 5-minute wait; and
+--     maintain() keeps a 40-day-old run that is still some link's published_run_id. A1-12(d) is in 06_cdm_purge_test.
 -- Test triggers are `security definer`, owned by postgres, `search_path = ''` (cdm_mapper cannot write
 -- app.replica_state); they and every other object live only in this rolled-back transaction.
 -- Expected values are literals (spec); state fields are compared with the replica_state/run rows they must copy.
@@ -43,7 +51,7 @@
 -- Business b62…06 (no member) → link d62…06 → stub company F (5c…06), open consent.
 -- Helpers return the value as text or 'ERROR <sqlstate>', so a missing function fails each assertion by name.
 begin;
-select plan(77);
+select plan(97);
 
 create temp table j_kv (k text primary key, v text) on commit drop;
 
@@ -626,6 +634,229 @@ select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written
   else is(pg_temp.x($$update app.source_link set unlinked_at = null where id = 'd6200000-0000-4000-8000-000000000006'$$) || ' '
           || pg_temp.t(pg_temp.f_state() = pg_temp.get('f_state')),
           'ok true', 'A1-10 cleanup: the link is active again; its published state is unchanged') end;
+
+-- ============================================================================================================
+-- A1-13 (PR-1 review): check_issue's cap of 200 keeps `fail` rows first, then `warn` (then `info`); inside each,
+-- largest |difference| first, then subject name. In-test source edit on the copy (variant a1 at the stub): V16's
+-- Sales (F) line (not a party) carries 201 allocation elements named AA-001 (F) … AA-201 (F) (201 B3 `warn`
+-- allocation_on_non_party, difference null); V1's Asha line gains one element with an unknown BILLTYPE named
+-- ZZ-FAIL (F) (one B3 `fail`, difference null). By name alone the fail row would be the 202nd and fall off the cap.
+-- `warn` before `info` cannot be reached in 03a (no check emits both; B6 alone is info), so it is not asserted.
+-- ============================================================================================================
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.src('admin', $$with a as (update public.tally_voucher_ledger_entries set bill_allocations =
+               (select jsonb_agg(jsonb_build_object('BILLTYPE', 'New Ref', 'NAME', format('AA-%s (F)', lpad(i::text, 3, '0')),
+                                                    'AMOUNT', '-1.00') order by i) from generate_series(1, 201) i)
+             where voucher_id = '5e000006-0000-4000-8000-000000000016' and line_no = 2 returning 1),
+           b as (update public.tally_voucher_ledger_entries
+                    set bill_allocations = bill_allocations || '[{"BILLTYPE": "Bogus (F)", "NAME": "ZZ-FAIL (F)", "AMOUNT": "0.00"}]'::jsonb
+                  where voucher_id = '5e000006-0000-4000-8000-000000000001' and line_no = 1 returning 1)
+           select (select count(*) from a) || '|' || (select count(*) from b)$$) || '|' || pg_temp.pull(),
+          '1|1|ok|trusted', 'A1-13 setup: 201 allocation elements on V16''s Sales line and one unknown-BILLTYPE element on V1''s Asha line; pulled trusted') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.map(false), 'ok|ok|mapped:changed', 'A1-13: the changed copy is mapped (cause changed)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($$select concat_ws('|', pg_temp.t(ac.passed), ac.failed_count,
+                         (select count(*) from cdm.check_issue i where i.run_id = ac.run_id and i.link_id = ac.link_id and i.area = 'bills' and i.check_code = 'B3'))
+                       from cdm.area_check ac where ac.run_id = pg_temp.last_run() and ac.link_id = 'd6200000-0000-4000-8000-000000000006'
+                        and ac.area = 'bills' and ac.check_code = 'B3'$$),
+          'false|1|200', 'A1-13 non-vacuity: B3 in bills fails with 1 failing subject, and the cap stores exactly 200 of its 202 issues') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($$select concat_ws('|', count(*) filter (where severity = 'fail'),
+                         string_agg(subject_name || ':' || issue_code, ',') filter (where severity = 'fail'),
+                         count(*) filter (where severity = 'warn'),
+                         min(subject_name) filter (where severity = 'warn'), max(subject_name) filter (where severity = 'warn'),
+                         count(*) filter (where severity not in ('fail', 'warn')))
+                       from cdm.check_issue where run_id = pg_temp.last_run() and link_id = 'd6200000-0000-4000-8000-000000000006'
+                        and area = 'bills' and check_code = 'B3'$$),
+          '1|ZZ-FAIL (F):bill_ref_readable|199|AA-001 (F)|AA-199 (F)|0',
+          'A1-13: the cap keeps the fail row first (ZZ-FAIL (F)), then the 199 warn rows first by name (AA-001 … AA-199); AA-200 and AA-201 fall off') end;
+
+-- ============================================================================================================
+-- A1-12 (PR-1 review): limits on one run. Two more businesses with open consent: b62…07 → link d62…07 → stub
+-- company A (Nexa sample), b62…08 → link d62…08 → stub company X (an active company has one active link, so not F).
+-- Link runs of a run are listed in the order they finished: '<last 2 digits of the link id>=<status>:<cause>'.
+--   (b) due links are taken by mapping_state.last_attempt_at nulls first, then link id (not link id alone).
+--   (a) aiba.cdm_run_budget_ms lowered to 200 and a test trigger sleeping 0.3 s while d62…08's link run is written
+--       (inside map_link): once the budget is spent no further link starts, the run is `partial`, the others stay
+--       due and the next call maps them; a forced run ignores the budget; unset ('' or never set) = 30000.
+--   (c) a real statement_timeout (armed at the start of its own statement, 400 ms; the trigger sleeps 2 s) cancels
+--       d62…08's mapping: map_link catches query_canceled → link `failed` with 57014, its published state intact,
+--       no further link started in that run (run `failed`), the other links mapped at the next call, d62…08 left
+--       alone for 5 minutes, then retried.
+-- ============================================================================================================
+create function pg_temp.mapall(p_force boolean) returns text language plpgsql as $$
+declare v_before bigint := pg_temp.last_run(); v_after bigint; r text; s text; l text;
+begin
+  begin
+    r := cdm.run_mapping('test', p_force);
+  exception
+    when query_canceled then r := 'ERROR ' || sqlstate;
+    when others then r := 'ERROR ' || sqlstate;
+  end;
+  v_after := pg_temp.last_run();
+  if v_after = v_before then
+    return r || '|norun|none';
+  end if;
+  select status into s from cdm.mapping_run where id = v_after;
+  select coalesce(string_agg(right(lr.link_id::text, 2) || '=' || lr.status || ':' || lr.cause, ',' order by lr.finished_at, lr.link_id), 'none')
+    into l from cdm.mapping_link_run lr where lr.run_id = v_after;
+  return r || '|' || s || '|' || l;
+end $$;
+-- The same run's link runs sorted by link id (for cases where only the set matters).
+create function pg_temp.sorted(p text) returns text language sql immutable as $$
+  select split_part(p, '|', 1) || '|' || split_part(p, '|', 2) || '|'
+         || coalesce((select string_agg(x, ',' order by x) from unnest(string_to_array(split_part(p, '|', 3), ',')) x), '') $$;
+-- Puts the three links in `retry` with last_attempt_at = now − the given intervals; returns the number updated.
+create function pg_temp.due3(p06 text, p07 text, p08 text) returns text language sql as $$
+  select pg_temp.q(format($q$with u as (update app.mapping_state m set last_status = 'retry', last_error_sqlstate = 'AIB21',
+                                               last_attempt_at = clock_timestamp() - v.a::interval
+                            from (values ('d6200000-0000-4000-8000-000000000006'::uuid, %L), ('d6200000-0000-4000-8000-000000000007'::uuid, %L),
+                                         ('d6200000-0000-4000-8000-000000000008'::uuid, %L)) v(l, a)
+                           where m.link_id = v.l returning 1) select count(*)::text from u$q$, p06, p07, p08)) $$;
+-- mapping_state of the three links: '<nn>=<last_status>:<last_error_sqlstate>' sorted by link id.
+create function pg_temp.ms3() returns text language sql as $$
+  select pg_temp.q($q$select string_agg(right(link_id::text, 2) || '=' || coalesce(last_status, 'null') || ':' || coalesce(last_error_sqlstate, 'null'), ',' order by link_id)
+                       from app.mapping_state where link_id in ('d6200000-0000-4000-8000-000000000006', 'd6200000-0000-4000-8000-000000000007',
+                                                                'd6200000-0000-4000-8000-000000000008')$q$) $$;
+create function pg_temp.t06_slow() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.link_id = 'd6200000-0000-4000-8000-000000000008' and new.status = 'mapped' then
+    perform pg_catalog.pg_sleep(coalesce(nullif(pg_catalog.current_setting('t06.sleep', true), ''), '0')::float8);
+  end if;
+  return new;
+end $$;
+
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else is(pg_temp.x($$
+    insert into app.business (id, name, sector, business_type, state_code) values
+      ('b6200000-0000-4000-8000-000000000007', 'Job Test F7 (test)', 'electronics', 'retailer', 'KA'),
+      ('b6200000-0000-4000-8000-000000000008', 'Job Test F8 (test)', 'electronics', 'retailer', 'KA');
+    insert into app.source_link (id, business_id, source_system, source_company_id, sector) values
+      ('d6200000-0000-4000-8000-000000000007', 'b6200000-0000-4000-8000-000000000007', 'tally', '5c000000-0000-4000-8000-000000000001', 'electronics'),
+      ('d6200000-0000-4000-8000-000000000008', 'b6200000-0000-4000-8000-000000000008', 'tally', '5c000000-0000-4000-8000-000000000004', 'electronics');
+    insert into app.source_consent (business_id, source_system, consent_text_version) values
+      ('b6200000-0000-4000-8000-000000000007', 'tally', 'test-v1'), ('b6200000-0000-4000-8000-000000000008', 'tally', 'test-v1')$$)
+          || ' ' || pg_temp.pull() || ' '
+          || pg_temp.q($$select count(*)::text from app.replica_state where last_trusted_at is not null
+                          and link_id in ('d6200000-0000-4000-8000-000000000007', 'd6200000-0000-4000-8000-000000000008')$$),
+          'ok ok|trusted 2', 'A1-12 setup: links d62…07 (stub A) and d62…08 (stub X), open consent, both pulled trusted') end;
+
+-- (b) order
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($$with u as (update app.mapping_state set last_status = 'retry', last_attempt_at = clock_timestamp() - interval '1 minute'
+                                  where link_id = 'd6200000-0000-4000-8000-000000000006' returning 1) select count(*)::text from u$$)
+          || ' ' || pg_temp.mapall(false),
+          '1 ok|ok|07=mapped:new_link,08=mapped:new_link,06=mapped:retry',
+          'A1-12(b): last_attempt_at nulls first (d62…07, d62…08 never attempted, then by link id) before d62…06 (attempted 1 min ago), not link id order') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.due3('3 minutes', '1 minute', '2 minutes') || ' ' || pg_temp.mapall(false),
+          '3 ok|ok|06=mapped:retry,08=mapped:retry,07=mapped:retry',
+          'A1-12(b): oldest last_attempt_at first (d62…06 3 min, d62…08 2 min, d62…07 1 min ago)') end;
+
+-- (a) budget
+select case when pg_temp.hosted() then skip('hosted: no test trigger is created', 1)
+  else is(pg_temp.x($$create trigger t06_slow before insert on cdm.mapping_link_run for each row execute function pg_temp.t06_slow();
+                      select set_config('t06.sleep', '0.3', true), set_config('aiba.cdm_run_budget_ms', '200', true)$$)
+          || ' ' || pg_temp.due3('2 minutes', '1 minute', '3 minutes'),
+          'ok 3', 'A1-12(a) setup: a test trigger sleeps 0.3 s while d62…08 is mapped; budget 200 ms; all 3 due, d62…08 first') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.mapall(false) || ' ' || pg_temp.ms3(),
+          'partial|partial|08=mapped:retry 06=retry:AIB21,07=retry:AIB21,08=mapped:null',
+          'A1-12(a): the budget is spent while d62…08 maps: no further link starts, run partial; d62…06 and d62…07 stay due (retry, untouched)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.x($$select set_config('aiba.cdm_run_budget_ms', '', true)$$) || ' ' || pg_temp.mapall(false),
+          'ok ok|ok|06=mapped:retry,07=mapped:retry',
+          'A1-12(a): the next call maps the links left over (causes come from state); d62…08 is not due') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.x($$select set_config('aiba.cdm_run_budget_ms', '200', true)$$) || ' ' || pg_temp.due3('2 minutes', '1 minute', '3 minutes')
+          || ' ' || pg_temp.sorted(pg_temp.mapall(true)),
+          'ok 3 ok|ok|06=mapped:forced,07=mapped:forced,08=mapped:forced',
+          'A1-12(a): a forced run has no budget: with 200 ms and d62…08 slow, all 3 links are mapped (cause forced), run ok') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.x($$select set_config('aiba.cdm_run_budget_ms', '', true)$$) || ' ' || pg_temp.due3('2 minutes', '1 minute', '3 minutes')
+          || ' ' || pg_temp.sorted(pg_temp.mapall(false)),
+          'ok 3 ok|ok|06=mapped:retry,07=mapped:retry,08=mapped:retry',
+          'A1-12(a): budget unset ('''') with d62…08 slow: all 3 links are mapped in one unforced run (the default is not small)') end;
+select case when pg_temp.hosted() then skip('hosted: the definition check runs locally only', 1)
+  else is(pg_temp.q($$select concat_ws('|', pg_temp.t(prosrc ~ 'current_setting\(''aiba\.cdm_run_budget_ms'', true\)'), pg_temp.t(prosrc ~ '30000'))
+                       from pg_proc where oid = 'cdm.run_mapping(text, boolean)'::regprocedure$$),
+          'true|true',
+          'A1-12(a): the default 30000 cannot be timed cheaply (30 s); structural check: run_mapping reads current_setting(''aiba.cdm_run_budget_ms'', true) and carries 30000') end;
+
+-- (c) a real statement_timeout cancel inside map_link
+do $$ begin
+  if not pg_temp.hosted() then
+    perform set_config('t06.sleep', '2', true);
+    perform pg_temp.put('c8_pub', pg_temp.q($q$select published_run_id::text from app.mapping_state where link_id = 'd6200000-0000-4000-8000-000000000008'$q$));
+    perform pg_temp.put('c8_ar', pg_temp.q($q$select count(*) || ':' || string_agg(area || '=' || xmin::text, ',' order by area)
+                                              from app.area_result where link_id = 'd6200000-0000-4000-8000-000000000008'$q$));
+    perform pg_temp.put('c8_led', pg_temp.q($q$select count(*) || ':' || md5(string_agg(id::text || '/' || xmin::text, ',' order by id))
+                                               from cdm.ledger where link_id = 'd6200000-0000-4000-8000-000000000008'$q$));
+  end if;
+end $$;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.due3('2 minutes', '1 minute', '3 minutes') || ' ' || pg_temp.get('c8_ar'),
+          '3 ' || pg_temp.get('c8_ar'), 'A1-12(c) setup: all 3 due, d62…08 first; its trigger now sleeps 2 s; its published state saved') end;
+set local statement_timeout = '400ms';
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.mapall(false), 'failed|failed|08=failed:retry',
+          'A1-12(c): statement_timeout cancels d62…08''s mapping: map_link catches 57014 (link failed), no further link starts, run failed, run_mapping returns') end;
+reset statement_timeout;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($$select concat_ws('|', coalesce(error_sqlstate, 'null'), coalesce(rows_inserted::text, 'null'), coalesce(areas_passed::text, 'null'))
+                       from cdm.mapping_link_run where run_id = pg_temp.last_run() and link_id = 'd6200000-0000-4000-8000-000000000008'$$)
+          || ' ' || pg_temp.ms3() || ' '
+          || pg_temp.t(pg_temp.q($$select published_run_id::text from app.mapping_state where link_id = 'd6200000-0000-4000-8000-000000000008'$$) = pg_temp.get('c8_pub'))
+          || ' ' || pg_temp.t(pg_temp.q($$select count(*) || ':' || string_agg(area || '=' || xmin::text, ',' order by area)
+                                         from app.area_result where link_id = 'd6200000-0000-4000-8000-000000000008'$$) = pg_temp.get('c8_ar'))
+          || ' ' || pg_temp.t(pg_temp.q($$select count(*) || ':' || md5(string_agg(id::text || '/' || xmin::text, ',' order by id))
+                                         from cdm.ledger where link_id = 'd6200000-0000-4000-8000-000000000008'$$) = pg_temp.get('c8_led')),
+          '57014|null|null 06=retry:AIB21,07=retry:AIB21,08=failed:57014 true true true',
+          'A1-12(c): link run failed 57014 (counters null); mapping_state failed 57014; published run, area_result and cdm.ledger of d62…08 unchanged; d62…06/07 untouched') end;
+select case when pg_temp.hosted() then skip('hosted: no test trigger is created', 1)
+  else is(pg_temp.x('drop trigger t06_slow on cdm.mapping_link_run') || ' ' || pg_temp.mapall(false),
+          'ok ok|ok|06=mapped:retry,07=mapped:retry',
+          'A1-12(c): the next call maps the other links; d62…08 (failed < 5 min ago) is left alone') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.x($$update app.mapping_state set last_attempt_at = clock_timestamp() - interval '5 minutes 1 second'
+                       where link_id = 'd6200000-0000-4000-8000-000000000008'$$) || ' ' || pg_temp.mapall(false) || ' ' || pg_temp.ms3(),
+          'ok ok|ok|08=mapped:retry 06=mapped:null,07=mapped:null,08=mapped:null',
+          'A1-12(c): 5 min 1 s after the cancel d62…08 is retried and mapped') end;
+
+-- ============================================================================================================
+-- A1-13 (PR-1 review): maintain never deletes a run that is some link's published_run_id. Two runs started 40 and
+-- 41 days ago (link runs, area_check and check_issue for d62…08); d62…08's published_run_id is set to the 40-day run.
+-- ============================================================================================================
+select case when pg_temp.hosted() then skip('hosted: no history rows are written', 1)
+  else is(pg_temp.x($$
+    with r as (insert into cdm.mapping_run (trigger, started_at, finished_at, status) values
+                 ('test', now() - interval '40 days', now() - interval '40 days', 'ok'),
+                 ('test', now() - interval '41 days', now() - interval '41 days', 'ok') returning id),
+    lr as (insert into cdm.mapping_link_run (run_id, link_id, business_id, status, cause, mapping_version)
+             select id, 'd6200000-0000-4000-8000-000000000008', 'b6200000-0000-4000-8000-000000000008', 'mapped', 'changed', 't06' from r
+           returning run_id),
+    ac as (insert into cdm.area_check (run_id, link_id, business_id, area, check_code, formula_version, passed, checked_count, failed_count)
+             select id, 'd6200000-0000-4000-8000-000000000008', 'b6200000-0000-4000-8000-000000000008', 'sales', 'C1', 'C1.v1', true, 0, 0 from r
+           returning run_id)
+    insert into cdm.check_issue (run_id, link_id, business_id, area, check_code, severity, issue_code, subject_kind)
+      select id, 'd6200000-0000-4000-8000-000000000008', 'b6200000-0000-4000-8000-000000000008', 'sales', 'C1', 'fail', 'ledger_closing', 'ledger' from r;
+    update app.mapping_state set published_run_id = (select id from cdm.mapping_run where trigger = 'test' and started_at = now() - interval '40 days')
+     where link_id = 'd6200000-0000-4000-8000-000000000008'$$),
+    'ok', 'A1-13 setup: runs started 40 and 41 days ago with their rows (d62…08); the 40-day run is d62…08''s published run') end;
+create function pg_temp.aged8() returns text language sql as $$
+  select pg_temp.q($q$select string_agg(d || ':' || (select count(*) from cdm.mapping_run r where r.trigger = 'test' and r.started_at = now() - (d || ' days')::interval)
+      || ',' || (select count(*) from cdm.mapping_link_run x where x.link_id = 'd6200000-0000-4000-8000-000000000008'
+                   and x.run_id in (select r.id from cdm.mapping_run r where r.started_at = now() - (d || ' days')::interval))
+      || ',' || (select count(*) from cdm.area_check x where x.link_id = 'd6200000-0000-4000-8000-000000000008'
+                   and x.run_id in (select r.id from cdm.mapping_run r where r.started_at = now() - (d || ' days')::interval))
+      || ',' || (select count(*) from cdm.check_issue x where x.link_id = 'd6200000-0000-4000-8000-000000000008'
+                   and x.run_id in (select r.id from cdm.mapping_run r where r.started_at = now() - (d || ' days')::interval)), ' ' order by d)
+    from unnest(array['40', '41']) d$q$) $$;
+select case when pg_temp.hosted() then skip('hosted: no history rows are written', 1)
+  else is(pg_temp.aged8() || ' ' || pg_temp.q($$select cdm.maintain()::text$$) || ' ' || pg_temp.aged8(),
+          '40:1,1,1,1 41:1,1,1,1  40:1,1,1,1 41:0,0,0,0',
+          'A1-13: maintain() keeps the 40-day-old run that is still published (with its link run, check and issue) and deletes the 41-day-old one') end;
 
 -- ============================================================================================================
 -- End (local)
