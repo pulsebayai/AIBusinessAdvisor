@@ -34,8 +34,8 @@ Each step: tester commits tests first and records the red (expected reason) in t
 - [x] 8. **M6 job** (≈4 d; waits for spike GO and step 7; branch `feat/02-tally-replica-job` from step 7's last commit, rebased onto main after PR-B merges) — tests first: `05_replica_pull_test.sql` (AC-1, 2, 3, 5, 8, 11, 15 data), `05_replica_control_test.sql` functions (AC-10, 12, 13, 14 incl. 3 cron jobs), `05_replica_consent_test.sql` (AC-9, 19); each file resets the stub first and last; hosted: structure only. *Red:* `has_function('src_tally','run_pull')` and the per-AC assertions behind it — build: M6 exactly per spec §M6 + Job design (8 signatures, owners, EXECUTE lists, cron) + down — proof: the 6 + M6 down/up.
 - [x] 9. **Perf** (≈0.75 d; after 8) — tests first: `fixtures/perf/source-scale.sql` (×20 stub), `05_replica_perf_test.sql` (AC-6, AC-17), D4 block in `fixtures/perf/scale.sql`. Flagged — build: index or query fixes in M6 only (before merge) — proof: the 6; `ci-timing` on the branch: if the db job median > 10 min, log `Blocked - needs architect`: the architect specifies the extra parallel ci.yml job (own `supabase start` + stub, in `ci-gate` needs, docs-only skip) and the tester adds its governance test first; the builder never designs it and never drops the test.
 - [x] 10. **Hosted test** (≈0.5 d; after 8) — tests first: `tests/hosted/replica.hosted.ts` (AC-18; hosted parts of AC-1, 6, 12; skip with reason while no live link; counts only). Flagged; local dry-run as in 01b — proof: the 6 + `npm run test:hosted` dry-run. **→ PR-C** (after PR-B merged).
-- [ ] 11. **Phase 2: live on dev** (≈0.25 d + Raja ≈10 min; after PR-C merge) — deploy-dev green, drift empty (AC-14); Raja runs the admin script (setup 5); within 10 min the orchestrator reads, read-only: latest `replica_company_run` status `trusted`, `recon_ok`, `hashes_ok`, `source_queries` ≤ 5, `orphan_ledger_lines` (numbers only); dispatch `regression.yml` dev full: `replica.hosted.ts` runs (not skipped) and is green.
-- [ ] 12. **Close-out** (≈0.5 d + one 21:00 IST feed) — Raja: phone header for "Nexa live sample" (F1, TalkBack name, UX-AC-11/12); after the feed, AC-1 hosted sample present; one green nightly with `replica.hosted.ts` not skipped; verifier fills Proof of done; reviewer; Raja marks shipped; orchestrator updates roadmap on main, releases locks.
+- [x] 11. **Phase 2: live on dev** (≈0.25 d + Raja ≈10 min; after PR-C merge) — deploy-dev green, drift empty (AC-14); Raja runs the admin script (setup 5); within 10 min the orchestrator reads, read-only: latest `replica_company_run` status `trusted`, `recon_ok`, `hashes_ok`, `source_queries` ≤ 5, `orphan_ledger_lines` (numbers only); dispatch `regression.yml` dev full: `replica.hosted.ts` runs (not skipped) and is green.
+- [x] 12. **Close-out** (≈0.5 d + one 21:00 IST feed) — Raja: phone header for "Nexa live sample" (F1, TalkBack name, UX-AC-11/12); after the feed, AC-1 hosted sample present; one green nightly with `replica.hosted.ts` not skipped; verifier fills Proof of done; reviewer; Raja marks shipped; orchestrator updates roadmap on main, releases locks.
 
 ### Estimate [Uncertain]
 Day figures here and in the steps are human-equivalent sizes for comparing steps, not a forecast of elapsed agent time.
@@ -236,3 +236,23 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - All jobs green except hosted-checks: `replica.hosted.ts` ran (8 passed, 1 skipped, 1 failed). Failure: AC-6 `source_ms` p95 909 ms over 3 runs. Opened issue #22.
 - Proposed: A5 (limit 2,000 ms, hosted only), test change by the tester. Not approved until Raja merges the PR.
 - Next: after the merge, a full dev regression must pass and close #22.
+
+#### orchestrator · step 12 (close-out, part 1) · 2026-12-24
+- PR #23 merged by Raja's instruction (A5 approved). Deploy dev green. Full dev regression 51496691993 green on `d87c6d8`; hosted Jest checks 9 passed, 1 skipped, of which `replica.hosted.ts` 5 passed, 1 skipped (AC-1 lag: no sample yet); issue #22 closed.
+- Overnight: 75 runs, all ok; 73 unchanged live runs, `source_ms` p50 357, p95 613, max 1,219.
+- Phone header check (Raja, Android 11 phone, 15:35 IST, screenshot kept out of this public repo): "Nexa live sample", Electronics chip, tick, "Tally synced today, 1:28 AM", which equals the stored time (19:58:33 UTC); S7b body text shown. PASS. Screen reader (TalkBack, same phone): Raja reported the check worked (UX-AC-11 PASS). The live announcement on a status change (UX-AC-12) was not tried on the device; automated tests cover it.
+- Next: 21:00 IST feed (AC-1 sample), green nightly, then verifier, reviewer, Raja marks shipped.
+- First live change (2026-12-24): 40 stock item masters corrected at the source 11:29:47 UTC; run 177 at 11:30:00 UTC wrote exactly 40 masters, 0 vouchers, `trusted`, lag 13 s.
+- 21:00 IST feed (2026-12-24): source rows stamped 15:30:10 UTC; run 226 at 15:35:02 wrote 4 vouchers and 15 masters, `trusted`, 0 orphans, lag 291 s. Copy now 842 vouchers.
+- 228 runs since deploy, all `ok`; every company run `trusted`.
+- **Watch:** source reads were slower in three hours of 2026-12-24. p50 per hour: usually 280 to 500 ms, but 1,223 (10 h UTC), 1,634 (14 h) and 1,007 (15 h), max 6,357 ms. 24 h p95 = 1,579 ms (limit 2,000, A5). Local work stayed near 120 ms, and five probes at about 15:46 UTC took 11 to 20 ms to connect and 44 to 55 ms for the heaviest query. [Likely] load or network on the source side, not our query. If the nightly fails on this, find the cause; do not raise the limit again.
+
+#### verifier · close-out · 2026-12-24 (recorded by the orchestrator)
+- PASS. AC-1 to AC-19 and UX-AC-1 to 16 each have an asserting test, green in CI on #21 (`3b76bc3`) and #23 (`a208b09`): pgTAP 607, Jest 1,277, Playwright 99, none skipped. Diff is `sdlc/**` only, with no ids, hosts, emails or secrets.
+- Open at that point: the AC-1 hosted lag assertion had only ever been skipped; the run below covers it.
+- Not done on a device: UX-AC-12 live announcement (automated only); goes on the R1 release checklist.
+
+#### orchestrator · close-out · 2026-12-24
+- Dev regression 51617857671 on `7ccce44`: all jobs green; hosted Jest checks 10 passed, 0 skipped, so AC-1 hosted lag ran with data for the first time.
+- Deviation: this full run was dispatched, not the scheduled nightly that step 12 names. It is the same workflow and suite. Raja accepts this by merging the close-out PR.
+- 02 shipped; schema and architecture locks pass to 03 on merge.
