@@ -259,10 +259,42 @@ language sql stable security invoker set search_path = '' as $$
    where p_business_id is null or b.id = p_business_id
    order by b.name, b.created_at, b.id $$;
 
+-- ---- Purge (called by src_tally.purge / maintain as replica_writer). ---------------------------------------------------
+-- Deletes every cdm record, published state and check row of one link. Refuses (AIB22) a link that is active and whose
+-- business has open consent and no revoked consent still waiting for its purge (revoke, then re-grant before the next
+-- pull, must still purge; refusing there would fail every business's pull), so replica_writer cannot use it to delete live data. Waits for the link's mapping lock.
+create function cdm.purge_link(p_link_id uuid) returns int language plpgsql security definer set search_path = '' as $$
+declare
+  v_n int := 0;
+  v_k int;
+begin
+  if exists (select from app.source_link l where l.id = p_link_id and l.unlinked_at is null
+               and exists (select from app.source_consent c where c.business_id = l.business_id
+                             and c.source_system = l.source_system and c.revoked_at is null)
+               and not exists (select from app.source_consent c where c.business_id = l.business_id
+                             and c.source_system = l.source_system and c.revoked_at is not null and c.purged_at is null)) then
+    raise exception using errcode = 'AIB22', message = 'cdm purge refused: link active with consent';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('aiba.cdm.link:' || p_link_id::text, 0));
+  delete from cdm.voucher v where v.link_id = p_link_id;           -- cascades voucher_line, bill_allocation
+  get diagnostics v_k = row_count; v_n := v_n + v_k;
+  delete from cdm.bill b where b.link_id = p_link_id;
+  get diagnostics v_k = row_count; v_n := v_n + v_k;
+  delete from cdm.ledger l where l.link_id = p_link_id;
+  get diagnostics v_k = row_count; v_n := v_n + v_k;
+  -- 03b adds: delete from cdm.item i where i.link_id = p_link_id;   (stock_movement cascades from voucher)
+  delete from cdm.check_issue i where i.link_id = p_link_id;       -- names and rupee differences
+  delete from cdm.area_check c where c.link_id = p_link_id;
+  delete from app.area_result r where r.link_id = p_link_id;
+  delete from app.mapping_state s where s.link_id = p_link_id;
+  return v_n;
+end $$;
+
 -- ---- Prune (daily cron). -----------------------------------------------------------------------------------------------
 create function cdm.maintain() returns void language plpgsql security definer set search_path = '' as $$
 begin
-  delete from cdm.mapping_run r where r.started_at < now() - interval '30 days';   -- cascades link runs, checks, issues
+  delete from cdm.mapping_run r where r.started_at < now() - interval '30 days'     -- cascades link runs, checks, issues
+     and not exists (select from app.mapping_state m where m.published_run_id = r.id);   -- A1-13
 end $$;
 
 -- ---- Part 2 (bodies per spec §Mapping job). ------------------------------------------------------------------------------
@@ -298,6 +330,7 @@ declare
   v_set text;
   v_old text;
   v_new text;
+  v_pcm text;
 begin
   -- A link with no active source_link row (unlinked, or gone) is left alone: busy, nothing written, nothing raised,
   -- so one vanished link can never roll back the other links of the run (A1-10).
@@ -314,9 +347,10 @@ begin
     end if;
 
     -- 2. R0: the replica state every read below must come from (checked again by the guard, step 7).
+    -- No replica_state row (a purge has just committed): busy, nothing written, as A1-10 (A1-12(d)).
     select s.last_run_id, s.trusted_as_of into v_r0_run, v_r0_as_of from app.replica_state s where s.link_id = p_link_id;
     if not found then
-      raise exception using errcode = 'AIB21', message = 'replica state gone';
+      return 'busy';
     end if;
 
     -- 3. Load the copy (non-deleted masters; all vouchers; lines) and its classification into this call's temp tables.
@@ -325,7 +359,8 @@ begin
       pg_temp.aiba_cdm_g, pg_temp.aiba_cdm_t, pg_temp.aiba_cdm_subj, pg_temp.aiba_cdm_issue,
       pg_temp.aiba_cdm_ledger, pg_temp.aiba_cdm_ln, pg_temp.aiba_cdm_vc, pg_temp.aiba_cdm_sl, pg_temp.aiba_cdm_va,
       pg_temp.aiba_cdm_el, pg_temp.aiba_cdm_voucher, pg_temp.aiba_cdm_voucher_line, pg_temp.aiba_cdm_bill,
-      pg_temp.aiba_cdm_bill_allocation, pg_temp.aiba_cdm_c9, pg_temp.aiba_cdm_bx';
+      pg_temp.aiba_cdm_bill_allocation, pg_temp.aiba_cdm_c9, pg_temp.aiba_cdm_bx, pg_temp.aiba_cdm_p_ledger,
+      pg_temp.aiba_cdm_p_voucher, pg_temp.aiba_cdm_p_voucher_line, pg_temp.aiba_cdm_p_bill, pg_temp.aiba_cdm_p_bill_allocation';
     execute $t$
       create temp table aiba_cdm_m (guid text, master_type text, name text, parent text, data jsonb, synced_at timestamptz,
         ingested_at timestamptz) on commit drop;
@@ -592,6 +627,11 @@ begin
     -- parents first (ledger, voucher, voucher_line, bill, bill_allocation), writing only rows that differ; inserts and
     -- updates counted with xmax = 0. An allocation whose bill changes is deleted and re-inserted, because its old bill
     -- may be deleted before the upsert (bill_allocation.bill_id has no ON DELETE).
+    -- The foreign-key checks and cascades these writes fire run cached plans; a generic one built while an earlier, small
+    -- link was mapped in this session would scan a whole parent table per row of a large link. So the publish plans
+    -- them for each call (custom plans), and the caller's setting is restored right after (also undone on error).
+    v_pcm := current_setting('plan_cache_mode');
+    perform set_config('plan_cache_mode', 'force_custom_plan', true);
     execute format('delete from cdm.bill_allocation t where t.link_id = $1
                       and not exists (select from %1$s.aiba_cdm_bill_allocation d
                                        where d.id = t.id and d.bill_id is not distinct from t.bill_id)', v_tmp) using p_link_id;
@@ -631,36 +671,49 @@ begin
       v_ins := v_ins + v_k;
       v_upd := v_upd + v_k2;
     end loop;
+    perform set_config('plan_cache_mode', v_pcm, true);
+
+    -- Step 6 reads this link's published rows from per-call copies, analyzed (performance only: the same rows, read
+    -- after the upserts). The planner's statistics on cdm.* cannot count rows written earlier in this transaction, so
+    -- `link_id = $1` on cdm.* can be estimated at 1 row and the checks' joins turn quadratic on a large link.
+    execute format($q$
+      create temp table aiba_cdm_p_ledger on commit drop as select * from cdm.ledger t where t.link_id = %2$L;
+      create temp table aiba_cdm_p_voucher on commit drop as select * from cdm.voucher t where t.link_id = %2$L;
+      create temp table aiba_cdm_p_voucher_line on commit drop as select * from cdm.voucher_line t where t.link_id = %2$L;
+      create temp table aiba_cdm_p_bill on commit drop as select * from cdm.bill t where t.link_id = %2$L;
+      create temp table aiba_cdm_p_bill_allocation on commit drop as select * from cdm.bill_allocation t where t.link_id = %2$L;
+      analyze %1$s.aiba_cdm_p_ledger, %1$s.aiba_cdm_p_voucher, %1$s.aiba_cdm_p_voucher_line, %1$s.aiba_cdm_p_bill,
+        %1$s.aiba_cdm_p_bill_allocation$q$, v_tmp, p_link_id);
 
     -- 6. Checks (spec §Reconciliation checks) on the rows just written, into aiba_cdm_subj / aiba_cdm_issue.
     -- One subject row per check, area and subject; one issue row per area the failing subject touches.
     -- W = the 6 ledger areas; an unresolved or unclassified ledger counts as W.
     -- C3 ledger_classified: each ledger with class null, all 6 ledger areas, count-only.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select 'C3', w.area, l.source_record_id from cdm.ledger l
+      select 'C3', w.area, l.source_record_id from %1$s.aiba_cdm_p_ledger l
        cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)
        where l.link_id = $1 and l.account_class is null$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, detail)
       select 'C3', w.area, 'fail', l.class_issue, 'ledger', l.source_record_id, l.source_record_id, l.name,
              jsonb_build_object('group', l.group_name)
-        from cdm.ledger l
+        from %1$s.aiba_cdm_p_ledger l
        cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)
        where l.link_id = $1 and l.account_class is null$q$, v_tmp) using p_link_id;
     -- C1 ledger_closing: each classified ledger, area of its class: closing = opening + Σ voucher_line.amount.
     -- An unreadable balance gives one issue (unreadable_balance) keeping the readable side; difference null (A1-5, A1-9).
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select 'C1', cdm.class_area(l.account_class), l.source_record_id from cdm.ledger l
+      select 'C1', cdm.class_area(l.account_class), l.source_record_id from %1$s.aiba_cdm_p_ledger l
        where l.link_id = $1 and l.account_class is not null$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, expected, actual, difference, detail)
       with s as (
-        select x.ledger_id, sum(x.amount) as amt, count(*) as n from cdm.voucher_line x
+        select x.ledger_id, sum(x.amount) as amt, count(*) as n from %1$s.aiba_cdm_p_voucher_line x
          where x.link_id = $1 and x.ledger_id is not null group by x.ledger_id),
       c as (
         select l.source_record_id, l.name, l.account_class, l.opening_balance, l.tally_closing_balance,
                coalesce(s.amt, 0) as lines, coalesce(s.n, 0) as n, l.opening_balance + coalesce(s.amt, 0) as act
-          from cdm.ledger l left join s on s.ledger_id = l.id
+          from %1$s.aiba_cdm_p_ledger l left join s on s.ledger_id = l.id
          where l.link_id = $1 and l.account_class is not null)
       select 'C1', cdm.class_area(c.account_class), 'fail',
              case when c.opening_balance is null or c.tally_closing_balance is null then 'unreadable_balance'
@@ -676,7 +729,7 @@ begin
       using p_link_id;
     -- C2 ledger_known: each posting line with ledger_id null, W; expected 0, actual = amount.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select 'C2', w.area, x.source_record_id from cdm.voucher_line x
+      select 'C2', w.area, x.source_record_id from %1$s.aiba_cdm_p_voucher_line x
        cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)
        where x.link_id = $1 and x.ledger_id is null$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
@@ -684,13 +737,13 @@ begin
       select 'C2', w.area, 'fail', case when coalesce(n.n, 0) > 1 then 'ledger_ambiguous' else 'ledger_missing' end,
              'voucher_line', x.source_record_id, x.source_record_id, x.ledger_name, 0, x.amount, 0 - x.amount,
              jsonb_build_object('line_no', x.line_no)
-        from cdm.voucher_line x
+        from %1$s.aiba_cdm_p_voucher_line x
         left join %1$s.aiba_cdm_ln n on n.name = x.ledger_name
        cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)
        where x.link_id = $1 and x.ledger_id is null$q$, v_tmp) using p_link_id;
     -- C4 voucher_type_known: each non-cancelled, non-optional voucher with base null; areas a4; count-only.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select distinct 'C4', a.area, v.source_record_id from cdm.voucher v
+      select distinct 'C4', a.area, v.source_record_id from %1$s.aiba_cdm_p_voucher v
         join %1$s.aiba_cdm_va va on va.voucher_guid = v.source_record_id
        cross join unnest(va.a4) a(area)
        where v.link_id = $1 and v.base_type is null and not v.is_cancelled and not v.is_optional$q$, v_tmp) using p_link_id;
@@ -699,13 +752,13 @@ begin
       select 'C4', s.area, 'fail', c.type_issue, 'voucher', s.subject_key, s.subject_key, v.voucher_number,
              jsonb_build_object('voucher_type', v.voucher_type)
         from %1$s.aiba_cdm_subj s
-        join cdm.voucher v on v.link_id = $1 and v.source_record_id = s.subject_key
+        join %1$s.aiba_cdm_p_voucher v on v.link_id = $1 and v.source_record_id = s.subject_key
         join %1$s.aiba_cdm_vc c on c.guid = s.subject_key
        where s.check_code = 'C4'$q$, v_tmp) using p_link_id;
     -- C5 voucher_balanced: each posting voucher, areas a5: Σ line amounts = 0; expected 0, actual = Σ.
     -- C8 voucher_date_present: each posting voucher (03a: stock-only vouchers touch no ledger area), areas a5.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select distinct k.code, a.area, v.source_record_id from cdm.voucher v
+      select distinct k.code, a.area, v.source_record_id from %1$s.aiba_cdm_p_voucher v
         join %1$s.aiba_cdm_va va on va.voucher_guid = v.source_record_id
        cross join unnest(va.a5) a(area)
        cross join (values ('C5'), ('C8')) k(code)
@@ -713,11 +766,11 @@ begin
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, expected, actual, difference, detail)
       with t as (
-        select x.voucher_id, sum(x.amount) as amt from cdm.voucher_line x where x.link_id = $1 group by x.voucher_id)
+        select x.voucher_id, sum(x.amount) as amt from %1$s.aiba_cdm_p_voucher_line x where x.link_id = $1 group by x.voucher_id)
       select 'C5', s.area, 'fail', 'voucher_balanced', 'voucher', s.subject_key, s.subject_key, v.voucher_number,
              0, coalesce(t.amt, 0), 0 - coalesce(t.amt, 0), jsonb_build_object('voucher_type', v.voucher_type)
         from %1$s.aiba_cdm_subj s
-        join cdm.voucher v on v.link_id = $1 and v.source_record_id = s.subject_key
+        join %1$s.aiba_cdm_p_voucher v on v.link_id = $1 and v.source_record_id = s.subject_key
         left join t on t.voucher_id = v.id
        where s.check_code = 'C5' and coalesce(t.amt, 0) <> 0$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
@@ -725,12 +778,12 @@ begin
       select 'C8', s.area, 'fail', 'voucher_date_present', 'voucher', s.subject_key, s.subject_key, v.voucher_number,
              jsonb_build_object('voucher_type', v.voucher_type)
         from %1$s.aiba_cdm_subj s
-        join cdm.voucher v on v.link_id = $1 and v.source_record_id = s.subject_key
+        join %1$s.aiba_cdm_p_voucher v on v.link_id = $1 and v.source_record_id = s.subject_key
        where s.check_code = 'C8' and v.date is null$q$, v_tmp) using p_link_id;
     -- C6 line_sign: each posting line with is_debit not null and amount <> 0, area of its ledger: (amount < 0) = is_debit.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select 'C6', a.area, x.source_record_id from cdm.voucher_line x
-        left join cdm.ledger l on l.id = x.ledger_id
+      select 'C6', a.area, x.source_record_id from %1$s.aiba_cdm_p_voucher_line x
+        left join %1$s.aiba_cdm_p_ledger l on l.id = x.ledger_id
        cross join unnest(case when l.account_class is null
                               then array['sales','purchases','party_balances','bills','cash_bank','other']
                               else array[cdm.class_area(l.account_class)] end) a(area)
@@ -740,7 +793,7 @@ begin
       select 'C6', s.area, 'fail', 'line_sign', 'voucher_line', s.subject_key, s.subject_key, x.ledger_name,
              jsonb_build_object('is_debit', x.is_debit, 'amount', x.amount)
         from %1$s.aiba_cdm_subj s
-        join cdm.voucher_line x on x.link_id = $1 and x.source_record_id = s.subject_key
+        join %1$s.aiba_cdm_p_voucher_line x on x.link_id = $1 and x.source_record_id = s.subject_key
        where s.check_code = 'C6' and (x.amount < 0) <> x.is_debit$q$, v_tmp) using p_link_id;
     -- C7 line_amount_present: each source line of a posting voucher with amount null (not stored), area of its ledger.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
@@ -766,7 +819,7 @@ begin
                 from %1$s.aiba_cdm_v v where not v.is_deleted group by 1, 2
               union all
               select v.voucher_type, date_trunc('month', v.date)::date, 0, 0, count(*), coalesce(sum(v.amount), 0)
-                from cdm.voucher v where v.link_id = $1 group by 1, 2) x
+                from %1$s.aiba_cdm_p_voucher v where v.link_id = $1 group by 1, 2) x
        group by x.vt, x.mon$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
       select 'C9', a.area, k.key
@@ -788,8 +841,8 @@ begin
       select 'C9', a.area, 'fail', 'copy_parity', 'company', 'company', null, null,
              jsonb_build_object('source_lines', k.src, 'cdm_lines', k.cdm, 'c7_lines', k.c7)
         from (select (select count(*) from %1$s.aiba_cdm_l l
-                        join cdm.voucher v on v.link_id = $1 and v.source_record_id = l.voucher_guid and v.posts_ledgers) as src,
-                     (select count(*) from cdm.voucher_line x where x.link_id = $1) as cdm,
+                        join %1$s.aiba_cdm_p_voucher v on v.link_id = $1 and v.source_record_id = l.voucher_guid and v.posts_ledgers) as src,
+                     (select count(*) from %1$s.aiba_cdm_p_voucher_line x where x.link_id = $1) as cdm,
                      (select count(distinct s.subject_key) from %1$s.aiba_cdm_subj s where s.check_code = 'C7') as c7) k
        cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other','stock']) a(area)
        where k.src <> k.cdm + k.c7$q$, v_tmp) using p_link_id;
@@ -798,17 +851,17 @@ begin
     -- party BILLCREDITPERIOD is a B1 warn (A1-5).
     -- B2 opening_bills_missing: each bill-wise party: opening readable and = 0 (unreadable: unreadable_balance, A1-11).
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select k.code, 'bills', l.source_record_id from cdm.ledger l cross join (values ('B1'), ('B2')) k(code)
+      select k.code, 'bills', l.source_record_id from %1$s.aiba_cdm_p_ledger l cross join (values ('B1'), ('B2')) k(code)
        where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, expected, actual, difference, detail)
-      with ob as (select b.party_ledger_id, sum(b.open_amount) as amt from cdm.bill b where b.link_id = $1
+      with ob as (select b.party_ledger_id, sum(b.open_amount) as amt from %1$s.aiba_cdm_p_bill b where b.link_id = $1
                    group by b.party_ledger_id),
-      oa as (select a.party_ledger_id, sum(a.amount) as amt from cdm.bill_allocation a
+      oa as (select a.party_ledger_id, sum(a.amount) as amt from %1$s.aiba_cdm_p_bill_allocation a
               where a.link_id = $1 and a.kind = 'on_account' group by a.party_ledger_id),
       c as (select l.source_record_id, l.name, l.tally_closing_balance, coalesce(ob.amt, 0) as bills,
                    coalesce(oa.amt, 0) as on_account, coalesce(ob.amt, 0) + coalesce(oa.amt, 0) as act
-              from cdm.ledger l left join ob on ob.party_ledger_id = l.id left join oa on oa.party_ledger_id = l.id
+              from %1$s.aiba_cdm_p_ledger l left join ob on ob.party_ledger_id = l.id left join oa on oa.party_ledger_id = l.id
              where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise)
       select 'B1', 'bills', 'fail',
              case when c.tally_closing_balance is null then 'unreadable_balance' else 'bills_vs_balance' end,
@@ -819,7 +872,7 @@ begin
         subject_record_id, subject_name, detail)
       select 'B1', 'bills', 'warn', 'bills_vs_balance', 'party', l.source_record_id, l.source_record_id, l.name,
              jsonb_build_object('field', 'BILLCREDITPERIOD')
-        from cdm.ledger l join %1$s.aiba_cdm_m m on m.guid = l.source_record_id and m.master_type = 'ledger'
+        from %1$s.aiba_cdm_p_ledger l join %1$s.aiba_cdm_m m on m.guid = l.source_record_id and m.master_type = 'ledger'
        where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise
          and l.default_credit_days is null and jsonb_typeof(m.data -> 'BILLCREDITPERIOD') <> 'null'
          and cdm.tally_text(m.data -> 'BILLCREDITPERIOD') is distinct from ''$q$, v_tmp) using p_link_id;
@@ -828,7 +881,7 @@ begin
       select 'B2', 'bills', 'fail',
              case when l.opening_balance is null then 'unreadable_balance' else 'opening_bills_missing' end,
              'party', l.source_record_id, l.source_record_id, l.name, 0, l.opening_balance, 0 - l.opening_balance
-        from cdm.ledger l
+        from %1$s.aiba_cdm_p_ledger l
        where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise
          and (l.opening_balance is null or l.opening_balance <> 0)$q$, v_tmp) using p_link_id;
     -- B3 bill_ref_readable: each allocation element of a bill-wise party: an object, BILLTYPE known, NAME present
@@ -860,7 +913,7 @@ begin
     -- B4 allocation_sum: each posting line on a bill-wise party: Σ allocation amounts (no allocations = 0; an unreadable
     -- amount leaves the sum null) = the line amount; expected = Σ allocations, actual = line amount (A1-5).
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select 'B4', 'bills', x.source_record_id from cdm.voucher_line x join cdm.ledger l on l.id = x.ledger_id
+      select 'B4', 'bills', x.source_record_id from %1$s.aiba_cdm_p_voucher_line x join %1$s.aiba_cdm_p_ledger l on l.id = x.ledger_id
        where x.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, expected, actual, difference, detail)
@@ -872,7 +925,7 @@ begin
         select x.source_record_id, x.ledger_name, x.amount, coalesce(s.n, 0) as n,
                case when coalesce(s.bad, false) then null else coalesce(s.amt, 0) end as expected
           from %1$s.aiba_cdm_subj j
-          join cdm.voucher_line x on x.link_id = $1 and x.source_record_id = j.subject_key
+          join %1$s.aiba_cdm_p_voucher_line x on x.link_id = $1 and x.source_record_id = j.subject_key
           left join s on s.k = x.source_record_id
          where j.check_code = 'B4')
       select 'B4', 'bills', 'fail', 'allocation_sum', 'voucher_line', c.source_record_id, c.source_record_id, c.ledger_name,
@@ -880,25 +933,25 @@ begin
         from c where c.expected is null or c.expected <> c.amount$q$, v_tmp) using p_link_id;
     -- B5 agst_ref_matched: each bill: origin <> none (expected = open, actual 0). Warn duplicate_new_ref (A1-5).
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select 'B5', 'bills', b.source_record_id from cdm.bill b where b.link_id = $1$q$, v_tmp) using p_link_id;
+      select 'B5', 'bills', b.source_record_id from %1$s.aiba_cdm_p_bill b where b.link_id = $1$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, expected, actual, difference, detail)
       select 'B5', 'bills', 'fail', 'agst_ref_matched', 'bill', b.source_record_id, b.source_record_id, b.bill_name,
              b.open_amount, 0, b.open_amount, '{}'::jsonb
-        from cdm.bill b where b.link_id = $1 and b.origin = 'none'
+        from %1$s.aiba_cdm_p_bill b where b.link_id = $1 and b.origin = 'none'
       union all
       select 'B5', 'bills', 'warn', 'duplicate_new_ref', 'bill', x.ledger_guid || ':B:' || x.bill_name,
              x.ledger_guid || ':B:' || x.bill_name, x.bill_name, null, null, null, jsonb_build_object('new_refs', x.nr_n)
         from %1$s.aiba_cdm_bx x where x.dup$q$, v_tmp) using p_link_id;
     -- B6 no_bill_detail: each non-bill-wise party: always passes; info issue with actual = its closing balance.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
-      select 'B6', 'bills', l.source_record_id from cdm.ledger l
+      select 'B6', 'bills', l.source_record_id from %1$s.aiba_cdm_p_ledger l
        where l.link_id = $1 and l.account_class in ('customer', 'supplier') and not l.is_bill_wise$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, actual)
       select 'B6', 'bills', 'info', 'no_bill_detail', 'party', l.source_record_id, l.source_record_id, l.name,
              l.tally_closing_balance
-        from cdm.ledger l
+        from %1$s.aiba_cdm_p_ledger l
        where l.link_id = $1 and l.account_class in ('customer', 'supplier') and not l.is_bill_wise$q$, v_tmp) using p_link_id;
 
     -- 7. Guard: every pull that writes this company updates replica_state in the same transaction, so an unchanged
@@ -909,7 +962,8 @@ begin
     end if;
 
     -- 8. Publish the answers. area_check: one row per (area, check code) a built check can reach, also with 0
-    -- subjects (A1-3); check_issue: at most 200 per area and check code, largest |difference| first, then by name.
+    -- subjects (A1-3); check_issue: at most 200 per area and check code, fail rows first, then warn, then info (A1-13);
+    -- inside each, largest |difference| first, then by name.
     execute format($q$insert into cdm.area_check (run_id, link_id, business_id, area, check_code, formula_version, passed,
         checked_count, failed_count, abs_difference)
       select $1, $2, $3, p.area, p.code, p.code || '.v1', coalesce(f.failed, 0) = 0, coalesce(s.checked, 0),
@@ -932,7 +986,8 @@ begin
       select $1, $2, $3, i.area, i.check_code, i.severity, i.issue_code, i.subject_kind, i.subject_record_id, i.subject_name,
              i.expected, i.actual, i.difference, coalesce(i.detail, '{}'::jsonb)
         from (select x.*, row_number() over (partition by x.area, x.check_code
-                                             order by abs(x.difference) desc nulls last, x.subject_name, x.subject_key) as rn
+                                             order by case x.severity when 'fail' then 1 when 'warn' then 2 else 3 end,
+                                                      abs(x.difference) desc nulls last, x.subject_name, x.subject_key) as rn
                 from %1$s.aiba_cdm_issue x) i
        where i.rn <= 200$q$, v_tmp)
       using p_run_id, p_link_id, v_business;
@@ -972,10 +1027,17 @@ begin
     values (p_run_id, p_link_id, v_business, 'mapped', p_cause, null, v_version, v_r0_run, v_r0_as_of, v_ins, v_upd, v_del,
         v_passed, ceil(extract(epoch from v_end - v_t0) * 1000)::int, v_lag, v_end);
     return 'mapped';
-  exception when others then
-    -- steps 3-9 are rolled back; AIB21 = the replica moved (retry at once), anything else = failed (retry after 5 min)
-    get stacked diagnostics v_state = returned_sqlstate;
-    v_status := case when v_state = 'AIB21' then 'retry' else 'failed' end;
+  exception
+    when query_canceled then
+      -- A1-12(c): statement_timeout (57014; `others` does not catch it). Steps 3-9 and every setting changed inside
+      -- this block (plan_cache_mode) are rolled back with the subtransaction; the link fails (5-minute wait) and
+      -- run_mapping starts no further link. The timer fires once per statement, so the bookkeeping below can finish.
+      get stacked diagnostics v_state = returned_sqlstate;
+      v_status := 'failed';
+    when others then
+      -- steps 3-9 are rolled back; AIB21 = the replica moved (retry at once), anything else = failed (retry after 5 min)
+      get stacked diagnostics v_state = returned_sqlstate;
+      v_status := case when v_state = 'AIB21' then 'retry' else 'failed' end;
   end;
 
   -- Bookkeeping outside the rolled-back work: the published fields and seen_replica_run_id stay.
@@ -1006,6 +1068,7 @@ declare
   v_failed int := 0;
   v_status text;
   v_state text;
+  v_budget_ms int;
 begin
   begin
     -- 1. One run at a time.
@@ -1014,7 +1077,7 @@ begin
       return 'skipped';
     end if;
 
-    -- 2. Eligible links in id order; first matching cause. A link that failed < 5 min ago is left alone (unless forced).
+    -- 2. Eligible links, oldest attempt first; first matching cause. A link that failed < 5 min ago is left alone (unless forced).
     for v_l in
       select l.id, l.source_company_id, s.last_run_id, s.trusted_as_of, m.link_id as m_link, m.published_run_id,
              m.published_version, m.last_status, m.last_attempt_at, m.seen_replica_run_id, m.src_fingerprint
@@ -1023,7 +1086,7 @@ begin
         left join app.mapping_state m on m.link_id = l.id
        where l.unlinked_at is null and l.source_system = 'tally' and s.last_trusted_at is not null
          and coalesce(app.consent_open(l.business_id), false)
-       order by l.id
+       order by m.last_attempt_at nulls first, l.id          -- A1-12(b): a slow or failing link cannot hold back the rest
     loop
       v_cause := null;
       if p_force then
@@ -1057,12 +1120,19 @@ begin
       return 'idle';
     end if;
     insert into cdm.mapping_run (trigger, started_at, status) values (p_trigger, v_started, 'running') returning id into v_run;
+    -- A1-12(a): no new link once the budget since the run began is spent (forced runs: no limit); the links left
+    -- over stay due (causes come from state) and the next tick takes them.
+    v_budget_ms := coalesce(nullif(current_setting('aiba.cdm_run_budget_ms', true), '')::int, 30000);
     for i in 1 .. cardinality(v_due) loop
+      exit when not p_force and clock_timestamp() - v_started >= make_interval(secs => v_budget_ms / 1000.0);
       v_res := cdm.map_link(v_run, v_due[i], v_causes[i]);
       if v_res = 'mapped' then
         v_mapped := v_mapped + 1;
       elsif v_res = 'failed' then
         v_failed := v_failed + 1;
+        -- A1-12(c): a link cancelled by statement_timeout (57014) ends the run: no further link is started.
+        exit when exists (select from app.mapping_state m
+                           where m.link_id = v_due[i] and m.last_run_id = v_run and m.last_error_sqlstate = '57014');
       end if;
     end loop;
     v_status := case when v_mapped = cardinality(v_due) then 'ok'
@@ -1071,7 +1141,9 @@ begin
     update cdm.mapping_run r set status = v_status, finished_at = clock_timestamp() where r.id = v_run;
     return v_status;
   exception when others then
-    -- outer handler: the run's work is rolled back; record a failed run with the SQLSTATE only, never re-raise
+    -- outer handler: the run's work is rolled back; record a failed run with the SQLSTATE only, never re-raise.
+    -- query_canceled (57014) is not caught here (`others` excludes it): a cancel outside map_link ends the statement
+    -- and pg_cron records it; the next tick starts afresh.
     get stacked diagnostics v_state = returned_sqlstate;
     begin
       insert into cdm.mapping_run (trigger, started_at, finished_at, status, error_sqlstate)
@@ -1089,7 +1161,7 @@ revoke execute on function cdm.tally_text(jsonb), cdm.parse_amount(text), cdm.pa
   cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src_ledger_lines(uuid), cdm.src_inventory_lines(uuid),
   cdm.src_pull_finished_at(bigint, uuid), cdm.src_fingerprint(uuid),
   cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid), app.consent_open(uuid),
-  app.area_status(uuid, timestamptz), metrics.data_status(uuid), metrics.today_checks(uuid),
+  app.area_status(uuid, timestamptz), metrics.data_status(uuid), metrics.today_checks(uuid), cdm.purge_link(uuid),
   cdm.maintain(), cdm.map_link(bigint, uuid, text), cdm.run_mapping(text, boolean)
   from public, anon, authenticated, service_role;
 grant create on schema cdm to cdm_mapper, replica_writer;     -- CREATE is needed only at ALTER OWNER time (02)
@@ -1101,6 +1173,7 @@ alter function cdm.src_pull_finished_at(bigint, uuid) owner to replica_writer;
 alter function cdm.src_fingerprint(uuid) owner to replica_writer;
 alter function cdm.classify_groups(uuid) owner to cdm_mapper;
 alter function cdm.classify_voucher_types(uuid) owner to cdm_mapper;
+alter function cdm.purge_link(uuid) owner to cdm_mapper;
 alter function cdm.maintain() owner to cdm_mapper;
 alter function cdm.map_link(bigint, uuid, text) owner to cdm_mapper;
 alter function cdm.run_mapping(text, boolean) owner to cdm_mapper;
@@ -1114,6 +1187,8 @@ grant execute on function cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src
 grant execute on function app.consent_open(uuid) to authenticated, cdm_mapper;          -- owner postgres
 grant execute on function app.area_status(uuid, timestamptz) to authenticated;          -- owner postgres; 04 adds metrics_job
 grant execute on function metrics.data_status(uuid), metrics.today_checks(uuid) to authenticated;
+grant usage on schema cdm to replica_writer;                    -- to call purge_link only; no cdm table privilege
+grant execute on function cdm.purge_link(uuid) to replica_writer, postgres;
 grant execute on function cdm.run_mapping(text, boolean), cdm.maintain() to postgres;
 
 -- ---- Cron (UTC) -----------------------------------------------------------------------------------------------------------

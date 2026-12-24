@@ -293,7 +293,8 @@ end $$;
 -- ---- Prune (daily cron). -----------------------------------------------------------------------------------------------
 create function cdm.maintain() returns void language plpgsql security definer set search_path = '' as $$
 begin
-  delete from cdm.mapping_run r where r.started_at < now() - interval '30 days';   -- cascades link runs, checks, issues
+  delete from cdm.mapping_run r where r.started_at < now() - interval '30 days'     -- cascades link runs, checks, issues
+     and not exists (select from app.mapping_state m where m.published_run_id = r.id);   -- A1-13
 end $$;
 
 -- ---- Part 2 (bodies per spec §Mapping job): ----------------------------------------------------------------------------
