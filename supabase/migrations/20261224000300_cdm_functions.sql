@@ -325,7 +325,7 @@ begin
       pg_temp.aiba_cdm_g, pg_temp.aiba_cdm_t, pg_temp.aiba_cdm_subj, pg_temp.aiba_cdm_issue,
       pg_temp.aiba_cdm_ledger, pg_temp.aiba_cdm_ln, pg_temp.aiba_cdm_vc, pg_temp.aiba_cdm_sl, pg_temp.aiba_cdm_va,
       pg_temp.aiba_cdm_el, pg_temp.aiba_cdm_voucher, pg_temp.aiba_cdm_voucher_line, pg_temp.aiba_cdm_bill,
-      pg_temp.aiba_cdm_bill_allocation, pg_temp.aiba_cdm_c9';
+      pg_temp.aiba_cdm_bill_allocation, pg_temp.aiba_cdm_c9, pg_temp.aiba_cdm_bx';
     execute $t$
       create temp table aiba_cdm_m (guid text, master_type text, name text, parent text, data jsonb, synced_at timestamptz,
         ingested_at timestamptz) on commit drop;
@@ -491,10 +491,112 @@ begin
                         or bool_and(coalesce(x.cls = 'bank_cash', false)) over (partition by x.voucher_guid)), false)
         from x$q$, v_tmp)
       using p_link_id, v_business;
-    -- Bills and bill allocations: step 9.   -- P2 placeholder
+    -- Bill allocations (spec §Bills): each element of a stored posting line's bill_allocations (a lone object is one
+    -- element), 1-based ordinal. Only bill-wise party lines give allocations; an element elsewhere is a warn
+    -- (allocation_on_non_party). A key is absent when missing, JSON null or ''; present and unreadable is never 0.
+    execute format($q$create temp table aiba_cdm_el on commit drop as
+      with e as (
+        select s.voucher_guid, s.line_no, s.voucher_guid || ':L' || s.line_no || ':A' || x.ord as k, x.ord::int as ord,
+               s.ledger_id, s.ledger_guid, s.bw_party, s.date, s.v_ingested, s.v_updated,
+               jsonb_typeof(x.el) = 'object' as is_obj,
+               case btrim(cdm.tally_text(x.el -> 'BILLTYPE')) when 'New Ref' then 'new_ref' when 'Agst Ref' then 'agst_ref'
+                    when 'Advance' then 'advance' when 'On Account' then 'on_account' end as kind,
+               nullif(btrim(cdm.tally_text(x.el -> 'NAME')), '') as bill_name,
+               cdm.parse_amount(cdm.tally_text(x.el -> 'AMOUNT')) as amount,
+               coalesce(jsonb_typeof(x.el -> 'BILLDATE') <> 'null'
+                        and cdm.tally_text(x.el -> 'BILLDATE') is distinct from '', false) as bd_present,
+               cdm.parse_tally_date(btrim(cdm.tally_text(x.el -> 'BILLDATE'))) as bd,
+               coalesce(jsonb_typeof(x.el -> 'BILLCREDITPERIOD') <> 'null'
+                        and cdm.tally_text(x.el -> 'BILLCREDITPERIOD') is distinct from '', false) as cp_present,
+               cdm.parse_days(cdm.tally_text(x.el -> 'BILLCREDITPERIOD')) as cp
+          from %1$s.aiba_cdm_sl s
+         cross join lateral jsonb_array_elements(case jsonb_typeof(s.bill_allocations)
+                  when 'array' then s.bill_allocations when 'object' then jsonb_build_array(s.bill_allocations)
+                  else '[]'::jsonb end) with ordinality x(el, ord)
+         where s.posts and s.amount is not null)
+      select e.*,
+             e.is_obj and e.kind is not null and (e.kind = 'on_account' or e.bill_name is not null) and e.amount is not null
+               as readable,
+             case when e.bd_present then e.bd else e.date end as bd_eff,          -- absent BILLDATE = the voucher date
+             case when not e.cp_present then 'absent' when e.cp is not null then 'ok' else 'bad' end as cp_state
+        from e$q$, v_tmp);
 
-    -- 5. Publish. Deletes first (children first: voucher_line, voucher, ledger), then upserts parents first
-    -- (ledger, voucher, voucher_line), writing only rows that differ; inserts and updates counted with xmax = 0.
+    -- Bills = (party ledger, bill name) over the readable non-On-Account allocations of bill-wise parties. origin,
+    -- original, open; bill date of the earliest New Ref (Advance if none); due date from the New Ref's period, else
+    -- the party's, else none; an unreadable period at either level gives none; duplicate New Refs whose bill dates or
+    -- periods differ give none (warn duplicate_new_ref). credit_days is the period used (A1-2).
+    execute format($q$create temp table aiba_cdm_bx on commit drop as
+      with b as (
+        select e.ledger_id, e.ledger_guid, e.bill_name,
+               case when bool_or(e.kind = 'new_ref') then 'new_ref' when bool_or(e.kind = 'advance') then 'advance'
+                    else 'none' end as origin,
+               coalesce(sum(e.amount) filter (where e.kind in ('new_ref', 'advance')), 0) as original,
+               sum(e.amount) as open, max(e.v_ingested) as ing, max(e.v_updated) as upd,
+               count(*) filter (where e.kind = 'new_ref') as nr_n,
+               count(distinct coalesce(e.bd_eff::text, 'null')) filter (where e.kind = 'new_ref') as nr_bd_n,
+               count(distinct case when e.cp_state = 'ok' then e.cp::text else e.cp_state end)
+                 filter (where e.kind = 'new_ref') as nr_cp_n,
+               (array_agg(e.bd_eff order by e.date nulls last, e.voucher_guid, e.line_no, e.ord)
+                  filter (where e.kind = 'new_ref'))[1] as nr_bd,
+               (array_agg(e.cp_state order by e.date nulls last, e.voucher_guid, e.line_no, e.ord)
+                  filter (where e.kind = 'new_ref'))[1] as nr_cp_state,
+               (array_agg(e.cp order by e.date nulls last, e.voucher_guid, e.line_no, e.ord)
+                  filter (where e.kind = 'new_ref'))[1] as nr_cp,
+               (array_agg(e.bd_eff order by e.date nulls last, e.voucher_guid, e.line_no, e.ord)
+                  filter (where e.kind = 'advance'))[1] as adv_bd
+          from %1$s.aiba_cdm_el e
+         where e.bw_party and e.readable and e.kind <> 'on_account'
+         group by e.ledger_id, e.ledger_guid, e.bill_name),
+      p as (
+        select m.guid,
+               coalesce(jsonb_typeof(m.data -> 'BILLCREDITPERIOD') <> 'null'
+                        and cdm.tally_text(m.data -> 'BILLCREDITPERIOD') is distinct from '', false) as cp_present,
+               cdm.parse_days(cdm.tally_text(m.data -> 'BILLCREDITPERIOD')) as cp
+          from %1$s.aiba_cdm_m m where m.master_type = 'ledger'),
+      c as (
+        select b.*, case b.origin when 'new_ref' then b.nr_bd when 'advance' then b.adv_bd end as bill_date,
+               b.nr_n > 1 and (b.nr_bd_n > 1 or b.nr_cp_n > 1) as dup, p.cp_present as p_cp_present, p.cp as p_cp
+          from b left join p on p.guid = b.ledger_guid),
+      d as (
+        select c.*,
+               case when c.origin = 'new_ref' and c.bill_date is not null and not c.dup then
+                 case when c.nr_cp_state = 'ok' then 'bill'
+                      when c.nr_cp_state = 'absent' and coalesce(c.p_cp_present, false) and c.p_cp is not null
+                        then 'party_default' end end as dorig
+          from c)
+      select d.*, case d.dorig when 'bill' then d.nr_cp when 'party_default' then d.p_cp end as credit_days
+        from d$q$, v_tmp);
+    execute 'create temp table aiba_cdm_bill (like cdm.bill) on commit drop';
+    execute format($q$insert into %1$s.aiba_cdm_bill (id, business_id, link_id, source_system, source_record_id, ingested_at,
+        source_updated_at, party_ledger_id, bill_name, origin, bill_date, credit_days, due_date, due_date_origin,
+        original_amount, open_amount)
+      select md5($1::text || '|bill|' || x.ledger_guid || ':B:' || x.bill_name)::uuid, $2, $1, 'tally',
+             x.ledger_guid || ':B:' || x.bill_name, x.ing, x.upd, x.ledger_id, x.bill_name, x.origin, x.bill_date,
+             x.credit_days, x.bill_date + x.credit_days, coalesce(x.dorig, 'none'), x.original, x.open
+        from %1$s.aiba_cdm_bx x$q$, v_tmp)
+      using p_link_id, v_business;
+    execute 'create temp table aiba_cdm_bill_allocation (like cdm.bill_allocation) on commit drop';
+    execute format($q$insert into %1$s.aiba_cdm_bill_allocation (id, business_id, link_id, source_system, source_record_id,
+        ingested_at, source_updated_at, voucher_id, voucher_line_id, party_ledger_id, bill_id, kind, bill_name, date, amount,
+        alloc_no)
+      select md5($1::text || '|bill_allocation|' || e.k)::uuid, $2, $1, 'tally', e.k, e.v_ingested, e.v_updated,
+             md5($1::text || '|voucher|' || e.voucher_guid)::uuid,
+             md5($1::text || '|voucher_line|' || e.voucher_guid || ':L' || e.line_no)::uuid, e.ledger_id,
+             case when e.kind <> 'on_account' then md5($1::text || '|bill|' || e.ledger_guid || ':B:' || e.bill_name)::uuid end,
+             e.kind, e.bill_name, e.date, e.amount, e.ord
+        from %1$s.aiba_cdm_el e
+       where e.bw_party and e.readable$q$, v_tmp)
+      using p_link_id, v_business;
+
+    -- 5. Publish. Deletes first (children first: bill_allocation, voucher_line, voucher, bill, ledger), then upserts
+    -- parents first (ledger, voucher, voucher_line, bill, bill_allocation), writing only rows that differ; inserts and
+    -- updates counted with xmax = 0. An allocation whose bill changes is deleted and re-inserted, because its old bill
+    -- may be deleted before the upsert (bill_allocation.bill_id has no ON DELETE).
+    execute format('delete from cdm.bill_allocation t where t.link_id = $1
+                      and not exists (select from %1$s.aiba_cdm_bill_allocation d
+                                       where d.id = t.id and d.bill_id is not distinct from t.bill_id)', v_tmp) using p_link_id;
+    get diagnostics v_k = row_count;
+    v_del := v_del + v_k;
     execute format('delete from cdm.voucher_line t where t.link_id = $1
                       and not exists (select from %1$s.aiba_cdm_voucher_line d where d.id = t.id)', v_tmp) using p_link_id;
     get diagnostics v_k = row_count;
@@ -503,12 +605,16 @@ begin
                       and not exists (select from %1$s.aiba_cdm_voucher d where d.id = t.id)', v_tmp) using p_link_id;
     get diagnostics v_k = row_count;
     v_del := v_del + v_k;
+    execute format('delete from cdm.bill t where t.link_id = $1
+                      and not exists (select from %1$s.aiba_cdm_bill d where d.id = t.id)', v_tmp) using p_link_id;
+    get diagnostics v_k = row_count;
+    v_del := v_del + v_k;
     execute format('delete from cdm.ledger t where t.link_id = $1
                       and not exists (select from %1$s.aiba_cdm_ledger d where d.id = t.id)', v_tmp) using p_link_id;
     get diagnostics v_k = row_count;
     v_del := v_del + v_k;
     -- One upsert per table over all its columns (from the catalog, so the column lists cannot drift from M9).
-    foreach v_tab in array array['ledger', 'voucher', 'voucher_line'] loop
+    foreach v_tab in array array['ledger', 'voucher', 'voucher_line', 'bill', 'bill_allocation'] loop
       select string_agg(quote_ident(a.attname), ', ' order by a.attnum),
              string_agg(format('%1$I = excluded.%1$I', a.attname), ', ' order by a.attnum) filter (where a.attname <> 'id'),
              string_agg('t.' || quote_ident(a.attname), ', ' order by a.attnum) filter (where a.attname <> 'id'),
@@ -687,7 +793,113 @@ begin
                      (select count(distinct s.subject_key) from %1$s.aiba_cdm_subj s where s.check_code = 'C7') as c7) k
        cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other','stock']) a(area)
        where k.src <> k.cdm + k.c7$q$, v_tmp) using p_link_id;
-    -- B1-B6 (bills): step 9.   -- P2 placeholder
+    -- B1-B6, area bills. Parties = classified customer or supplier ledgers; bill-wise = ISBILLWISEON Yes.
+    -- B1 bills_vs_balance: each bill-wise party: closing = Σ open bills + Σ on-account allocations. An unreadable
+    -- party BILLCREDITPERIOD is a B1 warn (A1-5).
+    -- B2 opening_bills_missing: each bill-wise party: opening readable and = 0 (unreadable: unreadable_balance, A1-11).
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select k.code, 'bills', l.source_record_id from cdm.ledger l cross join (values ('B1'), ('B2')) k(code)
+       where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, expected, actual, difference, detail)
+      with ob as (select b.party_ledger_id, sum(b.open_amount) as amt from cdm.bill b where b.link_id = $1
+                   group by b.party_ledger_id),
+      oa as (select a.party_ledger_id, sum(a.amount) as amt from cdm.bill_allocation a
+              where a.link_id = $1 and a.kind = 'on_account' group by a.party_ledger_id),
+      c as (select l.source_record_id, l.name, l.tally_closing_balance, coalesce(ob.amt, 0) as bills,
+                   coalesce(oa.amt, 0) as on_account, coalesce(ob.amt, 0) + coalesce(oa.amt, 0) as act
+              from cdm.ledger l left join ob on ob.party_ledger_id = l.id left join oa on oa.party_ledger_id = l.id
+             where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise)
+      select 'B1', 'bills', 'fail',
+             case when c.tally_closing_balance is null then 'unreadable_balance' else 'bills_vs_balance' end,
+             'party', c.source_record_id, c.source_record_id, c.name, c.tally_closing_balance, c.act,
+             c.tally_closing_balance - c.act, jsonb_build_object('open_bills', c.bills, 'on_account', c.on_account)
+        from c where c.tally_closing_balance is null or c.tally_closing_balance <> c.act$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, detail)
+      select 'B1', 'bills', 'warn', 'bills_vs_balance', 'party', l.source_record_id, l.source_record_id, l.name,
+             jsonb_build_object('field', 'BILLCREDITPERIOD')
+        from cdm.ledger l join %1$s.aiba_cdm_m m on m.guid = l.source_record_id and m.master_type = 'ledger'
+       where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise
+         and l.default_credit_days is null and jsonb_typeof(m.data -> 'BILLCREDITPERIOD') <> 'null'
+         and cdm.tally_text(m.data -> 'BILLCREDITPERIOD') is distinct from ''$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, expected, actual, difference)
+      select 'B2', 'bills', 'fail',
+             case when l.opening_balance is null then 'unreadable_balance' else 'opening_bills_missing' end,
+             'party', l.source_record_id, l.source_record_id, l.name, 0, l.opening_balance, 0 - l.opening_balance
+        from cdm.ledger l
+       where l.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise
+         and (l.opening_balance is null or l.opening_balance <> 0)$q$, v_tmp) using p_link_id;
+    -- B3 bill_ref_readable: each allocation element of a bill-wise party: an object, BILLTYPE known, NAME present
+    -- unless On Account, AMOUNT readable (unreadable AMOUNT: unreadable_amount). Warns: an unreadable BILLDATE or
+    -- bill BILLCREDITPERIOD, and an element on any other line (allocation_on_non_party).
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'B3', 'bills', e.k from %1$s.aiba_cdm_el e where e.bw_party$q$, v_tmp);
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, detail)
+      select 'B3', 'bills', 'fail',
+             case when e.is_obj and e.kind is not null and (e.kind = 'on_account' or e.bill_name is not null)
+                  then 'unreadable_amount' else 'bill_ref_readable' end,
+             'bill_allocation', e.k, e.k, e.bill_name,
+             jsonb_build_object('field', case when not e.is_obj then 'element' when e.kind is null then 'BILLTYPE'
+                                              when e.kind <> 'on_account' and e.bill_name is null then 'NAME' else 'AMOUNT' end)
+        from %1$s.aiba_cdm_el e where e.bw_party and not e.readable
+      union all
+      select 'B3', 'bills', 'warn', 'bill_ref_readable', 'bill_allocation', e.k, e.k, e.bill_name,
+             jsonb_build_object('field', 'BILLDATE')
+        from %1$s.aiba_cdm_el e
+       where e.bw_party and e.readable and e.kind in ('new_ref', 'advance') and e.bd_present and e.bd is null
+      union all
+      select 'B3', 'bills', 'warn', 'bill_ref_readable', 'bill_allocation', e.k, e.k, e.bill_name,
+             jsonb_build_object('field', 'BILLCREDITPERIOD')
+        from %1$s.aiba_cdm_el e where e.bw_party and e.readable and e.kind = 'new_ref' and e.cp_state = 'bad'
+      union all
+      select 'B3', 'bills', 'warn', 'allocation_on_non_party', 'bill_allocation', e.k, e.k, e.bill_name, '{}'::jsonb
+        from %1$s.aiba_cdm_el e where not e.bw_party$q$, v_tmp);
+    -- B4 allocation_sum: each posting line on a bill-wise party: Σ allocation amounts (no allocations = 0; an unreadable
+    -- amount leaves the sum null) = the line amount; expected = Σ allocations, actual = line amount (A1-5).
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'B4', 'bills', x.source_record_id from cdm.voucher_line x join cdm.ledger l on l.id = x.ledger_id
+       where x.link_id = $1 and l.account_class in ('customer', 'supplier') and l.is_bill_wise$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, expected, actual, difference, detail)
+      with s as (
+        select e.voucher_guid || ':L' || e.line_no as k, sum(e.amount) as amt, bool_or(e.amount is null) as bad,
+               count(*) as n
+          from %1$s.aiba_cdm_el e where e.bw_party group by e.voucher_guid, e.line_no),
+      c as (
+        select x.source_record_id, x.ledger_name, x.amount, coalesce(s.n, 0) as n,
+               case when coalesce(s.bad, false) then null else coalesce(s.amt, 0) end as expected
+          from %1$s.aiba_cdm_subj j
+          join cdm.voucher_line x on x.link_id = $1 and x.source_record_id = j.subject_key
+          left join s on s.k = x.source_record_id
+         where j.check_code = 'B4')
+      select 'B4', 'bills', 'fail', 'allocation_sum', 'voucher_line', c.source_record_id, c.source_record_id, c.ledger_name,
+             c.expected, c.amount, c.expected - c.amount, jsonb_build_object('allocations', c.n)
+        from c where c.expected is null or c.expected <> c.amount$q$, v_tmp) using p_link_id;
+    -- B5 agst_ref_matched: each bill: origin <> none (expected = open, actual 0). Warn duplicate_new_ref (A1-5).
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'B5', 'bills', b.source_record_id from cdm.bill b where b.link_id = $1$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, expected, actual, difference, detail)
+      select 'B5', 'bills', 'fail', 'agst_ref_matched', 'bill', b.source_record_id, b.source_record_id, b.bill_name,
+             b.open_amount, 0, b.open_amount, '{}'::jsonb
+        from cdm.bill b where b.link_id = $1 and b.origin = 'none'
+      union all
+      select 'B5', 'bills', 'warn', 'duplicate_new_ref', 'bill', x.ledger_guid || ':B:' || x.bill_name,
+             x.ledger_guid || ':B:' || x.bill_name, x.bill_name, null, null, null, jsonb_build_object('new_refs', x.nr_n)
+        from %1$s.aiba_cdm_bx x where x.dup$q$, v_tmp) using p_link_id;
+    -- B6 no_bill_detail: each non-bill-wise party: always passes; info issue with actual = its closing balance.
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'B6', 'bills', l.source_record_id from cdm.ledger l
+       where l.link_id = $1 and l.account_class in ('customer', 'supplier') and not l.is_bill_wise$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, actual)
+      select 'B6', 'bills', 'info', 'no_bill_detail', 'party', l.source_record_id, l.source_record_id, l.name,
+             l.tally_closing_balance
+        from cdm.ledger l
+       where l.link_id = $1 and l.account_class in ('customer', 'supplier') and not l.is_bill_wise$q$, v_tmp) using p_link_id;
 
     -- 7. Guard: every pull that writes this company updates replica_state in the same transaction, so an unchanged
     -- last_run_id means every read above came from one landing state.
@@ -706,7 +918,8 @@ begin
                cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','other']) w(area)
               union all
               select 'C9', w.area from unnest(array['sales','purchases','party_balances','bills','cash_bank','other','stock']) w(area)
-              -- P2 placeholder: step 9 adds B1-B6 x bills
+              union all
+              select b.code, 'bills' from unnest(array['B1','B2','B3','B4','B5','B6']) b(code)
              ) p
         left join (select x.check_code, x.area, count(distinct x.subject_key) as checked from %1$s.aiba_cdm_subj x
                     group by x.check_code, x.area) s on s.check_code = p.code and s.area = p.area
@@ -726,7 +939,7 @@ begin
     -- area_result: only rows whose answer changed are written (run_id, published_at follow).
     execute format($q$insert into app.area_result as r (link_id, business_id, area, passed, reason, issue_count, run_id, published_at)
       select $1, $2, a.area,
-             a.area not in ('bills', 'stock')                          -- P2 placeholder: bills passes from step 9
+             a.area <> 'stock'                                         -- 03a: stock is not_built
                and not exists (select from %1$s.aiba_cdm_issue i where i.area = a.area and i.severity = 'fail'),
              case when a.area = 'stock' then 'not_built' end,
              case when a.area = 'stock' then 0
