@@ -1,12 +1,12 @@
 # Spec: Certified metrics and data gates (04a)
-Intent: ./intent.md (approved 2026-12-24) · Definitions: ./metric-catalogue.md · Status: **draft, not ready for approval** · Updated: 2026-12-24
-Blocked on: step 3's final table and field names (§Input contract). Everything else is ready for review.
+Intent: ./intent.md (approved 2026-12-24) · Definitions: ./metric-catalogue.md · Status: draft, ready for approval · Updated: 2026-12-24
+Built on step 3's draft spec (`03-cdm-mapping/spec.md`, Contract for 04). If a name there changes before approval, only M1's grants and M2 change here.
 Scope: 04a only. The Data connection screen, consent screen and their text are 04b. **04a adds no screen.**
 
 ## Changes from the approved intent (C1–C4 accepted by Raja, 2026-12-24, decision card: "Accept all four")
 - **C1 G3 drops the "no movement" test.** PRD §8.6 fails a business when over 5% of stock value sits in items with no movement. That is what dead stock looks like, so the check would switch off the dead-stock card for the businesses that need it most. G3 instead requires that stock reconciles, no item is negative, and costing is average cost. The share with no movement is reported, not gated.
 - **C2 G1 gets a guard.** Intent recommendation 3 leaves out customers without bill-wise tracking. Alone, that lets a business pass by not tracking its credit customers. G1 therefore also needs those customers to owe ≤ 10% of receivables (Nexa: 1.4%). 10% is a starting value. [Uncertain]
-- **C3 Margin is compared over 90 days, not a month.** Nexa's monthly margin moves between 8.8% and 9.9% with no real cause, while the PRD's "Watch" starts at a 0.5-point fall. [Certain for Nexa] The rolling 90-day margin stays at roughly 9.1–9.4%. [Likely, from averaging months] Month-to-date margin remains for the dashboard.
+- **C3 Margin is compared over 90 days, not a month.** Nexa's monthly margin moves between 8.8% and 9.9% with no real cause, while the PRD's "Watch" starts at a 0.5-point fall. [Certain for Nexa] The rolling 90-day margin stays between 9.1% and 9.4% at every month-end since June. [Certain for Nexa] Month-to-date margin remains for the dashboard.
 - **C4 Two stock-age metrics, not one.** On Nexa, stock older than 90 days is ₹26.4L across 18 items; stock with no sale in 90 days is ₹3.3L in 1 item. Calling the first "cash to free" would mislead, because 17 of those items still sell. Both are defined; 06 chooses the wording.
 
 ## Acceptance criteria
@@ -16,63 +16,100 @@ Scope: 04a only. The Data connection screen, consent screen and their text are 0
 - **AC-4 Days to pay (audit 2)** Given a customer with bills paid in 30 days and one open bill 90 days old and overdue, then `days_to_pay` is above 30. An open bill not yet due does not change it.
 - **AC-5 Duplicates (audit 3)** Given one pair of identical vouchers, then `possible_duplicates` = 1. Given three identical, also 1.
 - **AC-6 Margin (audit 5)** Given purchases that only build stock, then gross margin does not change.
-- **AC-7 Comparison (audit 6)** Basis is `last_year` when the books cover the same period a year earlier, else `prev_3m` when they cover the 3 previous months, else `none` with a null comparison. A part-month is compared with the same day count.
+- **AC-7 Comparison (audit 6)** Basis is `last_year` when the books cover the same period a year earlier, else `prev_3m` (the average at the same day of each of the 3 previous months) when they cover those, else `none` with a null comparison. The metric's whole window must lie inside the books. So a part-month is only ever compared with the same part of earlier months.
 - **AC-8 Gates** For each of G1, G3 and G4 there is a fixture on each side of every threshold. A failing gate makes every dependent metric `off` with `value` null and a reason. G2 returns `needs_confirmation` when its automatic parts pass, else `fail`.
-- **AC-9 Reconciliation** Given step 3 reports an area not usable (mismatch, or Tally sync over its age limit), then every metric using that area is `being_checked` with a null value at the next read, without waiting for a recalculation. Metrics on other areas are unaffected.
+- **AC-9 Reconciliation** Given step 3 reports an area not usable (mismatch, or Tally sync over its age limit), then every metric using that area shows `being_checked` (or `no_data`, for example when consent is withdrawn) with a null value at the next read, without waiting for a recalculation. Metrics on other areas are unaffected.
 - **AC-10 Certification** An uncertified metric is never returned with a value. A `provisional` one returns a value only when `app.business.is_sample`. Revoking a certification takes effect at the next read. API roles cannot change `is_sample`.
-- **AC-11 No back door** `anon`, `authenticated` and `service_role` have no privilege on the five `metrics` tables, and `metric_answer` is not callable by them. This matters because the Data API exposes the `metrics` schema.
+- **AC-11 No back door** `anon`, `authenticated` and `service_role` have no privilege on the five `metrics` tables, and `metric_answer` and `current_run` are not callable by them. This matters because the Data API exposes the `metrics` schema.
 - **AC-12 Isolation** Owner and accountant read their own business only. Sales staff, non-members and `anon` get no rows or `42501`.
-- **AC-13 Consistency** Given a new mapping run publishes during a calculation, then the calculation is discarded (`superseded`), its writes roll back, and the next run succeeds. A reader never sees values from two mapping runs.
+- **AC-13 Consistency** Given the Tally sync time moves to a new IST date with no new mapping run, then figures are `pending` until recalculated, because overdue days depend on the date. Given a new mapping run publishes during a calculation, then the calculation is discarded (`superseded`), its writes roll back, and the next run succeeds. A reader never sees values from two mapping runs.
 - **AC-14 Repeatable** A second calculation on unchanged data changes no `metric_snapshot` or `data_gate_status` row.
 - **AC-15 Trace** Each value stores its version, inputs, sources, Tally sync time and run. For every ratio, recalculating from stored inputs gives the stored value.
 - **AC-16 Speed** Calculation finishes ≤ 120 s (p95) after mapping on dev, and ≤ 10 s at Nexa ×20 locally. `business_metrics` and `data_checks` stay < 50 ms server-side.
-- **AC-17 Consent** Given consent is withdrawn, when step 3 deletes the business's records, then its metric runs, values and gate results are gone in the same or the next run.
+- **AC-17 Consent** Given consent is withdrawn, then no figure or gate result is readable at the next read, and `cdm.purge_link` removes the link's metric runs, values and gate results in the same transaction. Other businesses keep theirs.
 - **AC-18 Failure** Given one business's calculation raises an error, then its previous values are untouched, the run is `failed` with SQLSTATE only, and other businesses complete.
 - **AC-19 Hosted, nightly on dev** The last calculation matches the latest mapping run. Recalculated as of 15 Dec 2026, the audited Nexa figures match the audit (overdue by customer, 72.4% supplier share, one duplicate group). Counts only in logs.
 
-## Input contract (step 3 supplies; names are assumptions)
-| Need | Assumed shape |
+## Input contract (step 3's Contract for 04)
+| Need | Source |
 |---|---|
-| Area result, evaluated at read time including the 48-hour limit | `cdm.area_answer(business_id) → area, usable, reason, mapping_run_id`; no row = not usable |
-| Areas | `sales, purchases, balances, bills, cash_bank, stock, other_accounts` |
-| Voucher lines | date, account class (sale, sale return, purchase, purchase return, direct expense, indirect expense, tax, party, cash or bank), signed amount, own-transfer flag |
-| Bills and settlements | party, bill date, due date and its origin, original amount; dated settlements; on-account amounts separate |
-| Party | kind, bill-wise flag |
-| Stock | per movement: item, date, signed quantity, value, and **running quantity and average cost after it**; opening figures; costing method |
+| May this area be shown? | `app.area_status(business_id)`, only `usable`; includes consent, trust and the 48-hour limit, evaluated at every read |
+| Areas | `sales, purchases, party_balances, bills, cash_bank, stock, other` |
+| New data signal | `app.mapping_state.published_run_id` (every publish) and `mapped_as_of` (Tally sync time, can move alone) |
+| Postings | `cdm.voucher_line` (`line_class`, `amount`, `date`, `ledger_id`, `is_own_transfer`), `cdm.voucher` (`base_type`, `party_ledger_id`) |
+| Balances | `cdm.ledger`, `cdm.party`, `cdm.cash_account` |
+| Bills | `cdm.bill` (`due_date`, `due_date_origin`), `cdm.bill_allocation` (open at date D = Σ amounts dated ≤ D) |
+| Stock | `cdm.item`, `cdm.stock_movement`, and **`cdm.item_valuation(link, date)` as the only valuation** |
+| Deletion | `metric_run.link_id` references `app.mapping_state(link_id)` on delete cascade |
 
-Two requests to step 3: (1) own the average-cost valuation, so that the stock check and the stock metrics can never disagree; (2) provide a published-run id that changes with every publish.
-
-If a name changes, only the calculation functions (M2) and one call in `metric_answer` change.
+**Signs:** ledger amounts keep Tally's sign (credit +, debit −), so a customer's debt is negative. Stock is the reverse (+ = in). Every stored metric is a positive number in its plain meaning.
 
 ## Data model
-**M1 `…_metrics_control.sql`**: exact draft in [design/m1-metrics_control.sql](design/m1-metrics_control.sql). Role `metrics_job`; `app.business.is_sample`; tables `metric_definition`, `metric_certification`, `metric_run`, `metric_snapshot`, `data_gate_status`; functions `metric_answer` (internal), `business_metrics` and `data_checks` (app). Tested on Postgres 16 with a stand-in for step 3: statuses, isolation, sales-staff denial, certification and table privileges behave as in AC-8 to AC-12. Still to do: Postgres 17, and the rollback file.
+**M1 `…_metrics_control.sql`**: exact SQL in [design/m1-metrics_control.sql](design/m1-metrics_control.sql). Role `metrics_job` with read-only access to step 3's records; `app.business.is_sample`; tables `metric_definition`, `metric_certification`, `metric_run`, `metric_snapshot`, `data_gate_status`; functions `current_run` and `metric_answer` (internal), `business_metrics` and `data_checks` (app).
+Tested on a scratch Postgres 16 on top of step 3's own draft SQL (M8–M12): every status, the 48-hour limit, a newer mapping run, a moved sync date, withdrawn consent, the purge leaving the other business intact, owner and staff access, and table privileges. [Certain] Not tested: Postgres 17, and values, which need M2.
 
-**M2 `…_metrics_calc.sql`** (written once step 3's names are fixed), owned by `metrics_job`, `security definer`, `search_path = ''`:
+**M2 `…_metrics_calc.sql`**, owned by `metrics_job`, `security definer`, `search_path = ''`, written by the builder from §Formulas and §Rules:
 | Function | Purpose |
 |---|---|
-| `metrics.calc_values(business, as_of_date)` | All metrics for any date, from `cdm` only |
-| `metrics.calc_gates(business, as_of_date)` | G1–G4 with their measures |
-| `metrics.refresh_business(business)` | One business: calculate, write changes, recheck the mapping run id, else roll back |
-| `metrics.run_refresh()` | Loops over businesses whose mapping run is newer than their last calculation; one at a time (advisory lock) |
+| `metrics.calc_values(link, date)` | Every metric for any date, from `cdm` only; one `business` row per current definition, value null if not calculable |
+| `metrics.calc_gates(link, date)` | G1–G4 with their measures |
+| `metrics.refresh_link(link)` | One company in a subtransaction: calculate, write only changed rows, re-read `published_run_id` and `mapped_as_of`; if either moved, roll back and record `superseded` |
+| `metrics.run_refresh()` | Every active company that is due; one run at a time (advisory lock) |
 
 **M3 `…_metrics_seed.sql`**: definitions and provisional certifications, generated from the YAML by `scripts/metrics/build-definitions.mjs`. A unit test regenerates it and compares.
+
+`metrics.maintain()` (daily) deletes runs older than 30 days that no value or gate still points to; without that condition the cascade would delete live values.
 
 `is_sample` is set for Nexa on dev by an admin script that Raja runs. It is never set by the app.
 
 ## Rules
-- **When:** pg_cron runs `metrics.run_refresh()` every minute; it does nothing when no mapping run is newer. A separate job means a metrics fault can never undo step 3's mapping.
+- **When:** pg_cron job `aiba-metrics-refresh` runs `metrics.run_refresh()` every minute. A company is due if it has no current run (`current_run`), or a current definition has no value for the as-of date. A failed company is retried after 5 minutes. Nothing due means nothing written. A separate job means a metrics fault can never undo step 3's mapping.
 - **"As of" date** is the Tally sync time in IST, not today. Otherwise a payment made since the last sync would look overdue.
-- **Dates kept:** the current as-of date plus the last 13 month-ends, recalculated each run because back-dated entries change the past. Values for parties, items and ledgers are kept for the current date only.
-- **Statuses, first match wins:** `not_certified` → `pending` (never calculated) → `being_checked` → `pending` (newer mapping not yet calculated) → `off` (gate) → `no_value` → `ok`.
+- **Dates kept:** the current as-of date plus the last 13 month-ends inside the books, recalculated each run because back-dated entries change the past. Comparison dates are calculated but stored only as the comparison. Values per party, item and ledger are kept for the current date only.
+- **Start of books** = the earliest posting voucher.
+- **Statuses, first match wins:** `not_certified` → `being_checked` or `no_data` (step 3's answer for the areas used) → `pending` (not yet calculated for the published data) → `off` (gate) → `no_value` → `ok`.
 - **No names stored:** snapshots hold ids, never party names.
+
+### Formulas
+L = `cdm.voucher_line`; "window" = after start, up to and including the as-of date D. `90d` = D−90 to D, `30d` likewise, `mtd` = from the 1st of the month. Areas in the last column must all be usable.
+| Code | Formula | Gate | Areas |
+|---|---|---|---|
+| `net_sales_mtd`, `net_sales_90d` | Σ L.amount where class is sales or sales_return | – | sales |
+| `net_purchases_mtd`, `net_purchases_90d` | −Σ L.amount where class is purchase or purchase_return | – | purchases |
+| `money_in_mtd`, `money_in_30d` | −Σ L.amount < 0 where class is bank_cash and not own transfer | – | cash_bank |
+| `money_out_mtd`, `money_out_30d` | Σ L.amount > 0, same filter | – | cash_bank |
+| `cash_bank_balance` | −Σ (opening + movements) over cash and bank accounts; overdraft reduces it | – | cash_bank |
+| `receivables`, `customer_advances` | Customer ledger balances at D: Σ of debit balances; Σ of credit balances | – | party_balances |
+| `payables`, `supplier_advances` | Supplier ledger balances at D: Σ of credit balances; Σ of debit balances | – | party_balances |
+| `overdue_receivables` (also per party) | Customer bills open at D with `due_date` < D | G1 | bills |
+| `receivables_ageing` (per bucket) | Same bills by D − due date: not due, 1–30, 31–60, 61–90, over 90, no due date | G1 | bills |
+| `payables_overdue` (also per party) | Supplier bills open at D with `due_date` < D | – | bills |
+| `payables_due_7d` | Supplier bills open at D with `due_date` from D to D+6 | – | bills |
+| `payables_no_due_date`, `payables_unmatched` | Open supplier bills with no due date; supplier on-account amounts | – | bills |
+| `debtor_days` | `receivables` ÷ sales including GST in 90d × 90. Sales including GST = −Σ party and bank_cash lines of Sales and Credit Note vouchers, so cash sales count | – | sales, party_balances |
+| `days_to_pay` (also per party) | Σ(₹ × days) ÷ Σ ₹ over (a) settlements in 90d: settlement date − bill date; (b) customer bills overdue at D: open amount, D − bill date | G1 | bills |
+| `stock_value` | Σ `item_valuation(D).value` | G3 | stock |
+| `cogs_90d`, `cogs_mtd` | Stock value at window start + net purchases + direct expenses − direct incomes − stock value at D | G3 | purchases, other, stock |
+| `gross_profit_…`, `gross_margin_pct_…` (90d, mtd) | Net sales − cost of goods sold; ÷ net sales × 100 | G3 | sales, purchases, other, stock |
+| `stock_days` | `stock_value` ÷ `cogs_90d` × 90 | G3 | purchases, other, stock |
+| `stock_over_90d` (also per item) | Latest inward quantities are assumed to be what is left; quantity from before D−90 × unit cost at D | G3 | stock |
+| `stock_unsold_90d` (also per item) | Value of items with quantity > 0 and no sales movement in 90d | G3 | stock |
+| `top3_customer_share_pct` | Net sales in 90d of the 3 largest customers ÷ net sales. Sales with no customer count only in the total | – | sales |
+| `top_supplier_share_pct` | Largest supplier's net purchases in 90d ÷ net purchases | – | purchases |
+| `expenses_mtd` (also per ledger) | −Σ L.amount where class is indirect_expense | – | other |
+| `possible_duplicates` | Number of groups of 2+ posting vouchers with the same base type, party, date and amount | – | – |
+
+Bills count as open only in the owed direction, so an advance is never an overdue or undated bill. `possible_duplicates` needs no area, so it can still explain a failed check, but consent, trust and age hide it like any other figure.
+
+A zero or negative divisor gives a null value with a reason, never 0. Rounding happens only when a value is stored: ₹ to 2 places, days and percent to 4.
 
 ### Gates
 | Gate | Pass | Partial | Fail | Not applicable |
 |---|---|---|---|---|
-| G1 bill-wise | ≥ 90% of credit-sale bills in 6 months have a bill reference and due date; `bills` area usable; untracked customers owe ≤ 10% of receivables | – | otherwise | no credit sales in 6 months |
-| G2 cash position | – (R3) | – | `cash_bank` not usable, G1 fails, or supplier bills lack due dates | – |
-| G3 stock | `stock` usable, no negative item, average cost for all | – | otherwise | no stock items |
-| G4 item cost | cost known for ≥ 80% of 90-day sales value | – | below 80% | no stock items |
+| G1 bill-wise | ≥ 90% of credit-sale bills in 6 months have a bill reference and due date; `bills` area usable; customers without bill tracking owe ≤ 10% of `receivables` | – | otherwise | no credit sales in 6 months |
+| G2 cash position | – (R3) | – | `cash_bank` not usable, G1 fails, or > 10% of supplier bills in 6 months lack a due date | – |
+| G3 stock | `stock` usable (this already includes average cost and the 0.5% limit) and no item with a negative quantity | – | otherwise | no stock items |
+| G4 item cost | sales movements of items with a unit cost cover ≥ 80% of 90-day net sales | – | below 80% | no stock items |
 
 `partial` stays in the type for later calibration. G2 returns `needs_confirmation` when nothing fails. A `not_applicable` gate hides its metrics, and the reason says why (for example, "cash sales only").
 
@@ -88,7 +125,7 @@ A certification is a row added by a migration, so each one is a pull request tha
 - **Accessibility:** no user interface in 04a.
 
 ## Existing code affected
-New: 3 migrations and rollbacks, `packages/metrics`, `scripts/metrics`, an admin script, tests. Changed: `app.business` (one column with a default), `database.types.ts` (regenerated). Existing app builds are unaffected.
+New: 3 migrations and rollbacks, `packages/metrics`, `scripts/metrics`, an admin script, tests. Changed: `app.business` (one column with a default), read policies on step 3's tables, `database.types.ts` (regenerated). Existing app builds are unaffected.
 
 ## Test strategy
 | AC | Level · file |
@@ -101,7 +138,7 @@ New: 3 migrations and rollbacks, `packages/metrics`, `scripts/metrics`, an admin
 | 16 | pgTAP `07_metrics_perf_test.sql`; hosted lag check |
 | 19 | `tests/hosted/metrics.hosted.ts` (read-only) |
 
-Existing tests: none edited. Prod smoke: unchanged.
+Existing tests: none edited, provided step 3's cron test names its own jobs instead of counting all `aiba-*` jobs; 04a adds two. I have asked step 3 for this. Prod smoke: unchanged.
 
 ## Proposed architecture changes (applied when 04 holds the lock, after step 3)
 `metrics_job` role; figures are read only through `metric_answer`; the certification rule; Ossie pinned at 0.1.1; `packages/metrics`; job order pull → mapping → metrics.
@@ -109,9 +146,15 @@ Existing tests: none edited. Prod smoke: unchanged.
 ## Risks
 - **Figures blank briefly after each data change,** for up to about a minute, while metrics catch up with mapping. Accepted: the alternative is showing a figure whose checks no longer apply.
 - **Thresholds of 90%, 80% and 10% are unproven.** Measure them on real companies before the pilot.
-- **Average-cost method is unsettled.** Averaging after each purchase and averaging over the whole period differ by 0.07% on Nexa. Real Tally books may follow either [Uncertain], and rising or falling prices widen the gap. Step 3 owns the choice; compare with a real company before the pilot.
+- **Average cost follows Tally's published method,** but how Tally treats sales returns is not documented. Compare with a real company before the pilot. A change affects only step 3's one valuation function.
 - **Nexa cannot prove real accuracy.** Its balances were generated from its own vouchers.
+- **Opening dues.** Step 3 fails `bills` for any business with opening customer or supplier balances until Tally's opening bill details are copied. Most real businesses have them [Likely], so overdue figures would stay hidden.
 - **Many real businesses may fail G1** and see no overdue figures. The Data connection screen (04b) must tell them how to fix it in Tally.
+
+## Decisions for Raja (approving this spec accepts them)
+- **D1 Comparison dates.** Without last year's data, a figure is compared with the same day of the previous 3 months, not with full months. On 10 December that means 1–10 November, October and September.
+- **D2 Late suppliers' bills.** G2 allows up to 10% of supplier bills without a due date. The PRD gives no number.
+- **D3 One-minute gap.** After new data arrives, figures show as pending until recalculated, usually about a minute.
 
 ## Out of scope
 As in intent.md, plus all of 04b.

@@ -1,15 +1,14 @@
 # Metric catalogue (draft for certification)
 Status: draft v0.1, none certified · 2026-12-24 · Goes with [intent.md](intent.md)
 
-These are the figures that the health score, action cards and dashboard need in R1. An accountant should be able to approve or correct each line. Input names are assumptions until step 03 settles them.
+These are the figures that the health score, action cards and dashboard need in R1. An accountant should be able to approve or correct each line. Exact formulas and field names are in [spec.md](spec.md).
 
 ## Rules for every metric
 - Cancelled, optional and deleted vouchers are excluded.
 - Sales, purchases and margin exclude GST. Receivables, payables, debtor days and days to pay include GST, because bills do.
 - "As of" is the date of the last Tally sync, in IST. Overdue days are counted to that date, not to today.
 - A bill is overdue from the day after its due date.
-- Comparison: same period last year, else the average of the previous 3 full months, else "not enough history".
-- A part-month is compared with the same number of days, never with a full month.
+- Comparison: same period last year, else the average at the same day of the previous 3 months, else "not enough history".
 
 ## Definitions
 | # | Metric | Definition | Gate | Used by |
@@ -27,8 +26,8 @@ These are the figures that the health score, action cards and dashboard need in 
 | 11 | Payables due in 7 days | Open supplier bills due today to day 6, never added to #10 | Same as #10 | 06, 07 |
 | 12 | Debtor days | Receivables ÷ sales including GST, last 90 days × 90 | Balances reconcile | 05, 06 |
 | 13 | Average days to pay | ₹-weighted average of (a) amounts settled in the last 90 days, at actual days taken, and (b) overdue open bills, at their age today | G1 | 06 |
-| 14 | Stock value | Closing quantity × average cost, updated after each purchase | G3 | 05, 07 |
-| 15 | Cost of goods sold | Opening stock + net purchases + direct expenses (such as inward freight) − closing stock | G3 | #16, #17 |
+| 14 | Stock value | Closing quantity × average cost, by Tally's method: total inward value ÷ total inward quantity, less purchase returns | G3 | 05, 07 |
+| 15 | Cost of goods sold | Opening stock + net purchases + direct expenses (such as inward freight) − direct incomes − closing stock | G3 | #16, #17 |
 | 16 | Gross profit and margin | Net sales − #15; margin = gross profit ÷ net sales. Calculated for the last 90 days (used for ratings) and for the month to date | G3 | 05, 06, 07 |
 | 17 | Stock days | Stock value ÷ cost of goods sold, last 90 days × 90 | G3 | 05 |
 | 18a | Stock older than 90 days | Stock assumed to be held from the latest purchases first; value bought more than 90 days ago (electronics). Many of these items may still be selling | G3 | 05, 06 |
@@ -52,13 +51,13 @@ Calculated once from raw entries on 24 Dec. These are not yet independently chec
 | Payables overdue / due in 7 days | ₹47.1L / ₹5.8L |
 | Debtor days | 62 |
 | Average days to pay | 55 (41 if only paid bills count) |
-| Stock value | ₹103.4L calculated; Tally's stored figure is ₹103.5L after the feed fix on 24 Dec (0.07% apart) |
+| Stock value | ₹103.5L calculated; Tally's stored figure matches within 0.01% after the feed fix on 24 Dec |
 | Stock older than 90 days | ₹26.4L across 18 items |
 | Stock not sold in 90 days | ₹3.3L, 1 item |
 | Gross margin | 9.3% |
 | Largest supplier's share | 72% |
 
-Stock is valued entry by entry. Before the feed fix, the same method gave ₹100.1L for 14 Dec against Tally's ₹100.0L, a 0.1% difference (limit 0.5%).
+The 90-day gross margin on 24 Dec is 9.2%, and stock days are 74.
 
 ## Questions for the accountant
 1. **#15:** should inward freight and other direct expenses count in cost of goods sold? Assumed yes.
@@ -66,5 +65,5 @@ Stock is valued entry by entry. Before the feed fix, the same method gave ₹100
 3. **#12:** should debtor days include cash sales? Assumed yes, to match published sector figures. Excluding them raises the result.
 4. **#13:** is it right to leave out open bills that are not yet due? Assumed yes, because new bills would make slow payers look fast.
 5. **#18:** Tally does not record which purchase remaining stock came from, and opening stock has no purchase date. Assumed at least as old as the start of the books.
-6. **#14:** should average cost be updated after each purchase, or be one average for the whole period? On Nexa they differ by 0.07%, but the gap grows when purchase prices move.
+6. **#14:** should goods returned by customers change the average cost? Assumed no; they change quantity only.
 7. **#19 and #20:** is 90 days the right period? The old portal used 30 days for customers and 90 for suppliers.
