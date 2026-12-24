@@ -264,7 +264,7 @@ Architect, 2026-12-24: the plan's open items O1–O4, checked against 02's landi
   - C8's stock subjects are the vouchers with `cdm.voucher.moves_stock`. C4's are the unclassified vouchers with inventory lines.
   - S5 on Physical Stock uses `voucher_kind`; on Receipt, Payment, Contra and Payroll `unexpected_inventory`.
   - A movement whose item is unknown is stored with `item_id` null and fails S1; it belongs to no item's quantity or value.
-  - Every S-issue names the item in `subject_name`; for a line, `subject_kind` is `stock_line` and `detail` holds the voucher number.
+  - Every S-issue names the item in `subject_name`; for a line, `subject_kind` is `stock_movement` and `detail` holds the voucher number.
 
 ## API / interfaces
 - **Exposed (Data API, `metrics`):** `metrics.today_checks(p_business_id uuid default null)` → `(business_id, checks_status, reason, areas_checking, as_of)`, one row per member business, same order as `today_header`. `checks_status`: `passed` (all 7 usable) · `partial` (≥ 1 usable and ≥ 1 not) · `being_checked` (none usable, ≥ 1 being checked) · `none` (all `no_data`). `reason` = the highest-ranked reason among the areas that are not usable (null when `passed`). `areas_checking text[]` = the areas not usable, in the order sales, purchases, party_balances, bills, cash_bank, other, stock; empty unless `partial`. `as_of` = `mapped_as_of`. Also `metrics.data_status(p_business_id uuid default null)` → `(business_id, area, status, reason, as_of)`, one row per area (for 04's Data connection screen; the 03 app may ignore it).
