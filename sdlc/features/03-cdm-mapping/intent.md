@@ -1,5 +1,5 @@
 # Intent: CDM mapping (03): turn the Tally copy into business records, checked against Tally's own balances
-Author: Claude (sdlc-planner) for Raja · Status: draft · Date: 2026-12-24
+Author: Claude (sdlc-planner) for Raja · Status: approved (Raja, 2026-12-24, decision card: "Approve, hide figures after 48 hours") · Date: 2026-12-24
 Roadmap item: 03-cdm-mapping · Release: R1 · Moves product metric: Trust (principle 1). No figure (04–07) can be shown until records are checked.
 
 ## Problem
@@ -20,7 +20,7 @@ After each trusted pull that changed something, a mapping run rebuilds the busin
 3. **When:** right after a trusted 5-minute pull, if the copy or the mapping version changed or the last mapping run failed. No separate schedule.
 4. **Account types from Tally's reserved groups**, walking up custom groups. An unclassifiable ledger or voucher type, a line naming a missing ledger, or a zero-value stock movement is counted and fails its area, never guessed.
 5. **Due date** = bill date + the bill's credit period, else the party's credit period, else unknown (never invented). The origin is recorded; unnamed on-account amounts get no due date.
-6. **Age limit:** figures are hidden once the last Tally sync is over **48 hours** old (proposed; Raja decides. 24 h would hide Nexa's daily 9 PM feed after any late run), checked at read time, not only at mapping.
+6. **Age limit:** figures are hidden once the last Tally sync is over **48 hours** old (Raja, 2026-12-24. 24 h would hide Nexa's daily 9 PM feed after any late run), checked at read time, not only at mapping.
 7. **Consent withdrawn:** the business's `cdm` rows are deleted in the same run that deletes its copy (02 left this to 03).
 8. **No `party_link`/`item_link` until a second source.** Departs from architecture.md's L2 list; architect to confirm.
 
@@ -52,7 +52,8 @@ Figures, metric definitions, gates G1–G4, the Data connection screen (04); cha
 ## Size
 About 3 weeks, over the limit. [Uncertain] Split: **03a** = groups, ledgers, parties, vouchers, bills, cash and bank, reconciliation and area answers, age limit, consent delete, Today line (~2 weeks). **03b** = items, stock movements, valuation, stock area (~1 week).
 
-## Decisions for Raja
+## Decisions (Raja, 2026-12-24)
+A: accepted, 48 hours. B: accepted, stock is built second as its own part. C: yes ("yes do feed fix as well", project chat); the sample-data thread does it. As asked:
 A. Accept recommendations 1–8, especially 1, 2 and 6 (48 or 24 hours).
 B. Split into 03a and 03b now? Recommended. Downside: the schema lock is held longer, delaying 04.
 C. **Nexa feed fix (not in this repo):** the feed also updates stock items' closing quantity and value (at their stated average cost), Nexa rows only, on the live Tally sync DB. Until then stock stays "Being checked" and R1's exit gate cannot pass for Nexa stock. Downside: a live-database change.
