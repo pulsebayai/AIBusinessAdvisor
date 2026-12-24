@@ -10,7 +10,8 @@
  * - `scripts/metrics/build-definitions.mjs`: parseDefinitions, checkLock, updateLock, renderSql
  *   (called through tests/scripts/helpers/call-export.mjs) and the `--check <file>` CLI.
  * `definition_sha` is recomputed here independently: sha256 of {code, description, expression,
- * ...data} (expression = the ANSI_SQL expression string) as compact JSON, keys sorted at every level.
+ * rules, ...data} (expression = the ANSI_SQL expression string; rules = the semantic model's
+ * `description`, the shared rules) as compact JSON, keys sorted at every level.
  *
  * `tests/fixtures/metrics/ossie-0.1.1.schema.json` is an unchanged copy of the official schema:
  * apache/ossie, branch release/0.1.1, core-spec/osi-schema.json. Root ajv is 6.x (draft-07), so
@@ -47,6 +48,7 @@ type OssieDoc = {
   version: string;
   semantic_model: {
     name: string;
+    description: string;
     custom_extensions: { vendor_name: string; data: string }[];
     datasets: { name: string; source: string }[];
     metrics: OssieMetric[];
@@ -119,17 +121,19 @@ function canonical(v: unknown): unknown {
   return v;
 }
 const dataOf = (m: OssieMetric) => JSON.parse(m.custom_extensions[0].data) as Record<string, unknown>;
-const definitionOf = (m: OssieMetric) => ({
+const definitionOf = (m: OssieMetric, rules: string) => ({
   code: m.name,
   description: m.description,
   expression: m.expression.dialects[0].expression,
+  rules,
   ...dataOf(m),
 });
-const shaOf = (m: OssieMetric) =>
-  createHash('sha256').update(JSON.stringify(canonical(definitionOf(m))), 'utf8').digest('hex');
+const shaOf = (m: OssieMetric, rules: string) =>
+  createHash('sha256').update(JSON.stringify(canonical(definitionOf(m, rules))), 'utf8').digest('hex');
 const metricsOf = (doc: OssieDoc) => doc.semantic_model[0].metrics;
+const rulesOf = (doc: OssieDoc) => doc.semantic_model[0].description;
 const lockFrom = (doc: OssieDoc): Lock =>
-  Object.fromEntries(metricsOf(doc).map((m) => [m.name, { [String(dataOf(m).version)]: shaOf(m) }]));
+  Object.fromEntries(metricsOf(doc).map((m) => [m.name, { [String(dataOf(m).version)]: shaOf(m, rulesOf(doc)) }]));
 
 /** Fixture variant: edit one metric's `data` (or the metric list) and re-serialise. */
 function variant(edit: (doc: OssieDoc) => void): string {
@@ -230,17 +234,24 @@ describe('r1-metrics.yaml (step 1)', () => {
     }
   });
 
+  it('stock_over_90d and stock_unsold_90d formulas say they are null before the start of the books', () => {
+    for (const code of ['stock_over_90d', 'stock_unsold_90d']) {
+      const m = metricsOf(doc).find((x) => x.name === code)!;
+      expect([code, dataOf(m).formula]).toEqual([code, expect.stringMatching(/start of the books/i)]);
+    }
+  });
+
   it('lock file holds each code at its version with the independently computed sha', () => {
     expect(sorted(Object.keys(lock))).toEqual(CODES);
     for (const m of metricsOf(doc)) {
-      expect([m.name, lock[m.name][String(dataOf(m).version)]]).toEqual([m.name, shaOf(m)]);
+      expect([m.name, lock[m.name][String(dataOf(m).version)]]).toEqual([m.name, shaOf(m, rulesOf(doc))]);
     }
   });
 
   it('parseDefinitions returns entries sorted by code with the same sha, and checkLock passes', () => {
     const entries = call('parseDefinitions', [text]) as Entry[];
     expect(entries.map((e) => e.code)).toEqual(CODES);
-    const want = Object.fromEntries(metricsOf(doc).map((m) => [m.name, shaOf(m)]));
+    const want = Object.fromEntries(metricsOf(doc).map((m) => [m.name, shaOf(m, rulesOf(doc))]));
     for (const e of entries) expect([e.code, e.definition_sha]).toEqual([e.code, want[e.code]]);
     expect(() => call('checkLock', [entries, lock])).not.toThrow();
   });
@@ -249,7 +260,7 @@ describe('r1-metrics.yaml (step 1)', () => {
     const a = call('renderSql', [text, lock]) as string;
     const b = call('renderSql', [text, lock]) as string;
     expect(a).toBe(b);
-    for (const m of metricsOf(doc)) expect(a).toContain(shaOf(m));
+    for (const m of metricsOf(doc)) expect(a).toContain(shaOf(m, rulesOf(doc)));
   });
 
   it('CLI --check exits 0 on the same SQL and 1 on a different file', () => {
@@ -293,7 +304,7 @@ describe('build-definitions.mjs (step 2)', () => {
       const d = dataOf(m);
       const label = (d.label as string).replace(/'/g, "''");
       expect(n).toContain(norm(`('${m.name}', 1, '${label}', '${d.unit as string}',`));
-      expect(sql).toContain(shaOf(m));
+      expect(sql).toContain(shaOf(m, rulesOf(doc)));
       expect(sql).toMatch(new RegExp(`\\(\\s*'${m.name}',\\s*1,\\s*'provisional',\\s*'OWNER-1',\\s*'2026-12-24'`));
     }
     expect(sql).toContain("Owner''s net sales");
@@ -319,12 +330,24 @@ describe('build-definitions.mjs (step 2)', () => {
     expect(callError('updateLock', [entries, lock])).toContain('changed without a new version');
   });
 
+  it('a changed shared-rules text (model description) at the same versions fails checkLock', () => {
+    const rulesChanged = variant((d) => (d.semantic_model[0].description = 'Different shared rules text.'));
+    // Control: the unchanged fixture passes against the same lock, so the failure below is the rules edit.
+    expect(() => call('checkLock', [call('parseDefinitions', [FIXTURE]), lock])).not.toThrow();
+    const entries = call('parseDefinitions', [rulesChanged]) as Entry[];
+    const err = callError('checkLock', [entries, lock]);
+    expect(err).toContain('changed without a new version');
+    expect(err).toMatch(/cogs_90d|net_sales_mtd/); // both metrics changed; either may be named first
+  });
+
   it('a bumped version is not in the lock until updateLock adds it, keeping the old sha', () => {
     const entries = call('parseDefinitions', [bumped]) as Entry[];
     expect(callError('checkLock', [entries, lock])).toContain('not in the lock file');
     const next = call('updateLock', [entries, lock]) as Lock;
-    const m = metricsOf(YAML.parse(bumped) as OssieDoc).find((x) => x.name === 'net_sales_mtd')!;
-    expect(next).toEqual({ ...lock, net_sales_mtd: { '1': lock.net_sales_mtd['1'], '2': shaOf(m) } });
+    const bumpedDoc = YAML.parse(bumped) as OssieDoc;
+    const m = metricsOf(bumpedDoc).find((x) => x.name === 'net_sales_mtd')!;
+    const sha2 = shaOf(m, rulesOf(bumpedDoc));
+    expect(next).toEqual({ ...lock, net_sales_mtd: { '1': lock.net_sales_mtd['1'], '2': sha2 } });
     expect(() => call('checkLock', [entries, next])).not.toThrow();
   });
 });
