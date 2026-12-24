@@ -1,6 +1,8 @@
 -- Rollback for M10 20261224000300_cdm_functions.sql. Never auto-applied; run by hand only (first of the 03a downs:
 -- M11, M10, M9, then M8).
-drop function if exists metrics.today_checks(uuid), metrics.data_status(uuid), app.area_status(uuid, timestamptz),
+select cron.unschedule(j) from unnest(array['aiba-cdm-map','aiba-cdm-maintain']) j where exists (select from cron.job where jobname = j);
+drop function if exists cdm.run_mapping(text, boolean), cdm.map_link(bigint, uuid, text), cdm.maintain(),
+  metrics.today_checks(uuid), metrics.data_status(uuid), app.area_status(uuid, timestamptz),
   app.consent_open(uuid), cdm.classify_voucher_types(uuid), cdm.classify_groups(uuid), cdm.src_fingerprint(uuid),
   cdm.src_pull_finished_at(bigint, uuid), cdm.src_inventory_lines(uuid), cdm.src_ledger_lines(uuid),
   cdm.src_vouchers(uuid), cdm.src_masters(uuid),

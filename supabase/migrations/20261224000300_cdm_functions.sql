@@ -259,13 +259,255 @@ language sql stable security invoker set search_path = '' as $$
    where p_business_id is null or b.id = p_business_id
    order by b.name, b.created_at, b.id $$;
 
+-- ---- Prune (daily cron). -----------------------------------------------------------------------------------------------
+create function cdm.maintain() returns void language plpgsql security definer set search_path = '' as $$
+begin
+  delete from cdm.mapping_run r where r.started_at < now() - interval '30 days';   -- cascades link runs, checks, issues
+end $$;
+
+-- ---- Part 2 (bodies per spec §Mapping job). ------------------------------------------------------------------------------
+-- cdm.map_link: one link in one subtransaction (the BEGIN ... EXCEPTION block). Steps as numbered in spec §Mapping job:
+-- 1 link lock (busy), 2 R0, 3 load the copy, 4 desired rows, 5 publish records, 6 checks, 7 guard (AIB21),
+-- 8 area_check / check_issue / area_result / mapping_state, 9 mapping_link_run. The handler books retry/failed outside.
+-- Temp tables (pg_temp.aiba_cdm_*) exist only at run time: they are touched through EXECUTE with the temp schema as a
+-- format() argument (%1$s), as 02's pull, so `db lint` does not try to resolve them.
+create function cdm.map_link(p_run_id bigint, p_link_id uuid, p_cause text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_t0 timestamptz := clock_timestamp();
+  v_version text := app.cdm_mapping_version();
+  v_business uuid;
+  v_company uuid;
+  v_r0_run bigint;
+  v_r0_as_of timestamptz;
+  v_guard bigint;
+  v_fp jsonb;
+  v_tmp text;
+  v_ins int := 0;
+  v_upd int := 0;
+  v_del int := 0;
+  v_passed int;
+  v_lag int;
+  v_end timestamptz;
+  v_status text;
+  v_state text;
+begin
+  select l.business_id, l.source_company_id into v_business, v_company from app.source_link l where l.id = p_link_id;
+  if not found then
+    raise exception using errcode = 'P0002', message = 'link not found';
+  end if;
+
+  begin
+    -- 1. Link lock (a purge of this link holds it). Busy: nothing written; the next tick tries again.
+    if not pg_try_advisory_xact_lock(hashtextextended('aiba.cdm.link:' || p_link_id::text, 0)) then
+      return 'busy';
+    end if;
+
+    -- 2. R0: the replica state every read below must come from (checked again by the guard, step 7).
+    select s.last_run_id, s.trusted_as_of into v_r0_run, v_r0_as_of from app.replica_state s where s.link_id = p_link_id;
+    if not found then
+      raise exception using errcode = 'AIB21', message = 'replica state gone';
+    end if;
+
+    -- 3. Load the copy (non-deleted masters; all vouchers; lines) and its classification into this call's temp tables.
+    v_fp := cdm.src_fingerprint(v_company);
+    execute 'drop table if exists pg_temp.aiba_cdm_m, pg_temp.aiba_cdm_v, pg_temp.aiba_cdm_l, pg_temp.aiba_cdm_i,
+      pg_temp.aiba_cdm_g, pg_temp.aiba_cdm_t, pg_temp.aiba_cdm_subj, pg_temp.aiba_cdm_issue';
+    execute $t$
+      create temp table aiba_cdm_m (guid text, master_type text, name text, parent text, data jsonb, synced_at timestamptz,
+        ingested_at timestamptz) on commit drop;
+      create temp table aiba_cdm_v (guid text, voucher_type text, voucher_number text, date date, party_ledger text,
+        amount numeric(20,4), is_cancelled boolean, is_optional boolean, is_deleted boolean, data jsonb, synced_at timestamptz,
+        ingested_at timestamptz) on commit drop;
+      create temp table aiba_cdm_l (voucher_guid text, line_no int, ledger_name text, amount numeric(20,4), is_debit boolean,
+        bill_allocations jsonb) on commit drop;
+      create temp table aiba_cdm_i (voucher_guid text, line_no int, stock_item text, quantity numeric, unit text, rate numeric,
+        amount numeric, godown text) on commit drop;
+      create temp table aiba_cdm_g (group_name text, reserved_group text, account_class text, class_issue text) on commit drop;
+      create temp table aiba_cdm_t (voucher_type text, base_type text, type_issue text) on commit drop;
+      -- check subjects (one row per check, area and subject) and issues; area_check is aggregated from both
+      create temp table aiba_cdm_subj (check_code text, area text, subject_key text) on commit drop;
+      create temp table aiba_cdm_issue (check_code text, area text, severity text, issue_code text, subject_kind text,
+        subject_key text, subject_record_id text, subject_name text, expected numeric(20,4), actual numeric(20,4),
+        difference numeric(20,4), detail jsonb) on commit drop$t$;
+    v_tmp := pg_my_temp_schema()::regnamespace::text;   -- this session's temp schema (known only at run time)
+    execute format('insert into %1$s.aiba_cdm_m select m.guid, m.master_type, m.name, m.parent, m.data, m.synced_at, m.ingested_at
+                      from cdm.src_masters($1) m where not m.is_deleted', v_tmp) using v_company;
+    execute format('insert into %1$s.aiba_cdm_v select v.guid, v.voucher_type, v.voucher_number, v.date, v.party_ledger, v.amount,
+                      v.is_cancelled, v.is_optional, v.is_deleted, v.data, v.synced_at, v.ingested_at
+                      from cdm.src_vouchers($1) v', v_tmp) using v_company;
+    execute format('insert into %1$s.aiba_cdm_l select l.voucher_guid, l.line_no, l.ledger_name, l.amount, l.is_debit, l.bill_allocations
+                      from cdm.src_ledger_lines($1) l', v_tmp) using v_company;
+    execute format('insert into %1$s.aiba_cdm_i select i.voucher_guid, i.line_no, i.stock_item, i.quantity, i.unit, i.rate, i.amount, i.godown
+                      from cdm.src_inventory_lines($1) i', v_tmp) using v_company;
+    execute format('insert into %1$s.aiba_cdm_g select g.group_name, g.reserved_group, g.account_class, g.class_issue
+                      from cdm.classify_groups($1) g', v_tmp) using v_company;
+    execute format('insert into %1$s.aiba_cdm_t select t.voucher_type, t.base_type, t.type_issue
+                      from cdm.classify_voucher_types($1) t', v_tmp) using v_company;
+
+    -- 4.-6. Desired rows, publish, checks: not built yet (steps 7-9).   -- P2 placeholder
+
+    -- 7. Guard: every pull that writes this company updates replica_state in the same transaction, so an unchanged
+    -- last_run_id means every read above came from one landing state.
+    select s.last_run_id into v_guard from app.replica_state s where s.link_id = p_link_id;
+    if not found or v_guard is distinct from v_r0_run then
+      raise exception using errcode = 'AIB21', message = 'replica changed during mapping';
+    end if;
+
+    -- 8. Publish the answers. area_result: only rows whose answer changed are written (run_id, published_at follow).
+    execute format($q$insert into app.area_result as r (link_id, business_id, area, passed, reason, issue_count, run_id, published_at)
+      select $1, $2, a.area,
+             false,                                                    -- P2 placeholder: no area passes before step 9
+             case when a.area = 'stock' then 'not_built' end,
+             case when a.area = 'stock' then 0
+                  else (select count(*) from %1$s.aiba_cdm_issue i where i.area = a.area and i.severity = 'fail') end,
+             $3, clock_timestamp()
+        from unnest(array['sales','purchases','party_balances','bills','cash_bank','stock','other']) a(area)
+      on conflict (link_id, area) do update set business_id = excluded.business_id, passed = excluded.passed,
+          reason = excluded.reason, issue_count = excluded.issue_count, run_id = excluded.run_id, published_at = excluded.published_at
+        where (r.passed, r.reason, r.issue_count) is distinct from (excluded.passed, excluded.reason, excluded.issue_count)$q$, v_tmp)
+      using p_link_id, v_business, p_run_id;
+    v_end := clock_timestamp();
+    insert into app.mapping_state as m (link_id, business_id, seen_replica_run_id, last_run_id, last_attempt_at, last_status,
+        last_error_sqlstate, src_fingerprint, published_run_id, published_version, published_at, mapped_replica_run_id, mapped_as_of)
+    values (p_link_id, v_business, v_r0_run, p_run_id, v_end, 'mapped', null, v_fp, p_run_id, v_version, v_end, v_r0_run, v_r0_as_of)
+    on conflict (link_id) do update set business_id = excluded.business_id, seen_replica_run_id = excluded.seen_replica_run_id,
+        last_run_id = excluded.last_run_id, last_attempt_at = excluded.last_attempt_at, last_status = excluded.last_status,
+        last_error_sqlstate = excluded.last_error_sqlstate, src_fingerprint = excluded.src_fingerprint,
+        published_run_id = excluded.published_run_id, published_version = excluded.published_version,
+        published_at = excluded.published_at, mapped_replica_run_id = excluded.mapped_replica_run_id,
+        mapped_as_of = excluded.mapped_as_of;
+
+    -- 9. Link run. lag_seconds (cause changed only) = now − the pull's finished_at P, rounded up.
+    select count(*) into v_passed from app.area_result r where r.link_id = p_link_id and r.passed;
+    v_end := clock_timestamp();
+    if p_cause = 'changed' then
+      v_lag := ceil(extract(epoch from v_end - cdm.src_pull_finished_at(v_r0_run, p_link_id)))::int;
+    end if;
+    insert into cdm.mapping_link_run (run_id, link_id, business_id, status, cause, error_sqlstate, mapping_version, replica_run_id,
+        mapped_as_of, rows_inserted, rows_updated, rows_deleted, areas_passed, duration_ms, lag_seconds, finished_at)
+    values (p_run_id, p_link_id, v_business, 'mapped', p_cause, null, v_version, v_r0_run, v_r0_as_of, v_ins, v_upd, v_del,
+        v_passed, ceil(extract(epoch from v_end - v_t0) * 1000)::int, v_lag, v_end);
+    return 'mapped';
+  exception when others then
+    -- steps 3-9 are rolled back; AIB21 = the replica moved (retry at once), anything else = failed (retry after 5 min)
+    get stacked diagnostics v_state = returned_sqlstate;
+    v_status := case when v_state = 'AIB21' then 'retry' else 'failed' end;
+  end;
+
+  -- Bookkeeping outside the rolled-back work: the published fields and seen_replica_run_id stay.
+  insert into app.mapping_state as m (link_id, business_id, last_run_id, last_attempt_at, last_status, last_error_sqlstate)
+  values (p_link_id, v_business, p_run_id, clock_timestamp(), v_status, v_state)
+  on conflict (link_id) do update set last_run_id = excluded.last_run_id, last_attempt_at = excluded.last_attempt_at,
+      last_status = excluded.last_status, last_error_sqlstate = excluded.last_error_sqlstate;
+  insert into cdm.mapping_link_run (run_id, link_id, business_id, status, cause, error_sqlstate, mapping_version, replica_run_id,
+      duration_ms, finished_at)
+  values (p_run_id, p_link_id, v_business, v_status, p_cause, v_state, v_version, v_r0_run,
+      ceil(extract(epoch from clock_timestamp() - v_t0) * 1000)::int, clock_timestamp());
+  return v_status;
+end $$;
+
+-- cdm.run_mapping: the every-minute job (spec §Mapping job). Returns idle | ok | partial | failed | skipped.
+create function cdm.run_mapping(p_trigger text default 'cron', p_force boolean default false) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_started timestamptz := clock_timestamp();
+  v_version text := app.cdm_mapping_version();
+  v_l record;
+  v_cause text;
+  v_due uuid[] := '{}';
+  v_causes text[] := '{}';
+  v_run bigint;
+  v_res text;
+  v_mapped int := 0;
+  v_failed int := 0;
+  v_status text;
+  v_state text;
+begin
+  begin
+    -- 1. One run at a time.
+    if not pg_try_advisory_xact_lock(hashtextextended('aiba.cdm.run_mapping', 0)) then
+      insert into cdm.mapping_run (trigger, started_at, finished_at, status) values (p_trigger, v_started, clock_timestamp(), 'skipped');
+      return 'skipped';
+    end if;
+
+    -- 2. Eligible links in id order; first matching cause. A link that failed < 5 min ago is left alone (unless forced).
+    for v_l in
+      select l.id, l.source_company_id, s.last_run_id, s.trusted_as_of, m.link_id as m_link, m.published_run_id,
+             m.published_version, m.last_status, m.last_attempt_at, m.seen_replica_run_id, m.src_fingerprint
+        from app.source_link l
+        join app.replica_state s on s.link_id = l.id
+        left join app.mapping_state m on m.link_id = l.id
+       where l.unlinked_at is null and l.source_system = 'tally' and s.last_trusted_at is not null
+         and coalesce(app.consent_open(l.business_id), false)
+       order by l.id
+    loop
+      v_cause := null;
+      if p_force then
+        v_cause := 'forced';
+      elsif v_l.last_status = 'failed' and v_l.last_attempt_at >= clock_timestamp() - interval '5 minutes' then
+        continue;
+      elsif v_l.m_link is null or v_l.published_run_id is null then
+        v_cause := 'new_link';
+      elsif v_l.published_version is distinct from v_version then
+        v_cause := 'version';
+      elsif v_l.last_status in ('retry', 'failed') then
+        v_cause := 'retry';
+      elsif v_l.last_run_id is distinct from v_l.seen_replica_run_id then
+        if cdm.src_fingerprint(v_l.source_company_id) is distinct from v_l.src_fingerprint then
+          v_cause := 'changed';
+        else
+          -- refresh without mapping: same landing data, newer trusted snapshot (e.g. only the Tally sync time moved)
+          update app.mapping_state m set seen_replica_run_id = v_l.last_run_id, mapped_replica_run_id = v_l.last_run_id,
+                 mapped_as_of = v_l.trusted_as_of
+           where m.link_id = v_l.id;
+        end if;
+      end if;
+      if v_cause is not null then
+        v_due := v_due || v_l.id;
+        v_causes := v_causes || v_cause;
+      end if;
+    end loop;
+
+    -- 3. Nothing due: idle, no run row.
+    if cardinality(v_due) = 0 then
+      return 'idle';
+    end if;
+    insert into cdm.mapping_run (trigger, started_at, status) values (p_trigger, v_started, 'running') returning id into v_run;
+    for i in 1 .. cardinality(v_due) loop
+      v_res := cdm.map_link(v_run, v_due[i], v_causes[i]);
+      if v_res = 'mapped' then
+        v_mapped := v_mapped + 1;
+      elsif v_res = 'failed' then
+        v_failed := v_failed + 1;
+      end if;
+    end loop;
+    v_status := case when v_mapped = cardinality(v_due) then 'ok'
+                     when v_mapped = 0 and v_failed > 0 then 'failed'
+                     else 'partial' end;
+    update cdm.mapping_run r set status = v_status, finished_at = clock_timestamp() where r.id = v_run;
+    return v_status;
+  exception when others then
+    -- outer handler: the run's work is rolled back; record a failed run with the SQLSTATE only, never re-raise
+    get stacked diagnostics v_state = returned_sqlstate;
+    begin
+      insert into cdm.mapping_run (trigger, started_at, finished_at, status, error_sqlstate)
+      values (p_trigger, v_started, clock_timestamp(), 'failed', v_state);
+    exception when others then
+      null;
+    end;
+    return 'failed';
+  end;
+end $$;
+
 -- ---- Privileges ---------------------------------------------------------------------------------------------------------
 revoke execute on function cdm.tally_text(jsonb), cdm.parse_amount(text), cdm.parse_qty(text), cdm.parse_days(text),
   cdm.parse_tally_date(text), cdm.reserved_class(text), cdm.class_area(text), cdm.voucher_base_effect(text),
   cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src_ledger_lines(uuid), cdm.src_inventory_lines(uuid),
   cdm.src_pull_finished_at(bigint, uuid), cdm.src_fingerprint(uuid),
   cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid), app.consent_open(uuid),
-  app.area_status(uuid, timestamptz), metrics.data_status(uuid), metrics.today_checks(uuid)
+  app.area_status(uuid, timestamptz), metrics.data_status(uuid), metrics.today_checks(uuid),
+  cdm.maintain(), cdm.map_link(bigint, uuid, text), cdm.run_mapping(text, boolean)
   from public, anon, authenticated, service_role;
 grant create on schema cdm to cdm_mapper, replica_writer;     -- CREATE is needed only at ALTER OWNER time (02)
 alter function cdm.src_masters(uuid) owner to replica_writer;
@@ -276,13 +518,21 @@ alter function cdm.src_pull_finished_at(bigint, uuid) owner to replica_writer;
 alter function cdm.src_fingerprint(uuid) owner to replica_writer;
 alter function cdm.classify_groups(uuid) owner to cdm_mapper;
 alter function cdm.classify_voucher_types(uuid) owner to cdm_mapper;
+alter function cdm.maintain() owner to cdm_mapper;
+alter function cdm.map_link(bigint, uuid, text) owner to cdm_mapper;
+alter function cdm.run_mapping(text, boolean) owner to cdm_mapper;
 revoke create on schema cdm from cdm_mapper, replica_writer;
 -- parsers and lookup functions stay owned by postgres (invoker; no data access)
 grant execute on function cdm.tally_text(jsonb), cdm.parse_amount(text), cdm.parse_qty(text), cdm.parse_days(text),
   cdm.parse_tally_date(text), cdm.reserved_class(text), cdm.class_area(text), cdm.voucher_base_effect(text) to cdm_mapper;
 grant execute on function cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src_ledger_lines(uuid),
   cdm.src_inventory_lines(uuid), cdm.src_pull_finished_at(bigint, uuid), cdm.src_fingerprint(uuid),
-  cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid) to cdm_mapper;
+  cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid), cdm.map_link(bigint, uuid, text) to cdm_mapper;
 grant execute on function app.consent_open(uuid) to authenticated, cdm_mapper;          -- owner postgres
 grant execute on function app.area_status(uuid, timestamptz) to authenticated;          -- owner postgres; 04 adds metrics_job
 grant execute on function metrics.data_status(uuid), metrics.today_checks(uuid) to authenticated;
+grant execute on function cdm.run_mapping(text, boolean), cdm.maintain() to postgres;
+
+-- ---- Cron (UTC) -----------------------------------------------------------------------------------------------------------
+select cron.schedule('aiba-cdm-map', '* * * * *', $$select cdm.run_mapping()$$);
+select cron.schedule('aiba-cdm-maintain', '37 20 * * *', $$select cdm.maintain()$$);
