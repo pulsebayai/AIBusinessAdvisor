@@ -286,3 +286,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
   5. Hosted perf adds mapping_state + 7 area_result rows for the 900 scaled links that have replica_state (n % 4 = 0: bills fails), inside the rolled-back transaction.
 - Builder notes: step 10 = design `cdm.purge_link`, `grant usage on schema cdm to replica_writer`, `grant execute on function cdm.purge_link(uuid) to replica_writer, postgres` (with the revoke/owner lines), M11 verbatim, M11 down = 02 M6 text; M10 down gains `revoke usage on schema cdm from replica_writer` and the purge_link drop. 07's AC-11(c) needs map_link to read replica_state without a row lock (true today). No config or dependency change needed.
 - Next: builder step 10 (purge 1–49, shape 95–100 green); verifier diffs M10 against design + part 2; orchestrator proof incl. M11/M10 down-up; step 12 Phase 2 after merge.
+
+#### orchestrator · steps 10–12 and 14–15 test review · 2026-12-24
+- 02 is closed; the roadmap on main gives 03 both locks (5a2fbb0, merged here). Migrations and architecture.md edits are now within the lock.
+- Confirmed the tester's five choices (hosted skip rule, direct `map_link` for AC-4, median idle tick, schema-USAGE check on hosted, ×20 measured first) and the step 14 readings.
+- Finding taken up in step 10's build: ×20 mapping slows from about 14 s to 78–90+ s when it runs after other links in one transaction. Production maps all due links in one transaction, so this is fixed in `map_link`, not only avoided in the test.
