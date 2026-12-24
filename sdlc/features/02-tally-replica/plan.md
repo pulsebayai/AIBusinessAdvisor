@@ -240,5 +240,5 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 #### orchestrator · step 12 (close-out, part 1) · 2026-12-24
 - PR #23 merged by Raja's instruction (A5 approved). Deploy dev green. Full dev regression 51496691993 green on `d87c6d8`; `replica.hosted.ts` 9 passed, 1 skipped (AC-1 lag: no sample yet); issue #22 closed.
 - Overnight: 75 runs, all ok; 73 unchanged live runs, `source_ms` p50 357, p95 613, max 1,219.
-- Phone header check (Raja, Android 11 phone, 15:35 IST, screenshot kept out of this public repo): "Nexa live sample", Electronics chip, tick, "Tally synced today, 1:28 AM", which equals the stored time (19:58:33 UTC); S7b body text shown. PASS. Screen-reader name on the device: not yet checked.
-- Next: 21:00 IST feed (AC-1 sample), screen-reader check, green nightly, then verifier, reviewer, Raja marks shipped.
+- Phone header check (Raja, Android 11 phone, 15:35 IST, screenshot kept out of this public repo): "Nexa live sample", Electronics chip, tick, "Tally synced today, 1:28 AM", which equals the stored time (19:58:33 UTC); S7b body text shown. PASS. Screen reader (TalkBack, same phone): Raja reported the check worked (UX-AC-11 PASS). The live announcement on a status change (UX-AC-12) was not tried on the device; automated tests cover it.
+- Next: 21:00 IST feed (AC-1 sample), green nightly, then verifier, reviewer, Raja marks shipped.
