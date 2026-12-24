@@ -24,8 +24,9 @@
  *   ". ", ending "." (spec example "… 8:42 AM. Stock figures being checked.").
  *   copy.today gains syncedChecked, partial, checking, tooOld (+ …Spoken), areaNames (fixed order).
  * Expected strings are literals from the spec, not imported from copy.ts. Spoken strings are
- * compared with U+00A0 normalised to a space (as labels.test.ts). The checks' own `asOf` is set
- * equal to the header's in every case, so the test does not pin which one `{when}` reads.
+ * compared with U+00A0 normalised to a space (as labels.test.ts). Outside the A1-8 block the
+ * checks' own `asOf` equals the header's; the A1-8 block pins which one `{when}` reads:
+ * rows 3, 7, 8 use the checks' `asOf` (header's if null); rows 2, 4, 5, 6, 9 use the header's.
  *
  * Device time zones (UTC, Asia/Kolkata): Jest gives each test file a copy of `process.env`,
  * so the zone block runs `freshnessLine` in a child Node process started with `TZ=<zone>`
@@ -366,6 +367,99 @@ describe('copy.today additions (plan step 2)', () => {
       'Expense and income',
       'Stock',
     ]);
+  });
+});
+
+describe('A1-8 which time {when} shows (header and checks as_of differ)', () => {
+  // Header as_of 08:42 IST today (AS_OF); the checked snapshot is older: 07:00 IST today.
+  const CHK_AS_OF = '2026-12-22T01:30:00Z';
+  const CWHEN = `today, 7:00${NBSP}AM`;
+  const CWHEN_SPOKEN = 'today, 7:00 AM';
+  // Older still, for too_old: Sun 20 Dec 9:00 PM IST.
+  const OLD_AS_OF = '2026-12-20T15:30:00Z';
+
+  it.each<[string, Partial<Input>, Expected]>([
+    [
+      'row 3 too_old → checks\' time (Sun 20 Dec, 9:00 PM)',
+      { checks: chk('being_checked', 'too_old', [], OLD_AS_OF) },
+      {
+        state: 'stale',
+        text: `Tally synced Sun 20 Dec, 9:00${NBSP}PM · Waiting for Tally to sync again`,
+        spoken: 'Tally synced Sunday 20 December, 9:00 PM. Waiting for Tally to sync again.',
+      },
+    ],
+    [
+      'row 7 partial [stock] → checks\' time (7:00 AM)',
+      { checks: chk('partial', 'not_built', ['stock'], CHK_AS_OF) },
+      {
+        state: 'partial',
+        text: `Tally synced ${CWHEN} · Stock figures being checked`,
+        spoken: `Tally synced ${CWHEN_SPOKEN}. Stock figures being checked.`,
+      },
+    ],
+    [
+      'row 8 passed → checks\' time (7:00 AM)',
+      { checks: chk('passed', null, [], CHK_AS_OF) },
+      {
+        state: 'synced',
+        text: `Tally synced ${CWHEN} · Figures match Tally`,
+        spoken: `Tally synced ${CWHEN_SPOKEN}. Figures match Tally.`,
+      },
+    ],
+  ])('%s', (_name, over, e) => {
+    expectLine(run(over), e);
+  });
+
+  it.each<[string, Partial<Input>, LineKey]>([
+    [
+      'row 4 couldntRefresh + passed (checks 7:00) → header\'s time',
+      { couldntRefresh: true, checks: chk('passed', null, [], CHK_AS_OF) },
+      'F4',
+    ],
+    [
+      'row 5 being_checked (checks 7:00) → header\'s time',
+      { checks: chk('being_checked', 'replica_untrusted', [], CHK_AS_OF) },
+      'F6',
+    ],
+    [
+      'row 5 none/not_yet_mapped (checks 7:00) → header\'s time',
+      { checks: chk('none', 'not_yet_mapped', [], CHK_AS_OF) },
+      'F6',
+    ],
+    [
+      'row 6 stale + partial (checks 7:00) → header\'s time',
+      { status: 'stale', checks: chk('partial', 'not_built', ['stock'], CHK_AS_OF) },
+      'F2',
+    ],
+    [
+      'row 6 stale + passed (checks 7:00) → header\'s time',
+      { status: 'stale', checks: chk('passed', null, [], CHK_AS_OF) },
+      'F2',
+    ],
+    ['row 9 none/no_link (checks 7:00) → header\'s time', { checks: chk('none', 'no_link', [], CHK_AS_OF) }, 'F1'],
+    ['row 9 unknown "mystery" (checks 7:00) → header\'s time', { checks: chk('mystery', null, [], CHK_AS_OF) }, 'F1'],
+  ])('%s', (_name, over, expected) => {
+    expectLine(run(over), L[expected]);
+  });
+
+  it('row 2 looks only at the header\'s as_of: fresh, header as_of null, checks passed with a time → F3', () => {
+    expectLine(run({ asOf: null, checks: chk('passed', null, [], CHK_AS_OF) }), L.F3);
+  });
+
+  it.each<[string, TodayChecks, LineKey]>([
+    ['row 3 too_old', chk('being_checked', 'too_old', [], null), 'F7'],
+    ['row 7 partial [stock]', chk('partial', 'not_built', ['stock'], null), 'F5'],
+    ['row 8 passed', chk('passed', null, [], null), 'F1plus'],
+  ])('%s with checks as_of null → falls back to the header\'s time', (_name, checks, expected) => {
+    expectLine(run({ checks }), L[expected]);
+  });
+
+  it('partial with an empty area list → "Some figures being checked"', () => {
+    expectLine(run({ checks: chk('partial', 'not_built', []) }), {
+      state: 'partial',
+      text: `Tally synced ${WHEN} · Some figures being checked`,
+      spoken: `Tally synced ${WHEN_SPOKEN}. Some figures being checked.`,
+    });
   });
 });
 
