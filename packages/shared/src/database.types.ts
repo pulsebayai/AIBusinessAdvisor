@@ -11,7 +11,17 @@ export type Database = {
             [_ in never]: never
           }
           Functions: {
-            "today_header":
+            "data_status":
+{ Args: { "p_business_id"?: string }; Returns: {
+              "area": string,"as_of": string,"business_id": string,"reason": string,"status": string
+            }[]
+                           },
+"today_checks":
+{ Args: { "p_business_id"?: string }; Returns: {
+              "areas_checking": (string)[],"as_of": string,"business_id": string,"checks_status": string,"reason": string
+            }[]
+                           },
+"today_header":
 { Args: { "p_business_id"?: string }; Returns: {
               "as_of": string,"business_id": string,"business_name": string,"freshness_status": string,"role": string,"sector": string
             }[]

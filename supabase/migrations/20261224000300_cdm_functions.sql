@@ -180,12 +180,92 @@ create function cdm.src_fingerprint(p_company uuid) returns jsonb language sql s
     'inventory_line', (select jsonb_build_array(count(*), max(i.batch_id)) from src_tally.voucher_inventory_line i
                         where i.source_company_id = p_company)) $$;
 
+-- ---- Read-time status (the one place; spec §Area status). --------------------------------------------------------------
+-- Open consent for a business. Definer (authenticated cannot read app.source_consent, 02 AC-4). A caller with a JWT
+-- subject who is not a member gets null (no answer); job roles have no JWT subject.
+create function app.consent_open(p_business_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select case when (select auth.uid()) is not null and not app.is_member(p_business_id) then null
+              else exists (select from app.source_consent c where c.business_id = p_business_id
+                             and c.source_system = 'tally' and c.revoked_at is null) end $$;
+
+-- One row per area for a business the caller can see (RLS on app.business etc.; invisible business -> 0 rows).
+-- status: usable | being_checked | no_data. reason (rank = precedence, first match wins).
+create function app.area_status(p_business_id uuid, p_at timestamptz default now())
+returns table (area text, status text, reason text, reason_rank int, as_of timestamptz, published_at timestamptz,
+               mapping_run_id bigint)
+language sql stable security invoker set search_path = '' as $$
+  with b as (select bz.id from app.business bz where bz.id = p_business_id),
+  l as (select sl.id from app.source_link sl
+         where sl.business_id = p_business_id and sl.source_system = 'tally' and sl.unlinked_at is null
+         order by sl.linked_at desc, sl.id limit 1)
+  select a.area,
+         case when r.rank = 11 then 'usable' when r.rank in (1, 2, 5, 6, 7) then 'no_data' else 'being_checked' end,
+         r.reason, r.rank, m.mapped_as_of, m.published_at, m.published_run_id
+    from b
+   cross join unnest(array['sales','purchases','party_balances','bills','cash_bank','stock','other']) with ordinality a(area, ord)
+    left join l on true
+    left join app.replica_state s on s.link_id = l.id
+    left join app.mapping_state m on m.link_id = l.id
+    left join app.area_result ar on ar.link_id = l.id and ar.area = a.area
+   cross join lateral (select x.reason, x.rank from (values
+       (1, 'no_link', l.id is null),
+       (2, 'no_consent', not coalesce(app.consent_open(p_business_id), false)),
+       (3, 'replica_disconnected', s.last_status = 'disconnected'),
+       (4, 'replica_untrusted', s.last_status = 'untrusted'),
+       (5, 'not_yet_pulled', s.last_trusted_at is null),
+       (6, 'not_yet_mapped', m.published_run_id is null or ar.link_id is null
+                             or m.published_version is distinct from app.cdm_mapping_version()),
+       (7, 'no_tally_sync', m.mapped_as_of is null),
+       (8, 'too_old', p_at - m.mapped_as_of > interval '48 hours'),
+       (9, 'not_built', ar.reason = 'not_built'),
+       (10, 'check_failed', not ar.passed),
+       (11, 'ok', true)) x(rank, reason, hit)
+     where coalesce(x.hit, false) order by x.rank limit 1) r
+   order by a.ord $$;
+
+-- Exposed (Data API, schema metrics): per area, for the caller's businesses.
+create function metrics.data_status(p_business_id uuid default null)
+returns table (business_id uuid, area text, status text, reason text, as_of timestamptz)
+language sql stable security invoker set search_path = '' as $$
+  select b.id, s.area, s.status, s.reason, s.as_of
+    from app.business b
+    join app.membership m on m.business_id = b.id and m.user_id = (select auth.uid())
+   cross join lateral app.area_status(b.id) s
+   where p_business_id is null or b.id = p_business_id
+   order by b.name, b.created_at, b.id, s.reason_rank, s.area $$;
+
+-- Exposed: one row per business for the Today header (same order as today_header).
+-- checks_status: passed (7 usable) | partial (>=1 usable, >=1 not) | being_checked (0 usable, >=1 being_checked) | none.
+-- reason: the highest-precedence reason among areas that are not usable (null when passed).
+-- areas_checking: the areas that are not usable, in the order the Today line names them; empty unless partial.
+create function metrics.today_checks(p_business_id uuid default null)
+returns table (business_id uuid, checks_status text, reason text, areas_checking text[], as_of timestamptz)
+language sql stable security invoker set search_path = '' as $$
+  select b.id, x.checks_status, x.reason,
+         case when x.checks_status = 'partial' then x.areas else '{}'::text[] end, x.as_of
+    from app.business b
+    join app.membership m on m.business_id = b.id and m.user_id = (select auth.uid())
+   cross join lateral (
+     select case when count(*) filter (where s.status = 'usable') = 7 then 'passed'
+                 when count(*) filter (where s.status = 'usable') > 0 then 'partial'
+                 when count(*) filter (where s.status = 'being_checked') > 0 then 'being_checked'
+                 else 'none' end as checks_status,
+            (array_agg(s.reason order by s.reason_rank) filter (where s.status <> 'usable'))[1] as reason,
+            array_agg(s.area order by array_position(
+              array['sales','purchases','party_balances','bills','cash_bank','other','stock'], s.area))
+              filter (where s.status <> 'usable') as areas,
+            max(s.as_of) as as_of
+       from app.area_status(b.id) s) x
+   where p_business_id is null or b.id = p_business_id
+   order by b.name, b.created_at, b.id $$;
+
 -- ---- Privileges ---------------------------------------------------------------------------------------------------------
 revoke execute on function cdm.tally_text(jsonb), cdm.parse_amount(text), cdm.parse_qty(text), cdm.parse_days(text),
   cdm.parse_tally_date(text), cdm.reserved_class(text), cdm.class_area(text), cdm.voucher_base_effect(text),
   cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src_ledger_lines(uuid), cdm.src_inventory_lines(uuid),
   cdm.src_pull_finished_at(bigint, uuid), cdm.src_fingerprint(uuid),
-  cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid)
+  cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid), app.consent_open(uuid),
+  app.area_status(uuid, timestamptz), metrics.data_status(uuid), metrics.today_checks(uuid)
   from public, anon, authenticated, service_role;
 grant create on schema cdm to cdm_mapper, replica_writer;     -- CREATE is needed only at ALTER OWNER time (02)
 alter function cdm.src_masters(uuid) owner to replica_writer;
@@ -203,3 +283,6 @@ grant execute on function cdm.tally_text(jsonb), cdm.parse_amount(text), cdm.par
 grant execute on function cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src_ledger_lines(uuid),
   cdm.src_inventory_lines(uuid), cdm.src_pull_finished_at(bigint, uuid), cdm.src_fingerprint(uuid),
   cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid) to cdm_mapper;
+grant execute on function app.consent_open(uuid) to authenticated, cdm_mapper;          -- owner postgres
+grant execute on function app.area_status(uuid, timestamptz) to authenticated;          -- owner postgres; 04 adds metrics_job
+grant execute on function metrics.data_status(uuid), metrics.today_checks(uuid) to authenticated;
