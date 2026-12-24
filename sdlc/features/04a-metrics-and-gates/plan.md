@@ -1,5 +1,5 @@
 # Plan: 04a metrics-and-gates
-Spec: ./spec.md (approved 2026-12-24) · Status: draft · Branches: `feat/04a-metrics-and-gates-defs` (PR-A), `feat/04a-metrics-and-gates-db` (PR-B), `feat/04a-metrics-and-gates-job` (PR-C)
+Spec: ./spec.md (approved 2026-12-24) · Status: approved (Raja, 2026-12-24, decision card: "Approve plan and rule") · Branches: `claude/project-thread-vj148j` for PR-A (see Deviations), then `feat/04a-metrics-and-gates-db` (PR-B), `feat/04a-metrics-and-gates-job` (PR-C)
 
 **What can start when**
 | Part | Needs | Can start |
@@ -12,7 +12,7 @@ Size: PR-A ≈ 1.5 days, PR-B ≈ 5, PR-C ≈ 2.5. [Uncertain] About 9 working d
 
 ## Files that change
 **T** = tester-owned; the builder never edits these.
-- **PR-A:** `packages/metrics/{package.json,r1-metrics.yaml,tsconfig.json,tsconfig.build.json,src/index.ts}`; `scripts/metrics/build-definitions.mjs`; `package-lock.json`. **T** `tests/scripts/metric-definitions.test.ts`, `tests/fixtures/metrics/*.yaml`.
+- **PR-A:** `packages/metrics/{r1-metrics.yaml,definitions.lock.json}`; `scripts/metrics/build-definitions.mjs`. **T** `tests/scripts/metric-definitions.test.ts`, `tests/fixtures/metrics/{ossie-0.1.1.schema.json,*.yaml}`.
 - **PR-B:** migrations M1, M3, M2a, M2b and their files in `supabase/rollbacks/`; `scripts/admin/set-sample-business.sql`; `packages/shared/src/database.types.ts` (generated). **T** `fixtures/metrics/company-m.sql`, `fixtures/metrics/company-m.answers.sql`, `supabase/tests/07_metrics_{access,values,gates}_test.sql`; new cases in `tests/scripts/metric-definitions.test.ts`.
 - **PR-C:** migration M4 and its rollback. **T** `supabase/tests/07_metrics_{run,perf}_test.sql`, `fixtures/perf/metrics-scale.sql`, `tests/hosted/metrics.hosted.ts`.
 - **Architect, once 04 holds the lock:** `architecture.md` (spec §Proposed architecture changes).
@@ -49,12 +49,23 @@ metrics.maintain() returns void
 - Gate reasons, first match wins: **G1** `no_credit_sales` (not applicable), `bills_not_usable`, `untracked_customers`, `too_few_due_dates`, `ok`. **G2** `cash_bank_not_usable`, `bill_check_failed`, `supplier_due_dates`, `needs_owner_confirmation`. **G3** `no_stock_items` (not applicable), `stock_not_usable`, `negative_stock`, `ok`. **G4** `no_stock_items` (not applicable), `no_recent_sales` (not applicable), `cost_coverage_low`, `ok`. Measures: spec §Gates.
 - `run_refresh` lock: `pg_try_advisory_xact_lock(hashtextextended('aiba.metrics.run_refresh',0))`.
 
+### Definitions file and generator (PR-A)
+- **YAML:** valid against the published Ossie 0.1.1 schema. One `semantic_model` named `r1_metrics`, one dataset `metric_snapshot` (source `metrics.metric_snapshot`), 35 metrics. Ossie 0.1.1 allows only listed vendors and a JSON **string** in `data`, so ours is one `custom_extensions` entry per metric with vendor `COMMON`.
+- **Metric `data` keys, all required:** `version` (int), `label`, `unit` (`inr|days|percent|count`), `formula` (plain language, matching spec §Formulas), `areas` (array), `gates` (array). `description` = one owner-readable sentence.
+- **Metric `expression`:** required by the format, so each reads the calculated result: `SUM(CASE WHEN metric_snapshot.code = '<code>' THEN metric_snapshot.value END)`, dialect `ANSI_SQL`.
+- **Model `data`:** `{"provisional_ref":"OWNER-1","provisional_on":"2026-12-24"}`.
+- **Entry JSON** (stored as `definition`): `{code, description, expression, ...data}`. `definition_sha` = sha256 of that object as compact JSON with keys sorted at every level.
+- **Lock:** `definitions.lock.json` = `{ "<code>": { "<version>": "<sha>" } }`, every version ever published. It is what makes "changed without a new version" detectable before any migration exists.
+- **Exports of `build-definitions.mjs`:** `parseDefinitions(yamlText)` → entries sorted by code, each with `definition_sha`, or throws; `checkLock(entries, lock)` → throws if a code and version is missing from the lock or has another sha; `updateLock(entries, lock)` → a new lock with missing versions added, throws if an existing one differs; `renderSql(yamlText, lock)` → the migration text.
+- **CLI:** no argument prints the SQL; `--check <file>` exits 1 if the file differs; `--lock` writes new versions to the lock. Errors: one line on stderr naming the metric code, exit 1.
+- **Error messages contain:** `unknown area "x"`, `unknown gate "x"`, `duplicate code "x"`, `missing label`, `changed without a new version`, `not in the lock file`.
+
 ## Steps
 Per step: the tester commits failing tests and logs the reason they fail; the builder makes them pass; the verifier runs the proof. Failed checks are re-run alone while fixing. **All 6 commands** (`lint`, `typecheck`, `test`, `test:db`, `test:e2e`, `build`) run once on the step's last commit. At most 3 builder attempts, then `Blocked - needs <role>`.
 
 ### PR-A: definitions
 - [ ] 1. **Definitions file** (0.5 d). Tests: `metric-definitions.test.ts` checks that the YAML parses, has the Ossie 0.1.1 shape, contains exactly the codes in spec §Formulas, and that each entry has label, unit, plain-language formula, areas, gates and version. *Fails first:* file missing. Build: `r1-metrics.yaml`; our own fields sit in Ossie's extension block. Proof: `npx jest tests/scripts/metric-definitions`.
-- [ ] 2. **Generator** (1 d). Tests: the same input gives byte-identical SQL; a changed formula without a new version fails (AC-1); an unknown area or gate, a duplicate code and a missing label each fail with a clear message; quotes in labels are escaped. *Fails first:* script missing. Build: `build-definitions.mjs [--check <file>]`, which writes definitions, `definition_sha` (sha256 of the entry as key-sorted JSON) and one `provisional` certification per metric with reference `OWNER-1`. Proof: as step 1, then the 6 commands. **Open PR-A.**
+- [ ] 2. **Generator** (1 d). Tests: the same input gives byte-identical SQL; a changed formula without a new version fails (AC-1); an unknown area or gate, a duplicate code and a missing label each fail with a clear message; quotes in labels are escaped. *Fails first:* script missing. Build: `build-definitions.mjs [--check <file>]`, which writes definitions, `definition_sha` and one `provisional` certification per metric with reference `OWNER-1`. Proof: as step 1, then the 6 commands. **Open PR-A.**
 
 ### PR-B: tables and calculations (after step 3)
 - [ ] 3. **Recheck the contract** (0.25 d, architect). Compare step 3's merged migrations with spec §Input contract and M1's grants. Any difference becomes a spec amendment for Raja before step 4. Proof: M1 applies on the merged migrations with `supabase db reset --local`.
@@ -98,7 +109,9 @@ Per step: the tester commits failing tests and logs the reason they fail; the bu
 Every AC maps to a test in spec §Test strategy, with company M in place of the extended fixture. Done = all 19 ACs green, the full suite green on each PR's last code commit, one green dev regression run after PR-C, and Nexa's live values matching the catalogue. PRs carry the AC → test → result table.
 
 ## Deviations from plan
-(none yet)
+- PR-A is built on `claude/project-thread-vj148j`, the only branch this session may push to. Branch names for PR-B and PR-C are settled when they start.
+- No `package.json`, TypeScript config or `src/index.ts` in `packages/metrics`: nothing imports it yet, so it would be an empty package. A lock file is added instead (see Interfaces).
+- The spec asks for an Ossie expression "where one is possible". Every expression reads the calculated result instead. A second copy of a formula that no test runs would drift from the SQL. The reviewed formula is the plain-language one.
 
 ## Session log
 #### planner · plan drafted · 2026-12-24

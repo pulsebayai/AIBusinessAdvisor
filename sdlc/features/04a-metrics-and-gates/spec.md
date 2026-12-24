@@ -1,7 +1,7 @@
 # Spec: Certified metrics and data gates (04a)
 Intent: ./intent.md (approved 2026-12-24) · Definitions: ./metric-catalogue.md · Status: approved (Raja, 2026-12-24, decision card: "Approve the spec") · Updated: 2026-12-24
 Built on step 3's draft spec (`03-cdm-mapping/spec.md`, Contract for 04). If a name there changes before approval, only M1's grants and M2 change here.
-**Amendment A1 (proposed 2026-12-24, architect review of the plan; approved together with plan.md)** makes the rules below exact. It is marked A1 where it changes something Raja approved.
+**Amendment A1 (approved by Raja 2026-12-24 with plan.md, including the G4 hiding rule)** makes the rules below exact. It is marked A1 where it changes something Raja approved.
 Scope: 04a only. The Data connection screen, consent screen and their text are 04b. **04a adds no screen.**
 
 ## Changes from the approved intent (C1–C4 accepted by Raja, 2026-12-24, decision card: "Accept all four")
