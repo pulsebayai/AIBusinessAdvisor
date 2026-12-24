@@ -29,6 +29,26 @@
 --   the run's complete list of `fail` issues (every check, so later checks must stay silent on these variants) and
 --   the C3 / C1 area_check rows per ledger area (A1-3). area_result is not asserted here while P2 placeholders exist
 --   (step 9). The block ends with base F mapped again.
+-- Block 4 (plan step 8; red until map_link increment 3): vouchers, voucher lines and the C-checks on base F: the 24
+--   cdm.voucher rows (V19 deleted, not mapped; party_ledger_id, A1-4) and the 32 voucher_line rows with literal
+--   class, ledger, sign and own-transfer flag (14/6/1/1/1/7/1/1); AC-14 voucher rules (optional, cancelled, order,
+--   memorandum, reversing journal, delivery and receipt notes post no lines); AC-5/AC-13 for voucher and
+--   voucher_line; area_check C1-C9 on base (A1-3 zero rows; C9 = groups + 1 = 16 in all 7 areas, A1-4); AC-3
+--   forced re-run writes no voucher or line. AC-6 issue part for a1, a2, a4, a5 (C1 exact to ₹0.01), c (C2 in the 6
+--   ledger areas + C1 Capital) and e1 (C4 cash_bank + C1 Bank and Cash); v5's Physical Stock voucher posts no line;
+--   AC-12(a) a hard-deleted V16 leaves no voucher or line; C5-C8 each fail once through an in-test source edit on
+--   base F (V16 Sales +100; V15 Rent is_debit flipped; V13 Bank amount null; V12 date null); AC-11(d) a test trigger
+--   on cdm.voucher raising P0001 for F → F failed + P0001, published state intact, a second link (stub X) maps in
+--   the same run, F retried only after 5 min. Issue lists exclude area stock (03b adds stock issues; its own file).
+-- Block 5 (plan step 9; red until map_link increment 4): bills on base F: the 6 bills (origin, bill date, credit_days
+--   (A1-2), due date and origin, original, open), open at 7 and 14 Dec, the 15 allocations (Asha's 2 On Account
+--   rows: bill_id null), B1 by hand, the warn (duplicate_new_ref, F-103) and info (no_bill_detail, Dev −7,500)
+--   issues, B1-B6 area_check, 61 area_check rows (A1-3; 70 under 03b), AC-5/AC-13 for bill and bill_allocation;
+--   AC-7 base F answers (area_result, area_status, today_checks for a member) keyed on the mapping version (P4);
+--   AC-3 forced re-run: 0 writes (xmin and pg_stat_xact_user_tables) on the 5 record tables and area_result;
+--   AC-12(a) allocation part (V3 hard-deleted); AC-6 exact area_result failing set for every 03a variant (a1-a5, a3′,
+--   b, c, d1-d3, e1-e3, h, h′, v1, v2, v9, v5) with every other area usable, plus issue rows and differences for the
+--   variants first covered here (a3, a3′, b, e2, e3, h′, v1 = AC-15 B2, v2, v9). Stock keyed on the version (P4).
 -- Expected values are literals (spec §Test strategy 2), never computed by cdm.* functions or SQL over cdm or the copy.
 -- Conventions (plan §Steps): stub reset through `tally_source_admin_dsn_ci` first and last (remote writes commit
 -- outside this transaction); the cdm run lock taken at session level before any mapping and released at the end;
@@ -37,7 +57,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): block 1 never touches the stub, so every case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(145);
+select plan(237);
 
 -- Results of block 1 (filled by DO blocks, asserted afterwards) and the base copy snapshot.
 create temp table f_base (k text primary key, c text) on commit drop;
@@ -803,6 +823,903 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is(pg_temp.fails() || E'\n' || pg_temp.ledgers(), 'none' || E'\n' || pg_temp.base_ledgers(),
           'back on base F: no fail issue and the 10 ledgers as in the oracle') end;
+
+-- ============================================================================================================
+-- Block 4 (plan step 8): vouchers, voucher lines and the C-checks (C1 full, C2, C4-C9). Starts from block 3's
+-- end state: base F mapped. Nothing here asserts app.area_result, the B-checks or the area_check total (step 9).
+-- Issue lists exclude area `stock` (03b adds stock issues and C4/C8 stock rows; 06_cdm_stock_test owns them).
+-- ============================================================================================================
+-- F's cdm.voucher rows in guid order: guid | type | base | number | date | party name | party ledger guid (via
+-- party_ledger_id) | amount | cancelled | optional | posts_ledgers | voucher_line rows.
+create function pg_temp.vouchers() returns text language sql as $$
+  select pg_temp.q($q$select count(*) || E'\n' || coalesce(string_agg(concat_ws(' | ', v.source_record_id, coalesce(v.voucher_type, 'NULL'),
+      coalesce(v.base_type, 'NULL'), coalesce(v.voucher_number, 'NULL'), coalesce(v.date::text, 'NULL'), coalesce(v.party_ledger_name, 'NULL'),
+      coalesce((select l.source_record_id from cdm.ledger l where l.id = v.party_ledger_id),
+               case when v.party_ledger_id is null then 'NULL' else 'unknown id' end),
+      coalesce(v.amount::text, 'NULL'), v.is_cancelled::text, v.is_optional::text, v.posts_ledgers::text,
+      (select count(*) from cdm.voucher_line x where x.voucher_id = v.id)::text), E'\n' order by v.source_record_id collate "C"), '')
+    from cdm.voucher v where v.link_id = 'd6000000-0000-4000-8000-000000000006'$q$) $$;
+
+create function pg_temp.base_vouchers() returns text language sql immutable as $$
+  select concat_ws(E'\n', '24',
+       'f-vch-001 | Sales | Sales | F/1 | 2026-12-01 | Asha Traders (F) | f-led-07 | 10000.0000 | false | false | true | 2',
+       'f-vch-002 | Sales | Sales | F/2 | 2026-12-03 | Asha Traders (F) | f-led-07 | 10000.0000 | false | false | true | 2',
+       'f-vch-003 | Receipt | Receipt | F/3 | 2026-12-05 | Asha Traders (F) | f-led-07 | 12000.0000 | false | false | true | 2',
+       'f-vch-004 | Receipt | Receipt | F/4 | 2026-12-06 | Bharat Stores (F) | f-led-08 | 3000.0000 | false | false | true | 2',
+       'f-vch-005 | Counter Sale (F) | Sales | F/5 | 2026-12-08 | Bharat Stores (F) | f-led-08 | 5000.0000 | false | false | true | 2',
+       'f-vch-006 | Receipt | Receipt | F/6 | 2026-12-09 | Bharat Stores (F) | f-led-08 | 2000.0000 | false | false | true | 2',
+       'f-vch-007 | Receipt | Receipt | F/7 | 2026-12-10 | Asha Traders (F) | f-led-07 | 1500.0000 | false | false | true | 2',
+       'f-vch-008 | Sales | Sales | F/8 | 2026-12-11 | Asha Traders (F) | f-led-07 | 1000.0000 | false | false | true | 2',
+       'f-vch-009 | Sales | Sales | F/9 | 2026-12-12 | Asha Traders (F) | f-led-07 | 500.0000 | false | false | true | 2',
+       'f-vch-010 | Credit Note | Credit Note | F/10 | 2026-12-14 | Asha Traders (F) | f-led-07 | 5000.0000 | false | false | true | 2',
+       'f-vch-011 | Debit Note | Debit Note | F/11 | 2026-12-15 | Chand Supplies (F) | f-led-09 | 2000.0000 | false | false | true | 2',
+       'f-vch-012 | Purchase | Purchase | F/12 | 2026-12-02 | Chand Supplies (F) | f-led-09 | 20000.0000 | false | false | true | 2',
+       'f-vch-013 | Payment | Payment | F/13 | 2026-12-20 | Chand Supplies (F) | f-led-09 | 5000.0000 | false | false | true | 2',
+       'f-vch-014 | Contra | Contra | F/14 | 2026-12-16 | NULL | NULL | 4000.0000 | false | false | true | 2',
+       'f-vch-015 | Journal | Journal | F/15 | 2026-12-31 | NULL | NULL | 3000.0000 | false | false | true | 2',
+       'f-vch-016 | Sales | Sales | F/16 | 2026-12-22 | Dev Kirana (F) | f-led-10 | 2500.0000 | false | false | true | 2',
+       'f-vch-017 | Sales | Sales | F/17 | 2026-12-23 | Asha Traders (F) | f-led-07 | 700.0000 | false | true | false | 0',
+       'f-vch-018 | Sales | Sales | F/18 | 2026-12-23 | Asha Traders (F) | f-led-07 | 900.0000 | true | false | false | 0',
+       'f-vch-020 | Sales Order | Sales Order | F/20 | 2026-12-23 | Dev Kirana (F) | f-led-10 | 1300.0000 | false | false | false | 0',
+       'f-vch-021 | Memorandum | Memorandum | F/21 | 2026-12-23 | NULL | NULL | 400.0000 | false | false | false | 0',
+       'f-vch-022 | Reversing Journal | Reversing Journal | F/22 | 2026-12-23 | NULL | NULL | 600.0000 | false | false | false | 0',
+       'f-vch-023 | Delivery Note | Delivery Note | F/23 | 2026-12-18 | Bharat Stores (F) | f-led-08 | 1200.0000 | false | false | false | 0',
+       'f-vch-024 | Receipt Note | Receipt Note | F/24 | 2026-12-17 | Chand Supplies (F) | f-led-09 | 2100.0000 | false | false | false | 0',
+       'f-vch-025 | Stock Journal | Stock Journal | F/25 | 2026-12-19 | NULL | NULL | 2000.0000 | false | false | false | 0') $$;
+
+-- F's cdm.voucher_line rows: id | ledger name | ledger guid (via ledger_id) | amount | is_debit | class | own transfer |
+-- date | voucher guid (via voucher_id) | line_no.
+create function pg_temp.vlines() returns text language sql as $$
+  select pg_temp.q($q$select count(*) || E'\n' || coalesce(string_agg(concat_ws(' | ', x.source_record_id, coalesce(x.ledger_name, 'NULL'),
+      coalesce((select l.source_record_id from cdm.ledger l where l.id = x.ledger_id),
+               case when x.ledger_id is null then 'NULL' else 'unknown id' end),
+      x.amount::text, coalesce(x.is_debit::text, 'NULL'), coalesce(x.line_class, 'NULL'), x.is_own_transfer::text,
+      coalesce(x.date::text, 'NULL'), coalesce((select v.source_record_id from cdm.voucher v where v.id = x.voucher_id), 'unknown id'),
+      x.line_no::text), E'\n' order by x.source_record_id collate "C"), '')
+    from cdm.voucher_line x where x.link_id = 'd6000000-0000-4000-8000-000000000006'$q$) $$;
+
+create function pg_temp.base_vlines() returns text language sql immutable as $$
+  select concat_ws(E'\n', '32',
+       'f-vch-001:L1 | Asha Traders (F) | f-led-07 | -10000.0000 | true | party | false | 2026-12-01 | f-vch-001 | 1',
+       'f-vch-001:L2 | Sales (F) | f-led-01 | 10000.0000 | false | sales | false | 2026-12-01 | f-vch-001 | 2',
+       'f-vch-002:L1 | Asha Traders (F) | f-led-07 | -10000.0000 | true | party | false | 2026-12-03 | f-vch-002 | 1',
+       'f-vch-002:L2 | Sales (F) | f-led-01 | 10000.0000 | false | sales | false | 2026-12-03 | f-vch-002 | 2',
+       'f-vch-003:L1 | Bank (F) | f-led-03 | -12000.0000 | true | bank_cash | false | 2026-12-05 | f-vch-003 | 1',
+       'f-vch-003:L2 | Asha Traders (F) | f-led-07 | 12000.0000 | false | party | false | 2026-12-05 | f-vch-003 | 2',
+       'f-vch-004:L1 | Cash (F) | f-led-04 | -3000.0000 | true | bank_cash | false | 2026-12-06 | f-vch-004 | 1',
+       'f-vch-004:L2 | Bharat Stores (F) | f-led-08 | 3000.0000 | false | party | false | 2026-12-06 | f-vch-004 | 2',
+       'f-vch-005:L1 | Bharat Stores (F) | f-led-08 | -5000.0000 | true | party | false | 2026-12-08 | f-vch-005 | 1',
+       'f-vch-005:L2 | Sales (F) | f-led-01 | 5000.0000 | false | sales | false | 2026-12-08 | f-vch-005 | 2',
+       'f-vch-006:L1 | Bank (F) | f-led-03 | -2000.0000 | true | bank_cash | false | 2026-12-09 | f-vch-006 | 1',
+       'f-vch-006:L2 | Bharat Stores (F) | f-led-08 | 2000.0000 | false | party | false | 2026-12-09 | f-vch-006 | 2',
+       'f-vch-007:L1 | Cash (F) | f-led-04 | -1500.0000 | true | bank_cash | false | 2026-12-10 | f-vch-007 | 1',
+       'f-vch-007:L2 | Asha Traders (F) | f-led-07 | 1500.0000 | false | party | false | 2026-12-10 | f-vch-007 | 2',
+       'f-vch-008:L1 | Asha Traders (F) | f-led-07 | -1000.0000 | true | party | false | 2026-12-11 | f-vch-008 | 1',
+       'f-vch-008:L2 | Sales (F) | f-led-01 | 1000.0000 | false | sales | false | 2026-12-11 | f-vch-008 | 2',
+       'f-vch-009:L1 | Asha Traders (F) | f-led-07 | -500.0000 | true | party | false | 2026-12-12 | f-vch-009 | 1',
+       'f-vch-009:L2 | Sales (F) | f-led-01 | 500.0000 | false | sales | false | 2026-12-12 | f-vch-009 | 2',
+       'f-vch-010:L1 | Sales (F) | f-led-01 | -5000.0000 | true | sales_return | false | 2026-12-14 | f-vch-010 | 1',
+       'f-vch-010:L2 | Asha Traders (F) | f-led-07 | 5000.0000 | false | party | false | 2026-12-14 | f-vch-010 | 2',
+       'f-vch-011:L1 | Chand Supplies (F) | f-led-09 | -2000.0000 | true | party | false | 2026-12-15 | f-vch-011 | 1',
+       'f-vch-011:L2 | Purchase (F) | f-led-02 | 2000.0000 | false | purchase_return | false | 2026-12-15 | f-vch-011 | 2',
+       'f-vch-012:L1 | Purchase (F) | f-led-02 | -20000.0000 | true | purchase | false | 2026-12-02 | f-vch-012 | 1',
+       'f-vch-012:L2 | Chand Supplies (F) | f-led-09 | 20000.0000 | false | party | false | 2026-12-02 | f-vch-012 | 2',
+       'f-vch-013:L1 | Chand Supplies (F) | f-led-09 | -5000.0000 | true | party | false | 2026-12-20 | f-vch-013 | 1',
+       'f-vch-013:L2 | Bank (F) | f-led-03 | 5000.0000 | false | bank_cash | false | 2026-12-20 | f-vch-013 | 2',
+       'f-vch-014:L1 | Bank (F) | f-led-03 | -4000.0000 | true | bank_cash | true | 2026-12-16 | f-vch-014 | 1',
+       'f-vch-014:L2 | Cash (F) | f-led-04 | 4000.0000 | false | bank_cash | true | 2026-12-16 | f-vch-014 | 2',
+       'f-vch-015:L1 | Rent (F) | f-led-05 | -3000.0000 | true | indirect_expense | false | 2026-12-31 | f-vch-015 | 1',
+       'f-vch-015:L2 | Capital (F) | f-led-06 | 3000.0000 | false | other | false | 2026-12-31 | f-vch-015 | 2',
+       'f-vch-016:L1 | Dev Kirana (F) | f-led-10 | -2500.0000 | true | party | false | 2026-12-22 | f-vch-016 | 1',
+       'f-vch-016:L2 | Sales (F) | f-led-01 | 2500.0000 | false | sales | false | 2026-12-22 | f-vch-016 | 2') $$;
+
+-- Every `fail` issue of the latest test run for F outside area stock (optionally only some check codes):
+-- area check issue subject_kind subject_id [subject_name: ledger/party subjects only] expected actual difference.
+create function pg_temp.lfails(p_codes text[]) returns text language sql as $$
+  select case when not exists (select from cdm.mapping_link_run lr where lr.run_id = pg_temp.last_map_run()
+                                  and lr.link_id = 'd6000000-0000-4000-8000-000000000006' and lr.status = 'mapped') then 'no mapped run' else
+  pg_temp.q(format($q$select coalesce(string_agg(concat_ws(' ', i.area, i.check_code, i.issue_code, i.subject_kind, coalesce(i.subject_record_id, 'NULL'),
+      case when i.subject_kind in ('ledger', 'party') then coalesce(i.subject_name, 'NULL') end,
+      coalesce(i.expected::text, 'NULL'), coalesce(i.actual::text, 'NULL'), coalesce(i.difference::text, 'NULL')),
+      E'\n' order by i.area collate "C", i.check_code collate "C", i.subject_record_id collate "C", i.issue_code collate "C"), 'none')
+    from cdm.check_issue i where i.run_id = pg_temp.last_map_run() and i.link_id = 'd6000000-0000-4000-8000-000000000006'
+     and i.severity = 'fail' and i.area <> 'stock' and (%L::text[] is null or i.check_code = any (%L::text[]))$q$, p_codes, p_codes)) end $$;
+
+-- The latest test run's area_check rows of one check code for F in the 6 ledger areas: area:checked/failed/passed/abs_difference.
+create function pg_temp.lchecks(p_code text) returns text language sql as $$
+  select pg_temp.q(format($q$select coalesce(string_agg(area || ':' || checked_count || '/' || failed_count || '/' || passed::text || '/'
+                                                      || coalesce(abs_difference::text, 'NULL'), ' ' order by area collate "C"), 'none')
+                             from cdm.area_check where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'
+                              and check_code = %L and area <> 'stock'$q$, p_code)) $$;
+
+-- One DML statement at the stub (admin DSN; commits there): the number of rows it touched.
+create function pg_temp.edit(p_sql text) returns text language sql as $$
+  select pg_temp.src(format('with e as (%s returning 1) select count(*)::text from e', p_sql)) $$;
+
+-- load_f(base) + one edit at the stub, then pull and map: 'loaded <rows> <pull> <map>'.
+create function pg_temp.base_edit_map(p_sql text) returns text language sql as $$
+  select concat_ws(' ', pg_temp.load_f('base'), pg_temp.edit(p_sql), pg_temp.pull(), pg_temp.map_f(false)) $$;
+
+-- 'guid=id:xmin' of F's vouchers and voucher lines.
+create function pg_temp.vx() returns text language sql as $$
+  select pg_temp.q($q$select (select string_agg(source_record_id || '=' || id || ':' || xmin::text, ',' order by source_record_id collate "C")
+                               from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006') || ';'
+                          || (select string_agg(source_record_id || '=' || id || ':' || xmin::text, ',' order by source_record_id collate "C")
+                               from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006')$q$) $$;
+
+create temp table f_b4 (k text primary key, v text) on commit drop;
+
+-- ---- base F (published by block 3) --------------------------------------------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.vouchers(), pg_temp.base_vouchers(),
+          'base F: 24 cdm.voucher rows (V19 deleted, not mapped) with type, base, number, date, party name and party_ledger_id, amount, flags, posts_ledgers and line count; only V1-V16 post') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.vlines(), pg_temp.base_vlines(),
+          'base F: 32 cdm.voucher_line rows (V1-V16) with ledger and ledger_id, amount, is_debit, line_class, own transfer, date, voucher, line_no') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(c || ' ' || n, ', ' order by c collate "C") from (select coalesce(line_class, 'NULL') c, count(*) n
+                         from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006' group by 1) t$q$) || ' / own: '
+          || pg_temp.q($q$select coalesce(string_agg(source_record_id, ',' order by source_record_id collate "C"), 'none') from cdm.voucher_line
+                         where link_id = 'd6000000-0000-4000-8000-000000000006' and is_own_transfer$q$),
+          'bank_cash 7, indirect_expense 1, other 1, party 14, purchase 1, purchase_return 1, sales 6, sales_return 1 / own: f-vch-014:L1,f-vch-014:L2',
+          'line classes 14 party, 6 sales, 1 sales_return, 1 purchase, 1 purchase_return, 7 bank_cash, 1 indirect_expense, 1 other; only V14''s 2 lines are own transfers') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(concat_ws(' ', v.source_record_id, v.source_system,
+            (v.business_id = 'b6000000-0000-4000-8000-000000000006')::text, (v.link_id = 'd6000000-0000-4000-8000-000000000006')::text,
+            to_char(v.source_updated_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+            (v.ingested_at = (select s.ingested_at from src_tally.voucher s where s.source_company_id = '5c000000-0000-4000-8000-000000000006'
+                                and s.guid = v.source_record_id))::text), E'\n' order by v.source_record_id collate "C")
+          from cdm.voucher v where v.link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+     concat_ws(E'\n',
+       'f-vch-001 tally true true 2026-12-23 12:31:00 true',
+       'f-vch-002 tally true true 2026-12-23 12:32:00 true',
+       'f-vch-003 tally true true 2026-12-23 12:33:00 true',
+       'f-vch-004 tally true true 2026-12-23 12:34:00 true',
+       'f-vch-005 tally true true 2026-12-23 12:35:00 true',
+       'f-vch-006 tally true true 2026-12-23 12:36:00 true',
+       'f-vch-007 tally true true 2026-12-23 12:37:00 true',
+       'f-vch-008 tally true true 2026-12-23 12:38:00 true',
+       'f-vch-009 tally true true 2026-12-23 12:39:00 true',
+       'f-vch-010 tally true true 2026-12-23 12:40:00 true',
+       'f-vch-011 tally true true 2026-12-23 12:41:00 true',
+       'f-vch-012 tally true true 2026-12-23 12:42:00 true',
+       'f-vch-013 tally true true 2026-12-23 12:43:00 true',
+       'f-vch-014 tally true true 2026-12-23 12:44:00 true',
+       'f-vch-015 tally true true 2026-12-23 12:45:00 true',
+       'f-vch-016 tally true true 2026-12-23 12:46:00 true',
+       'f-vch-017 tally true true 2026-12-23 12:47:00 true',
+       'f-vch-018 tally true true 2026-12-23 12:48:00 true',
+       'f-vch-020 tally true true 2026-12-23 12:50:00 true',
+       'f-vch-021 tally true true 2026-12-23 12:51:00 true',
+       'f-vch-022 tally true true 2026-12-23 12:52:00 true',
+       'f-vch-023 tally true true 2026-12-23 12:53:00 true',
+       'f-vch-024 tally true true 2026-12-23 12:54:00 true',
+       'f-vch-025 tally true true 2026-12-23 12:55:00 true'),
+     'AC-5 voucher: source_system tally, source_record_id = voucher guid, business and link of F, source_updated_at = the voucher''s synced_at, ingested_at = the landing row''s') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(concat_ws(' ', x.source_record_id, x.source_system,
+            (x.business_id = 'b6000000-0000-4000-8000-000000000006')::text, (x.link_id = 'd6000000-0000-4000-8000-000000000006')::text,
+            to_char(x.source_updated_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+            (x.ingested_at = (select s.ingested_at from src_tally.voucher s where s.source_company_id = '5c000000-0000-4000-8000-000000000006'
+                                and s.guid = split_part(x.source_record_id, ':', 1)))::text), E'\n' order by x.source_record_id collate "C")
+          from cdm.voucher_line x where x.link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+     concat_ws(E'\n',
+       'f-vch-001:L1 tally true true 2026-12-23 12:31:00 true',
+       'f-vch-001:L2 tally true true 2026-12-23 12:31:00 true',
+       'f-vch-002:L1 tally true true 2026-12-23 12:32:00 true',
+       'f-vch-002:L2 tally true true 2026-12-23 12:32:00 true',
+       'f-vch-003:L1 tally true true 2026-12-23 12:33:00 true',
+       'f-vch-003:L2 tally true true 2026-12-23 12:33:00 true',
+       'f-vch-004:L1 tally true true 2026-12-23 12:34:00 true',
+       'f-vch-004:L2 tally true true 2026-12-23 12:34:00 true',
+       'f-vch-005:L1 tally true true 2026-12-23 12:35:00 true',
+       'f-vch-005:L2 tally true true 2026-12-23 12:35:00 true',
+       'f-vch-006:L1 tally true true 2026-12-23 12:36:00 true',
+       'f-vch-006:L2 tally true true 2026-12-23 12:36:00 true',
+       'f-vch-007:L1 tally true true 2026-12-23 12:37:00 true',
+       'f-vch-007:L2 tally true true 2026-12-23 12:37:00 true',
+       'f-vch-008:L1 tally true true 2026-12-23 12:38:00 true',
+       'f-vch-008:L2 tally true true 2026-12-23 12:38:00 true',
+       'f-vch-009:L1 tally true true 2026-12-23 12:39:00 true',
+       'f-vch-009:L2 tally true true 2026-12-23 12:39:00 true',
+       'f-vch-010:L1 tally true true 2026-12-23 12:40:00 true',
+       'f-vch-010:L2 tally true true 2026-12-23 12:40:00 true',
+       'f-vch-011:L1 tally true true 2026-12-23 12:41:00 true',
+       'f-vch-011:L2 tally true true 2026-12-23 12:41:00 true',
+       'f-vch-012:L1 tally true true 2026-12-23 12:42:00 true',
+       'f-vch-012:L2 tally true true 2026-12-23 12:42:00 true',
+       'f-vch-013:L1 tally true true 2026-12-23 12:43:00 true',
+       'f-vch-013:L2 tally true true 2026-12-23 12:43:00 true',
+       'f-vch-014:L1 tally true true 2026-12-23 12:44:00 true',
+       'f-vch-014:L2 tally true true 2026-12-23 12:44:00 true',
+       'f-vch-015:L1 tally true true 2026-12-23 12:45:00 true',
+       'f-vch-015:L2 tally true true 2026-12-23 12:45:00 true',
+       'f-vch-016:L1 tally true true 2026-12-23 12:46:00 true',
+       'f-vch-016:L2 tally true true 2026-12-23 12:46:00 true'),
+     'AC-5 voucher_line: source_record_id = <voucher guid>:L<line_no>; source_updated_at = its voucher''s synced_at, ingested_at = its voucher''s landing ingested_at') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select (select count(*) filter (where id = md5('d6000000-0000-4000-8000-000000000006' || '|' || 'voucher' || '|' || source_record_id)::uuid)
+                                 || '/' || count(*) from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006') || ' '
+                         || (select count(*) filter (where id = md5('d6000000-0000-4000-8000-000000000006' || '|' || 'voucher_line' || '|' || source_record_id)::uuid
+                                                       and voucher_id = md5('d6000000-0000-4000-8000-000000000006' || '|' || 'voucher' || '|' || split_part(source_record_id, ':', 1))::uuid)
+                                 || '/' || count(*) from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006')$q$),
+          '24/24 32/32', 'AC-13 voucher and voucher_line: id = md5(link_id || ''|voucher|'' or ''|voucher_line|'' || source_record_id)::uuid; voucher_id = its voucher''s id') end;
+
+-- C-check area_check rows on base F (A1-3: one row per area x check, 0/0 rows included; C9 in all 7 areas; checked
+-- counts by the area sets of spec §Reconciliation checks; C5 and C8: + bills for each voucher with a party line).
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lchecks('C1'), 'bills:0/0/true/NULL cash_bank:2/0/true/NULL other:2/0/true/NULL party_balances:4/0/true/NULL purchases:1/0/true/NULL sales:1/0/true/NULL',
+          'base F C1 (full: Σ lines): every classified ledger passes; checked per area sales 1, purchases 1, party 4, bills 0, cash_bank 2, other 2') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lchecks('C2') || ' | ' || pg_temp.lchecks('C4') || ' | ' || pg_temp.lchecks('C7'),
+          'bills:0/0/true/NULL cash_bank:0/0/true/NULL other:0/0/true/NULL party_balances:0/0/true/NULL purchases:0/0/true/NULL sales:0/0/true/NULL | '
+          'bills:0/0/true/NULL cash_bank:0/0/true/NULL other:0/0/true/NULL party_balances:0/0/true/NULL purchases:0/0/true/NULL sales:0/0/true/NULL | '
+          'bills:0/0/true/NULL cash_bank:0/0/true/NULL other:0/0/true/NULL party_balances:0/0/true/NULL purchases:0/0/true/NULL sales:0/0/true/NULL',
+          'base F C2, C4, C7: no subject (every line resolves, every voucher type is known, every amount present): 0/0 passing rows in the 6 ledger areas') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lchecks('C5'), 'bills:14/0/true/NULL cash_bank:6/0/true/NULL other:1/0/true/NULL party_balances:14/0/true/NULL purchases:2/0/true/NULL sales:7/0/true/NULL',
+          'base F C5: the 16 posting vouchers balance; checked per area = vouchers with a line there (bills: the 14 with a party line)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lchecks('C6'), 'bills:0/0/true/NULL cash_bank:7/0/true/NULL other:2/0/true/NULL party_balances:14/0/true/NULL purchases:2/0/true/NULL sales:7/0/true/NULL',
+          'base F C6: the 32 posting lines have the sign of is_debit; checked per area of the line''s ledger') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lchecks('C8'), 'bills:14/0/true/NULL cash_bank:6/0/true/NULL other:1/0/true/NULL party_balances:14/0/true/NULL purchases:2/0/true/NULL sales:7/0/true/NULL',
+          'base F C8: every posting voucher has a date; area sets as C5 (stock-only vouchers V23-V25 touch no ledger area)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.checks('C9'), 'bills:16/0/true/NULL cash_bank:16/0/true/NULL other:16/0/true/NULL party_balances:16/0/true/NULL purchases:16/0/true/NULL sales:16/0/true/NULL stock:16/0/true/NULL',
+          'base F C9 (A1-4): 15 (voucher_type, month) groups + 1 line-count subject = 16 checked in each of the 7 areas, all equal to the copy') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select coalesce(string_agg(distinct check_code, ',' order by check_code), 'none') from cdm.check_issue
+                       where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006' and severity = 'fail'$q$),
+          'none', 'base F: no fail issue from any check in any area (AC-7)') end;
+
+-- AC-3: a forced re-run writes no voucher or voucher_line row
+do $$ begin
+  if not pg_temp.hosted() then insert into f_b4 values ('vx', pg_temp.vx()); end if;
+end $$;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.map_f(true) || ' ' || (pg_temp.vx() = (select v from f_b4 where k = 'vx'))::text, 'ok|ok|mapped:forced true',
+          'AC-3/AC-13: a forced re-run keeps every voucher and voucher_line id and xmin (no write)') end;
+
+-- ---- AC-6 issue part (C1 exact to ₹0.01, difference stored): a1, a2, a4, a5 ----------------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('a1') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'a1 pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.lchecks('C1'),
+          'sales C1 ledger_closing ledger f-led-01 Sales (F) 24000.0100 24000.0000 0.0100' || E'\n'
+          'bills:0/0/true/NULL cash_bank:2/0/true/NULL other:2/0/true/NULL party_balances:4/0/true/NULL purchases:1/0/true/NULL sales:1/1/false/0.0100',
+          'AC-6 a1: the only fail issue is C1 on Sales (F) in sales: expected 24,000.01 (filed), actual 24,000 (opening + Σ lines), difference 0.01') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('a2') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'a2 pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.lchecks('C1'),
+          'purchases C1 ledger_closing ledger f-led-02 Purchase (F) -17999.9900 -18000.0000 0.0100' || E'\n'
+          'bills:0/0/true/NULL cash_bank:2/0/true/NULL other:2/0/true/NULL party_balances:4/0/true/NULL purchases:1/1/false/0.0100 sales:1/0/true/NULL',
+          'AC-6 a2: the only fail issue is C1 on Purchase (F) in purchases: expected −17,999.99, actual −18,000, difference 0.01') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('a4') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'a4 pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.lchecks('C1'),
+          'cash_bank C1 ledger_closing ledger f-led-03 Bank (F) -112999.9900 -113000.0000 0.0100' || E'\n'
+          'bills:0/0/true/NULL cash_bank:2/1/false/0.0100 other:2/0/true/NULL party_balances:4/0/true/NULL purchases:1/0/true/NULL sales:1/0/true/NULL',
+          'AC-6 a4: the only fail issue is C1 on Bank (F) in cash_bank: expected −1,12,999.99, actual −1,13,000, difference 0.01') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('a5') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'a5 pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.lchecks('C1'),
+          'other C1 ledger_closing ledger f-led-05 Rent (F) -2999.9900 -3000.0000 0.0100' || E'\n'
+          'bills:0/0/true/NULL cash_bank:2/0/true/NULL other:2/1/false/0.0100 party_balances:4/0/true/NULL purchases:1/0/true/NULL sales:1/0/true/NULL',
+          'AC-6 a5: the only fail issue is C1 on Rent (F) in other: expected −2,999.99, actual −3,000 (absent opening = 0), difference 0.01') end;
+
+-- ---- AC-6 c: a line naming a missing ledger → C2 in all 6 ledger areas, C1 on Capital ---------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('c') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'c pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null), concat_ws(E'\n',
+            'bills C2 ledger_missing voucher_line f-vch-015:L2 0.0000 3000.0000 -3000.0000',
+            'cash_bank C2 ledger_missing voucher_line f-vch-015:L2 0.0000 3000.0000 -3000.0000',
+            'other C1 ledger_closing ledger f-led-06 Capital (F) 118000.0000 115000.0000 3000.0000',
+            'other C2 ledger_missing voucher_line f-vch-015:L2 0.0000 3000.0000 -3000.0000',
+            'party_balances C2 ledger_missing voucher_line f-vch-015:L2 0.0000 3000.0000 -3000.0000',
+            'purchases C2 ledger_missing voucher_line f-vch-015:L2 0.0000 3000.0000 -3000.0000',
+            'sales C2 ledger_missing voucher_line f-vch-015:L2 0.0000 3000.0000 -3000.0000'),
+          'AC-6 c: C2 ledger_missing on V15 line 2 in each of the 6 ledger areas (expected 0, actual = amount 3,000), and C1 on Capital (F) (expected 1,18,000, actual 1,15,000, difference 3,000)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lchecks('C2') || ' | ' || pg_temp.q($q$select concat_ws(' | ', ledger_name, coalesce(ledger_id::text, 'NULL'), coalesce(line_class, 'NULL'), amount, is_own_transfer::text)
+                                                         from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-vch-015:L2'$q$),
+          'bills:1/1/false/3000.0000 cash_bank:1/1/false/3000.0000 other:1/1/false/3000.0000 party_balances:1/1/false/3000.0000 purchases:1/1/false/3000.0000 sales:1/1/false/3000.0000'
+          ' | Missing Ledger (F) | NULL | NULL | 3000.0000 | false',
+          'AC-6 c: area_check C2 1/1 in each ledger area (abs difference 3,000); the line is stored with ledger_id and line_class null (the orphan line, AC-7)') end;
+
+-- ---- AC-6 e1: an unknown voucher type → C4 in cash_bank (its ledgers' area), C1 on Bank and Cash ----------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('e1') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'e1 pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null), concat_ws(E'\n',
+            'cash_bank C1 ledger_closing ledger f-led-03 Bank (F) -113000.0000 -109000.0000 -4000.0000',
+            'cash_bank C1 ledger_closing ledger f-led-04 Cash (F) -10500.0000 -14500.0000 4000.0000',
+            'cash_bank C4 type_missing voucher f-vch-014 NULL NULL NULL'),
+          'AC-6 e1: C4 type_missing on V14 in cash_bank only (no bill-wise party line), and C1 on Bank (F) (−4,000) and Cash (F) (+4,000), whose V14 lines are not posted') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lchecks('C4') || ' | ' || pg_temp.q($q$select concat_ws(' | ', voucher_type, coalesce(base_type, 'NULL'), posts_ledgers::text,
+                                                            (select count(*) from cdm.voucher_line x where x.voucher_id = v.id),
+                                                            (select count(*) from cdm.voucher_line x where x.link_id = v.link_id))
+                                                         from cdm.voucher v where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-vch-014'$q$),
+          'bills:0/0/true/NULL cash_bank:1/1/false/NULL other:0/0/true/NULL party_balances:0/0/true/NULL purchases:0/0/true/NULL sales:0/0/true/NULL'
+          ' | Mystery Type (F) | NULL | false | 0 | 30',
+          'AC-6 e1: area_check C4 1/1 in cash_bank only; V14 is mapped unclassified (base null), posts no lines (30 lines left)') end;
+
+-- ---- v5: a Physical Stock voucher is mapped without lines and fails nothing in the ledger areas ------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('v5') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'v5 pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || ' | ' || pg_temp.q($q$select concat_ws(' | ', count(*), (select concat_ws(' | ', voucher_type, coalesce(base_type, 'NULL'),
+                                         coalesce(date::text, 'NULL'), coalesce(amount::text, 'NULL'), posts_ledgers::text, (select count(*) from cdm.voucher_line x where x.voucher_id = v.id))
+                                       from cdm.voucher v where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-vch-026'),
+                                     (select count(*) from cdm.voucher_line x where x.link_id = 'd6000000-0000-4000-8000-000000000006'))
+                       from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+          'none | 25 | Physical Stock | Physical Stock | 2026-12-21 | NULL | false | 0 | 32',
+          'v5: V26 Physical Stock is mapped (base Physical Stock, posts_ledgers false, no lines; 25 vouchers, 32 lines) and raises no fail issue in the ledger areas') end;
+
+-- ---- AC-12(a): a hard-deleted voucher → the voucher and its lines are gone ------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('base') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed', 'base F loaded, pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(' ', pg_temp.edit($q$delete from public.tally_vouchers where id = '5e000006-0000-4000-8000-000000000016'$q$), pg_temp.pull(), pg_temp.map_f(false)),
+          '1 ok|trusted ok|ok|mapped:changed', 'AC-12(a): V16 hard-deleted at the source (its lines cascade); pulled and mapped, cause changed') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select concat_ws(' ', (select count(*) from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                         (select count(*) from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-vch-016'),
+                         (select count(*) from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                         (select count(*) from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id like 'f-vch-016:%'),
+                         (select count(*) from cdm.voucher_line where id in (md5('d6000000-0000-4000-8000-000000000006|voucher_line|f-vch-016:L1')::uuid,
+                                                                             md5('d6000000-0000-4000-8000-000000000006|voucher_line|f-vch-016:L2')::uuid)))$q$),
+          '23 0 30 0 0', 'AC-12(a): V16 and its 2 lines are gone from cdm (23 vouchers, 30 lines)') end;
+
+-- ---- C5-C8 each fail once through an in-test source edit on base F ---------------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.base_edit_map($q$update public.tally_voucher_ledger_entries set amount = 2600.00
+                                    where voucher_id = '5e000006-0000-4000-8000-000000000016' and line_no = 2$q$),
+          'loaded 1 ok|trusted ok|ok|mapped:changed', 'C5 edit: V16''s Sales line +100 (2,600), pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.lchecks('C5'), concat_ws(E'\n',
+            'bills C5 voucher_balanced voucher f-vch-016 0.0000 100.0000 -100.0000',
+            'party_balances C5 voucher_balanced voucher f-vch-016 0.0000 100.0000 -100.0000',
+            'sales C1 ledger_closing ledger f-led-01 Sales (F) 24000.0000 24100.0000 -100.0000',
+            'sales C5 voucher_balanced voucher f-vch-016 0.0000 100.0000 -100.0000',
+            'bills:14/1/false/100.0000 cash_bank:6/0/true/NULL other:1/0/true/NULL party_balances:14/1/false/100.0000 purchases:2/0/true/NULL sales:7/1/false/100.0000'),
+          'C5: V16 does not balance (expected 0, actual Σ lines 100) in its lines'' areas sales, party_balances + bills (party line); C1 on Sales (F) follows (−100)') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.base_edit_map($q$update public.tally_voucher_ledger_entries set is_debit = false
+                                    where voucher_id = '5e000006-0000-4000-8000-000000000015' and line_no = 1$q$),
+          'loaded 1 ok|trusted ok|ok|mapped:changed', 'C6 edit: V15''s Rent line is_debit flipped to false (amount stays −3,000), pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.lchecks('C6'), concat_ws(E'\n',
+            'other C6 line_sign voucher_line f-vch-015:L1 NULL NULL NULL',
+            'bills:0/0/true/NULL cash_bank:7/0/true/NULL other:2/1/false/NULL party_balances:14/0/true/NULL purchases:2/0/true/NULL sales:7/0/true/NULL'),
+          'C6: the only fail issue is line_sign on V15 line 1 in other (Rent''s area; count-only, no figures)') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.base_edit_map($q$update public.tally_voucher_ledger_entries set amount = null
+                                    where voucher_id = '5e000006-0000-4000-8000-000000000013' and line_no = 2$q$),
+          'loaded 1 ok|trusted ok|ok|mapped:changed', 'C7 edit: V13''s Bank line amount null, pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(array['C1', 'C7']) || E'\n' || pg_temp.lchecks('C7') || E'\n'
+          || pg_temp.q($q$select coalesce(string_agg(distinct concat_ws(' ', check_code, issue_code, subject_kind, subject_record_id, expected, actual, difference), ','), 'none')
+                         from cdm.check_issue where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'
+                          and severity = 'fail' and check_code = 'C5'$q$) || E'\n'
+          || pg_temp.q($q$select count(*) || ' ' || count(*) filter (where source_record_id = 'f-vch-013:L2') from cdm.voucher_line
+                         where link_id = 'd6000000-0000-4000-8000-000000000006'$q$), concat_ws(E'\n',
+            'cash_bank C1 ledger_closing ledger f-led-03 Bank (F) -113000.0000 -118000.0000 5000.0000',
+            'cash_bank C7 line_amount_present voucher_line f-vch-013:L2 NULL NULL NULL',
+            'bills:0/0/true/NULL cash_bank:1/1/false/NULL other:0/0/true/NULL party_balances:0/0/true/NULL purchases:0/0/true/NULL sales:0/0/true/NULL',
+            'C5 voucher_balanced voucher f-vch-013 0.0000 -5000.0000 5000.0000',
+            '31 0'),
+          'C7: line_amount_present on V13 line 2 in cash_bank (Bank''s area), the line is not stored (31 lines); C1 on Bank (F) (+5,000) and C5 on V13 (Σ −5,000) follow') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.base_edit_map($q$update public.tally_vouchers set date = null where id = '5e000006-0000-4000-8000-000000000012'$q$),
+          'loaded 1 ok|trusted ok|ok|mapped:changed', 'C8 edit: V12''s date null, pulled and mapped') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.lchecks('C8') || E'\n'
+          || pg_temp.q($q$select concat_ws(' ', coalesce(v.date::text, 'NULL'), (select string_agg(coalesce(x.date::text, 'NULL'), ',') from cdm.voucher_line x where x.voucher_id = v.id))
+                         from cdm.voucher v where v.link_id = 'd6000000-0000-4000-8000-000000000006' and v.source_record_id = 'f-vch-012'$q$), concat_ws(E'\n',
+            'bills C8 voucher_date_present voucher f-vch-012 NULL NULL NULL',
+            'party_balances C8 voucher_date_present voucher f-vch-012 NULL NULL NULL',
+            'purchases C8 voucher_date_present voucher f-vch-012 NULL NULL NULL',
+            'bills:14/1/false/NULL cash_bank:6/0/true/NULL other:1/0/true/NULL party_balances:14/1/false/NULL purchases:2/1/false/NULL sales:7/0/true/NULL',
+            'NULL NULL,NULL'),
+          'C8: the only fail issues are voucher_date_present on V12 in purchases, party_balances and bills (Chand bill-wise); V12 and its lines are stored with a null date') end;
+
+-- ---- AC-11(d): a mapping error on one link (test trigger on cdm.voucher raising P0001) -------------------------
+-- A second link (business b6…16 → stub company X) is due in the same run (new_link) and maps; F fails and keeps
+-- its published state; F is skipped for 5 minutes, then retried. X is unlinked afterwards.
+create function pg_temp.t08_refuse() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if coalesce(new.link_id, old.link_id) = 'd6000000-0000-4000-8000-000000000006' then
+    raise exception using errcode = 'P0001', message = 't08 planted voucher failure';
+  end if;
+  return coalesce(new, old);
+end $$;
+
+-- F's published state: published run | area_result (with xmin) | V14's type | voucher count.
+create function pg_temp.f_pub() returns text language sql as $$
+  select pg_temp.q($q$select concat_ws(' | ', (select published_run_id from app.mapping_state where link_id = 'd6000000-0000-4000-8000-000000000006'),
+      (select string_agg(concat_ws(',', area, passed, coalesce(reason, 'null'), issue_count, run_id, xmin), ';' order by area collate "C")
+         from app.area_result where link_id = 'd6000000-0000-4000-8000-000000000006'),
+      (select voucher_type from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-vch-014'),
+      (select count(*) from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006'))$q$) $$;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('base') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'AC-11(d) setup: base F loaded, pulled and mapped (published)') end;
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else is(pg_temp.x($$
+    insert into app.business (id, name, sector, business_type, state_code) values
+      ('b6000000-0000-4000-8000-000000000016', 'Fixture F Second (test)', 'electronics', 'retailer', 'KA');
+    insert into app.source_link (id, business_id, source_system, source_company_id, sector) values
+      ('d6000000-0000-4000-8000-000000000016', 'b6000000-0000-4000-8000-000000000016', 'tally',
+       '5c000000-0000-4000-8000-000000000004', 'electronics');
+    insert into app.source_consent (business_id, source_system, consent_text_version) values
+      ('b6000000-0000-4000-8000-000000000016', 'tally', 'test-v1')$$)
+    || ' ' || pg_temp.load_f('e1') || '|' || pg_temp.pull()
+    || ' ' || pg_temp.q($q$select status from src_tally.replica_company_run where link_id = 'd6000000-0000-4000-8000-000000000016'
+                           and run_id = (select max(id) from src_tally.replica_run)$q$),
+    'ok loaded|ok|trusted trusted', 'AC-11(d) setup: a second link (b6…16 → stub X, open consent); e1 loaded (V14 changes); both pulled trusted') end;
+do $$ begin
+  if not pg_temp.hosted() then insert into f_b4 values ('pub', pg_temp.f_pub()); end if;
+end $$;
+select case when pg_temp.hosted() then skip('hosted: no test trigger is created', 1)
+  else is(pg_temp.x($$create trigger t08_refuse before insert or update or delete on cdm.voucher
+                        for each row execute function pg_temp.t08_refuse()$$), 'ok',
+          'AC-11(d) setup: a test trigger on cdm.voucher raising P0001 for F''s rows') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.map_f(false) || ' ' || pg_temp.q($q$select string_agg(status || ':' || cause || ':' || coalesce(error_sqlstate, 'null'), ',')
+                                                     from cdm.mapping_link_run where run_id = pg_temp.last_map_run()
+                                                      and link_id = 'd6000000-0000-4000-8000-000000000016'$q$),
+          'partial|partial|failed:changed mapped:new_link:null',
+          'AC-11(d): F''s link fails (run partial) while the other link in the same run maps (new_link)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select concat_ws('|', lr.error_sqlstate, coalesce(lr.rows_inserted::text, 'null'), m.last_status, m.last_error_sqlstate)
+                       from cdm.mapping_link_run lr join app.mapping_state m on m.link_id = lr.link_id
+                      where lr.run_id = pg_temp.last_map_run() and lr.link_id = 'd6000000-0000-4000-8000-000000000006'$q$)
+          || ' ' || (pg_temp.f_pub() = (select v from f_b4 where k = 'pub'))::text || ' ' || split_part(pg_temp.f_pub(), ' | ', 3),
+          'P0001|null|failed|P0001 true Contra',
+          'AC-11(d): F''s link run and mapping_state carry SQLSTATE P0001; the published state is intact (run, area_result xmin, V14 still Contra, voucher count)') end;
+select case when pg_temp.hosted() then skip('hosted: no test trigger is created', 1)
+  else is(pg_temp.x('drop trigger t08_refuse on cdm.voucher') || ' ' || pg_temp.map_f(false), 'ok idle|norun|none',
+          'AC-11(d): with the trigger dropped, F is not retried within 5 minutes of its attempt (idle; X is not due)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.x($$update app.mapping_state set last_attempt_at = clock_timestamp() - interval '5 minutes 1 second'
+                       where link_id = 'd6000000-0000-4000-8000-000000000006'$$) || ' ' || pg_temp.map_f(false) || ' '
+          || split_part(pg_temp.f_pub(), ' | ', 3),
+          'ok ok|ok|mapped:retry Mystery Type (F)', 'AC-11(d): 5:01 after the attempt F is retried and mapped (cause retry); V14 now carries the e1 type') end;
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else is(pg_temp.x($$update app.source_link set unlinked_at = now() where id = 'd6000000-0000-4000-8000-000000000016'$$), 'ok',
+          'AC-11(d) cleanup: the second link is unlinked (no longer eligible)') end;
+
+-- ---- back to base F ----------------------------------------------------------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('base') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'block 4 end: base F loaded, pulled and mapped again') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.lfails(null) || E'\n' || pg_temp.vouchers() || E'\n' || pg_temp.vlines(),
+          'none' || E'\n' || pg_temp.base_vouchers() || E'\n' || pg_temp.base_vlines(),
+          'block 4 end: no fail issue; vouchers and lines as in the oracle') end;
+
+-- ============================================================================================================
+-- Block 5 (plan step 9): bills, bill allocations, B1-B6 and the real area answers. Starts from block 4's end
+-- state: base F mapped. Stock and today_checks are keyed on app.cdm_mapping_version() (P4): '03a.*' → stock
+-- not_built, today_checks partial [stock]; '03b.*' → the 03b answers (stock usable unless the variant breaks it).
+-- ============================================================================================================
+create function pg_temp.v03() returns text language sql stable as $$
+  select case when app.cdm_mapping_version() like '03a.%' then '03a' when app.cdm_mapping_version() like '03b.%' then '03b'
+              else 'unknown version ' || app.cdm_mapping_version() end $$;
+
+-- Expected stock answer in app.area_result (P4): 03a not_built; 03b passes unless the variant fails stock there.
+create function pg_temp.stock_ar(p_fails_in_03b boolean) returns text language sql stable as $$
+  select case pg_temp.v03() when '03a' then 'stock=f/not_built' when '03b' then case when p_fails_in_03b then 'stock=f' else 'stock=t' end
+              else 'stock=? (' || pg_temp.v03() || ')' end $$;
+
+-- F's 7 area_result rows: '<count> area=t|f[/reason] …'.
+create function pg_temp.ar() returns text language sql as $$
+  select pg_temp.q($q$select count(*) || ' ' || string_agg(area || '=' || case when passed then 't' else 'f' end || coalesce('/' || reason, ''), ' '
+                                                            order by area collate "C")
+                       from app.area_result where link_id = 'd6000000-0000-4000-8000-000000000006'$q$) $$;
+
+create function pg_temp.as_user(p_uid uuid, p_sql text) returns text language plpgsql as $$
+declare r text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  execute p_sql into r;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return coalesce(r, 'NULL');
+exception when others then
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return 'ERROR ' || sqlstate;
+end $$;
+
+-- F's cdm.bill rows: id | party ledger guid (via party_ledger_id) | name | origin | bill date | credit days | due date |
+-- due origin | original | open.
+create function pg_temp.bills() returns text language sql as $$
+  select pg_temp.q($q$select count(*) || E'\n' || coalesce(string_agg(concat_ws(' | ', b.source_record_id,
+      coalesce((select l.source_record_id from cdm.ledger l where l.id = b.party_ledger_id), 'unknown id'), b.bill_name, b.origin,
+      coalesce(b.bill_date::text, 'NULL'), coalesce(b.credit_days::text, 'NULL'), coalesce(b.due_date::text, 'NULL'), b.due_date_origin,
+      b.original_amount::text, b.open_amount::text), E'\n' order by b.source_record_id collate "C"), '')
+    from cdm.bill b where b.link_id = 'd6000000-0000-4000-8000-000000000006'$q$) $$;
+
+create function pg_temp.base_bills() returns text language sql immutable as $$
+  select concat_ws(E'\n', '6',
+    'f-led-07:B:F-101 | f-led-07 | F-101 | new_ref | 2026-12-01 | 15 | 2026-12-16 | bill | -10000.0000 | 0.0000',
+    'f-led-07:B:F-102 | f-led-07 | F-102 | new_ref | 2026-12-03 | 30 | 2027-01-02 | party_default | -10000.0000 | -3000.0000',
+    'f-led-07:B:F-103 | f-led-07 | F-103 | new_ref | 2026-12-11 | NULL | NULL | none | -1500.0000 | -1500.0000',
+    'f-led-08:B:ADV-1 | f-led-08 | ADV-1 | advance | 2026-12-09 | NULL | NULL | none | 2000.0000 | 2000.0000',
+    'f-led-08:B:F-101 | f-led-08 | F-101 | new_ref | 2026-12-08 | NULL | NULL | none | -5000.0000 | -2000.0000',
+    'f-led-09:B:P-501 | f-led-09 | P-501 | new_ref | 2026-12-02 | 45 | 2027-01-16 | party_default | 20000.0000 | 13000.0000') $$;
+
+-- Open amount of each bill at a past date D = Σ its allocations dated ≤ D (read from cdm.bill_allocation).
+create function pg_temp.open_at(p_date date) returns text language sql as $$
+  select pg_temp.q(format($q$select string_agg(b.source_record_id || '=' || coalesce((select sum(a.amount) from cdm.bill_allocation a
+                                                                                       where a.bill_id = b.id and a.date <= %L::date), 0)::numeric(20,4)::text,
+                                              ' ' order by b.source_record_id collate "C")
+                             from cdm.bill b where b.link_id = 'd6000000-0000-4000-8000-000000000006'$q$, p_date)) $$;
+
+-- F's cdm.bill_allocation rows: id | voucher guid | line id | party guid | bill id (NULL = on account) | kind | name |
+-- date | amount | alloc_no.
+create function pg_temp.allocs() returns text language sql as $$
+  select pg_temp.q($q$select count(*) || E'\n' || coalesce(string_agg(concat_ws(' | ', a.source_record_id,
+      coalesce((select v.source_record_id from cdm.voucher v where v.id = a.voucher_id), 'unknown id'),
+      coalesce((select x.source_record_id from cdm.voucher_line x where x.id = a.voucher_line_id), 'unknown id'),
+      coalesce((select l.source_record_id from cdm.ledger l where l.id = a.party_ledger_id), 'unknown id'),
+      coalesce((select b.source_record_id from cdm.bill b where b.id = a.bill_id), case when a.bill_id is null then 'NULL' else 'unknown id' end),
+      a.kind, coalesce(a.bill_name, 'NULL'), coalesce(a.date::text, 'NULL'), a.amount::text, a.alloc_no::text), E'\n' order by a.source_record_id collate "C"), '')
+    from cdm.bill_allocation a where a.link_id = 'd6000000-0000-4000-8000-000000000006'$q$) $$;
+
+-- warn and info issues of the latest test run outside area stock: area check severity issue kind id [name] [actual: info only].
+create function pg_temp.nonfails() returns text language sql as $$
+  select pg_temp.q($q$select coalesce(string_agg(concat_ws(' ', i.area, i.check_code, i.severity, i.issue_code, i.subject_kind, coalesce(i.subject_record_id, 'NULL'),
+      case when i.subject_kind in ('ledger', 'party') then coalesce(i.subject_name, 'NULL') end,
+      case when i.severity = 'info' then coalesce(i.actual::text, 'NULL') end),
+      E'\n' order by i.area collate "C", i.check_code collate "C", i.subject_record_id collate "C", i.issue_code collate "C"), 'none')
+    from cdm.check_issue i where i.run_id = pg_temp.last_map_run() and i.link_id = 'd6000000-0000-4000-8000-000000000006'
+     and i.severity <> 'fail' and i.area <> 'stock'$q$) $$;
+
+-- id:xmin of F's rows in the 5 record tables and area_result; the transaction's write counters on them.
+create function pg_temp.allx() returns text language sql as $$
+  select pg_temp.q($q$select concat_ws(';',
+      (select string_agg(id || ':' || xmin::text, ',' order by id) from cdm.ledger where link_id = 'd6000000-0000-4000-8000-000000000006'),
+      (select string_agg(id || ':' || xmin::text, ',' order by id) from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006'),
+      (select string_agg(id || ':' || xmin::text, ',' order by id) from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006'),
+      (select string_agg(id || ':' || xmin::text, ',' order by id) from cdm.bill where link_id = 'd6000000-0000-4000-8000-000000000006'),
+      (select string_agg(id || ':' || xmin::text, ',' order by id) from cdm.bill_allocation where link_id = 'd6000000-0000-4000-8000-000000000006'),
+      (select string_agg(area || ':' || xmin::text, ',' order by area) from app.area_result where link_id = 'd6000000-0000-4000-8000-000000000006'))$q$) $$;
+create function pg_temp.wstats() returns text language sql as $$
+  select pg_temp.q($q$select string_agg(schemaname || '.' || relname || '=' || n_tup_ins || '/' || n_tup_upd || '/' || n_tup_del, ' ' order by schemaname, relname)
+                       from pg_stat_xact_user_tables
+                      where (schemaname = 'cdm' and relname in ('ledger', 'voucher', 'voucher_line', 'bill', 'bill_allocation'))
+                         or (schemaname = 'app' and relname = 'area_result')$q$) $$;
+
+create temp table f_b5 (k text primary key, v text) on commit drop;
+
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else is(pg_temp.x($$insert into app.membership (business_id, user_id, role)
+                      values ('b6000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000001', 'owner')$$), 'ok',
+          'block 5 setup: Nexa owner a…01 (seeded, .test) is made a member of b6…06, so today_checks answers for it') end;
+
+-- ---- base F: bills, allocations, B-checks ------------------------------------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.bills(), pg_temp.base_bills(),
+          'AC-15 base F: the 6 bills with party, origin, bill date (P-501 = voucher date), credit_days (A1-2), due date and its origin, original and open amounts (F-103 duplicate New Ref: no due date)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.open_at('2026-12-07') || E'\n' || pg_temp.open_at('2026-12-14'),
+          'f-led-07:B:F-101=0.0000 f-led-07:B:F-102=-8000.0000 f-led-07:B:F-103=0.0000 f-led-08:B:ADV-1=0.0000 f-led-08:B:F-101=3000.0000 f-led-09:B:P-501=20000.0000' || E'\n'
+          'f-led-07:B:F-101=0.0000 f-led-07:B:F-102=-3000.0000 f-led-07:B:F-103=-1500.0000 f-led-08:B:ADV-1=2000.0000 f-led-08:B:F-101=-2000.0000 f-led-09:B:P-501=20000.0000',
+          'AC-15: open amount at 7 Dec and at 14 Dec (Σ dated allocations); Bharat F-101 is +3,000 before its bill date (settled first)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.allocs(), concat_ws(E'\n', '15',
+       'f-vch-001:L1:A1 | f-vch-001 | f-vch-001:L1 | f-led-07 | f-led-07:B:F-101 | new_ref | F-101 | 2026-12-01 | -10000.0000 | 1',
+       'f-vch-002:L1:A1 | f-vch-002 | f-vch-002:L1 | f-led-07 | f-led-07:B:F-102 | new_ref | F-102 | 2026-12-03 | -10000.0000 | 1',
+       'f-vch-003:L2:A1 | f-vch-003 | f-vch-003:L2 | f-led-07 | f-led-07:B:F-101 | agst_ref | F-101 | 2026-12-05 | 10000.0000 | 1',
+       'f-vch-003:L2:A2 | f-vch-003 | f-vch-003:L2 | f-led-07 | f-led-07:B:F-102 | agst_ref | F-102 | 2026-12-05 | 2000.0000 | 2',
+       'f-vch-004:L2:A1 | f-vch-004 | f-vch-004:L2 | f-led-08 | f-led-08:B:F-101 | agst_ref | F-101 | 2026-12-06 | 3000.0000 | 1',
+       'f-vch-005:L1:A1 | f-vch-005 | f-vch-005:L1 | f-led-08 | f-led-08:B:F-101 | new_ref | F-101 | 2026-12-08 | -5000.0000 | 1',
+       'f-vch-006:L2:A1 | f-vch-006 | f-vch-006:L2 | f-led-08 | f-led-08:B:ADV-1 | advance | ADV-1 | 2026-12-09 | 2000.0000 | 1',
+       'f-vch-007:L2:A1 | f-vch-007 | f-vch-007:L2 | f-led-07 | NULL | on_account | NULL | 2026-12-10 | 1000.0000 | 1',
+       'f-vch-007:L2:A2 | f-vch-007 | f-vch-007:L2 | f-led-07 | NULL | on_account | OA-1 | 2026-12-10 | 500.0000 | 2',
+       'f-vch-008:L1:A1 | f-vch-008 | f-vch-008:L1 | f-led-07 | f-led-07:B:F-103 | new_ref | F-103 | 2026-12-11 | -1000.0000 | 1',
+       'f-vch-009:L1:A1 | f-vch-009 | f-vch-009:L1 | f-led-07 | f-led-07:B:F-103 | new_ref | F-103 | 2026-12-12 | -500.0000 | 1',
+       'f-vch-010:L2:A1 | f-vch-010 | f-vch-010:L2 | f-led-07 | f-led-07:B:F-102 | agst_ref | F-102 | 2026-12-14 | 5000.0000 | 1',
+       'f-vch-011:L1:A1 | f-vch-011 | f-vch-011:L1 | f-led-09 | f-led-09:B:P-501 | agst_ref | P-501 | 2026-12-15 | -2000.0000 | 1',
+       'f-vch-012:L2:A1 | f-vch-012 | f-vch-012:L2 | f-led-09 | f-led-09:B:P-501 | new_ref | P-501 | 2026-12-02 | 20000.0000 | 1',
+       'f-vch-013:L1:A1 | f-vch-013 | f-vch-013:L1 | f-led-09 | f-led-09:B:P-501 | agst_ref | P-501 | 2026-12-20 | -5000.0000 | 1'),
+     'base F: 15 bill_allocation rows from posting lines of bill-wise parties (V17/V18 New Refs and Dev excluded); Asha''s 2 On Account rows (unnamed and OA-1) have bill_id null') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(l.source_record_id || '=' || ((select coalesce(sum(b.open_amount), 0) from cdm.bill b where b.party_ledger_id = l.id)
+                                                                 + (select coalesce(sum(a.amount), 0) from cdm.bill_allocation a
+                                                                     where a.party_ledger_id = l.id and a.kind = 'on_account'))::numeric(20,4)::text,
+                                          ' ' order by l.source_record_id collate "C")
+                       from cdm.ledger l where l.link_id = 'd6000000-0000-4000-8000-000000000006' and l.is_bill_wise$q$),
+          'f-led-07=-3000.0000 f-led-08=0.0000 f-led-09=13000.0000',
+          'B1 by hand: Σ open bills + Σ on account per bill-wise party: Asha −4,500 + 1,500 = −3,000; Bharat −2,000 + 2,000 = 0; Chand 13,000 (each = its filed closing)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.nonfails(), concat_ws(E'\n',
+            'bills B5 warn duplicate_new_ref bill f-led-07:B:F-103',
+            'bills B6 info no_bill_detail party f-led-10 Dev Kirana (F) -7500.0000'),
+          'base F: warn duplicate_new_ref on Asha F-103 (B5) and info no_bill_detail on Dev Kirana (F) with actual = its closing −7,500 (B6); nothing else') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(area || '/' || check_code || ':' || checked_count || '/' || failed_count || '/' || passed::text || '/'
+                                         || coalesce(abs_difference::text, 'NULL'), ' ' order by check_code collate "C", area collate "C")
+                       from cdm.area_check where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006' and check_code like 'B%'$q$),
+          'bills/B1:3/0/true/NULL bills/B2:3/0/true/NULL bills/B3:15/0/true/NULL bills/B4:13/0/true/NULL bills/B5:6/0/true/NULL bills/B6:1/0/true/NULL',
+          'base F B1-B6 (A1-3): bills only; checked 3 bill-wise parties, 3, 15 allocations, 13 party lines, 6 bills, 1 non-bill-wise party; warn and info never fail') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select count(*) || ' ' || count(*) filter (where not passed) from cdm.area_check
+                       where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+          case pg_temp.v03() when '03a' then '61 0' when '03b' then '70 0' else pg_temp.v03() end,
+          'A1-3: a mapped link writes 61 area_check rows in 03a (70 in 03b), all passing on base F') end;
+
+-- AC-5 / AC-13 for bill and bill_allocation
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(concat_ws(' ', b.source_record_id, b.source_system,
+            (b.business_id = 'b6000000-0000-4000-8000-000000000006')::text, (b.link_id = 'd6000000-0000-4000-8000-000000000006')::text,
+            to_char(b.source_updated_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+            (b.ingested_at = (select max(s.ingested_at) from src_tally.voucher s where s.source_company_id = '5c000000-0000-4000-8000-000000000006'
+                                and s.guid = any (w.guids)))::text), E'\n' order by b.source_record_id collate "C")
+          from cdm.bill b join (values ('f-led-07:B:F-101', array['f-vch-001', 'f-vch-003']), ('f-led-07:B:F-102', array['f-vch-002', 'f-vch-003', 'f-vch-010']),
+                                       ('f-led-07:B:F-103', array['f-vch-008', 'f-vch-009']), ('f-led-08:B:ADV-1', array['f-vch-006']),
+                                       ('f-led-08:B:F-101', array['f-vch-004', 'f-vch-005']), ('f-led-09:B:P-501', array['f-vch-011', 'f-vch-012', 'f-vch-013'])) w(k, guids)
+            on w.k = b.source_record_id
+         where b.link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+     concat_ws(E'\n',
+       'f-led-07:B:F-101 tally true true 2026-12-23 12:33:00 true', 'f-led-07:B:F-102 tally true true 2026-12-23 12:40:00 true',
+       'f-led-07:B:F-103 tally true true 2026-12-23 12:39:00 true', 'f-led-08:B:ADV-1 tally true true 2026-12-23 12:36:00 true',
+       'f-led-08:B:F-101 tally true true 2026-12-23 12:35:00 true', 'f-led-09:B:P-501 tally true true 2026-12-23 12:43:00 true'),
+     'AC-5 bill: source_record_id = <party guid>:B:<name>; source_updated_at = the newest synced_at among its allocations'' vouchers, ingested_at = the newest of theirs') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(concat_ws(' ', a.source_record_id, a.source_system,
+            (a.business_id = 'b6000000-0000-4000-8000-000000000006')::text, (a.link_id = 'd6000000-0000-4000-8000-000000000006')::text,
+            to_char(a.source_updated_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+            (a.ingested_at = (select s.ingested_at from src_tally.voucher s where s.source_company_id = '5c000000-0000-4000-8000-000000000006'
+                                and s.guid = split_part(a.source_record_id, ':', 1)))::text), E'\n' order by a.source_record_id collate "C")
+          from cdm.bill_allocation a where a.link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+     concat_ws(E'\n',
+       'f-vch-001:L1:A1 tally true true 2026-12-23 12:31:00 true',
+       'f-vch-002:L1:A1 tally true true 2026-12-23 12:32:00 true',
+       'f-vch-003:L2:A1 tally true true 2026-12-23 12:33:00 true',
+       'f-vch-003:L2:A2 tally true true 2026-12-23 12:33:00 true',
+       'f-vch-004:L2:A1 tally true true 2026-12-23 12:34:00 true',
+       'f-vch-005:L1:A1 tally true true 2026-12-23 12:35:00 true',
+       'f-vch-006:L2:A1 tally true true 2026-12-23 12:36:00 true',
+       'f-vch-007:L2:A1 tally true true 2026-12-23 12:37:00 true',
+       'f-vch-007:L2:A2 tally true true 2026-12-23 12:37:00 true',
+       'f-vch-008:L1:A1 tally true true 2026-12-23 12:38:00 true',
+       'f-vch-009:L1:A1 tally true true 2026-12-23 12:39:00 true',
+       'f-vch-010:L2:A1 tally true true 2026-12-23 12:40:00 true',
+       'f-vch-011:L1:A1 tally true true 2026-12-23 12:41:00 true',
+       'f-vch-012:L2:A1 tally true true 2026-12-23 12:42:00 true',
+       'f-vch-013:L1:A1 tally true true 2026-12-23 12:43:00 true'),
+     'AC-5 bill_allocation: source_record_id = <voucher guid>:L<line>:A<ordinal>; source_updated_at and ingested_at = its voucher''s') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select (select count(*) filter (where id = md5('d6000000-0000-4000-8000-000000000006' || '|' || 'bill' || '|' || source_record_id)::uuid)
+                                 || '/' || count(*) from cdm.bill where link_id = 'd6000000-0000-4000-8000-000000000006') || ' '
+                         || (select count(*) filter (where id = md5('d6000000-0000-4000-8000-000000000006' || '|' || 'bill_allocation' || '|' || source_record_id)::uuid)
+                                 || '/' || count(*) from cdm.bill_allocation where link_id = 'd6000000-0000-4000-8000-000000000006')$q$),
+          '6/6 15/15', 'AC-13 bill and bill_allocation: id = md5(link_id || ''|bill|'' or ''|bill_allocation|'' || source_record_id)::uuid') end;
+
+-- AC-7 base F: the real area answers (keyed on the mapping version, P4)
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.ar() || ' | ' || pg_temp.q($q$select areas_passed::text from cdm.mapping_link_run where run_id = pg_temp.last_map_run()
+                                                and link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+          '7 bills=t cash_bank=t other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false) || ' | '
+          || case pg_temp.v03() when '03a' then '6' when '03b' then '7' else pg_temp.v03() end,
+          'AC-7 base F: area_result passes the 6 ledger areas (no P2 placeholder left); stock not_built in 03a; areas_passed 6 (03a) / 7 (03b)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select string_agg(area || '=' || status || '/' || reason, ' ' order by area collate "C")
+                       from app.area_status('b6000000-0000-4000-8000-000000000006')$q$),
+          'bills=usable/ok cash_bank=usable/ok other=usable/ok party_balances=usable/ok purchases=usable/ok sales=usable/ok '
+          || case pg_temp.v03() when '03a' then 'stock=being_checked/not_built' when '03b' then 'stock=usable/ok' else pg_temp.v03() end,
+          'AC-7 base F: area_status gives the 6 ledger areas usable; stock being_checked / not_built (03a) or usable (03b)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.as_user('a0000000-0000-4000-8000-000000000001', $q$select string_agg(checks_status || '|' || coalesce(reason, 'NULL') || '|'
+                                                                     || coalesce(areas_checking::text, 'NULL'), ';')
+                                                                   from metrics.today_checks('b6000000-0000-4000-8000-000000000006')$q$),
+          case pg_temp.v03() when '03a' then 'partial|not_built|{stock}' when '03b' then 'passed|NULL|{}' else pg_temp.v03() end,
+          'AC-7 base F: today_checks for the member = partial, not_built, [stock] (03a) / passed (03b)') end;
+
+-- AC-3: a forced re-run on the unchanged copy writes no record row and no area_result row
+do $$ begin
+  if not pg_temp.hosted() then insert into f_b5 values ('x', pg_temp.allx()), ('w', pg_temp.wstats()); end if;
+end $$;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.map_f(true), 'ok|ok|mapped:forced', 'AC-3: a forced re-run on the unchanged base F copy') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(concat_ws(' ', (pg_temp.allx() = (select v from f_b5 where k = 'x'))::text, (pg_temp.wstats() = (select v from f_b5 where k = 'w'))::text,
+                    pg_temp.q($q$select concat_ws(',', rows_inserted, rows_updated, rows_deleted) from cdm.mapping_link_run
+                                 where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+                    pg_temp.q($q$select concat_ws('/', (select count(*) from cdm.ledger where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                                   (select count(*) from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                                   (select count(*) from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                                   (select count(*) from cdm.bill where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                                   (select count(*) from cdm.bill_allocation where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                                   (select count(*) from app.area_result where link_id = 'd6000000-0000-4000-8000-000000000006'))$q$)),
+          'true true 0,0,0 10/24/32/6/15/7',
+          'AC-3: ledger, voucher, voucher_line, bill, bill_allocation and area_result (10/24/32/6/15/7 rows) keep every xmin; 0 inserts, updates, deletes (pg_stat_xact_user_tables); link run counters 0') end;
+
+-- AC-12(a) allocation part: a hard-deleted V3 leaves no bill_allocation row
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(' ', pg_temp.edit($q$delete from public.tally_vouchers where id = '5e000006-0000-4000-8000-000000000003'$q$), pg_temp.pull(), pg_temp.map_f(false)),
+          '1 ok|trusted ok|ok|mapped:changed', 'AC-12(a): V3 hard-deleted at the source; pulled and mapped, cause changed') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q($q$select concat_ws(' ', count(*), count(*) filter (where source_record_id like 'f-vch-003:%'),
+                         (select count(*) from cdm.voucher where link_id = 'd6000000-0000-4000-8000-000000000006'),
+                         (select count(*) from cdm.voucher_line where link_id = 'd6000000-0000-4000-8000-000000000006'))
+                       from cdm.bill_allocation where link_id = 'd6000000-0000-4000-8000-000000000006'$q$),
+          '13 0 23 30', 'AC-12(a): V3''s 2 allocations are gone with it (13 left; 23 vouchers, 30 lines)') end;
+
+-- ---- AC-6: every 03a variant from a clean base: the exact failing set, every other area usable -------------
+do $$
+declare v text;
+begin
+  if pg_temp.hosted() then return; end if;
+  foreach v in array array['a1', 'a2', 'a3', 'a4', 'a5', 'a3′', 'b', 'c', 'd1', 'd2', 'd3', 'e1', 'e2', 'e3', 'h', 'h′', 'v1', 'v2', 'v9', 'v5'] loop
+    insert into f_b5 values ('map:' || v, pg_temp.load_f(v) || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false));
+    insert into f_b5 values ('ar:' || v, pg_temp.ar());
+    insert into f_b5 values ('fails:' || v, pg_temp.lfails(null));
+    if v = 'b' then
+      insert into f_b5 values ('bill:b', pg_temp.q($q$select concat_ws(' | ', origin, original_amount, open_amount) from cdm.bill
+                                                     where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-led-07:B:F-101'$q$));
+    elsif v = 'v2' then
+      insert into f_b5 values ('bill:v2', pg_temp.q($q$select count(*) || ' | ' || (select concat_ws(' | ', origin, original_amount, open_amount, due_date_origin)
+                                                       from cdm.bill where link_id = 'd6000000-0000-4000-8000-000000000006' and source_record_id = 'f-led-08:B:F-999')
+                                                     from cdm.bill where link_id = 'd6000000-0000-4000-8000-000000000006'$q$));
+    elsif v = 'h′' then
+      insert into f_b5 values ('b2:h′', pg_temp.q($q$select coalesce(string_agg(concat_ws(' ', area, check_code, subject_kind, subject_record_id, subject_name,
+                                                       coalesce(expected::text, 'NULL'), coalesce(actual::text, 'NULL'), coalesce(difference::text, 'NULL')), E'\n'), 'none')
+                                                     from cdm.check_issue where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'
+                                                      and severity = 'fail' and check_code = 'B2'$q$));
+      insert into f_b5 values ('c1:h′', pg_temp.lfails(array['C1']));
+      insert into f_b5 values ('codes:h′', pg_temp.q($q$select coalesce(string_agg(distinct area || ':' || check_code, ',' order by area || ':' || check_code), 'none') from cdm.check_issue
+                                                        where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'
+                                                         and severity = 'fail' and area <> 'stock'$q$));
+    elsif v = 'v9' then
+      insert into f_b5 values ('b34:v9', pg_temp.q($q$select concat_ws(' | ',
+            (select count(*) from cdm.check_issue where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006'
+                and severity = 'fail' and area not in ('bills', 'stock')),
+            (select coalesce(string_agg(distinct concat_ws(' ', check_code, subject_kind, subject_record_id), ',' order by concat_ws(' ', check_code, subject_kind, subject_record_id)), 'none') from cdm.check_issue
+              where run_id = pg_temp.last_map_run() and link_id = 'd6000000-0000-4000-8000-000000000006' and severity = 'fail' and check_code in ('B3', 'B4')))$q$));
+    end if;
+  end loop;
+end $$;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:a1') || ' ' || (select v from f_b5 where k = 'ar:a1'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=t other=t party_balances=t purchases=t sales=f ' || pg_temp.stock_ar(false),
+          'AC-6 a1 (Sales closing +0.01): only sales fails') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:a2') || ' ' || (select v from f_b5 where k = 'ar:a2'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=t other=t party_balances=t purchases=f sales=t ' || pg_temp.stock_ar(false),
+          'AC-6 a2 (Purchase closing +0.01): only purchases fails') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:a3') || ' ' || (select v from f_b5 where k = 'ar:a3') || E'\n' || (select v from f_b5 where k = 'fails:a3'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=t other=t party_balances=f purchases=t sales=t ' || pg_temp.stock_ar(false) || E'\n'
+          'party_balances C1 ledger_closing ledger f-led-10 Dev Kirana (F) -7499.9900 -7500.0000 0.0100',
+          'AC-6 a3 (Dev, not bill-wise, closing +0.01): only party_balances fails, C1 on Dev Kirana (F) difference 0.01; bills stays usable') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:a4') || ' ' || (select v from f_b5 where k = 'ar:a4'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=f other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false),
+          'AC-6 a4 (Bank closing +0.01): only cash_bank fails') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:a5') || ' ' || (select v from f_b5 where k = 'ar:a5'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=t other=f party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false),
+          'AC-6 a5 (Rent closing +0.01): only other fails') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:a3′') || ' ' || (select v from f_b5 where k = 'ar:a3′') || E'\n' || (select v from f_b5 where k = 'fails:a3′'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=f purchases=t sales=t ' || pg_temp.stock_ar(false) || E'\n'
+          'bills B1 bills_vs_balance party f-led-07 Asha Traders (F) -2999.9900 -3000.0000 0.0100' || E'\n'
+          'party_balances C1 ledger_closing ledger f-led-07 Asha Traders (F) -2999.9900 -3000.0000 0.0100',
+          'AC-6 a3′ (Asha, bill-wise, closing +0.01): party_balances (C1) and bills (B1 uses the same balance) fail, each difference 0.01') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:b') || ' ' || (select v from f_b5 where k = 'ar:b') || E'\n' || (select v from f_b5 where k = 'fails:b')
+          || E'\n' || (select v from f_b5 where k = 'bill:b'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false) || E'\n'
+          'bills B1 bills_vs_balance party f-led-07 Asha Traders (F) -3000.0000 -2000.0000 -1000.0000' || E'\n'
+          'bills B4 allocation_sum voucher_line f-vch-001:L1 -9000.0000 -10000.0000 1000.0000' || E'\n'
+          'new_ref | -9000.0000 | 1000.0000',
+          'AC-6 b (V1 New Ref −9,000, line −10,000): only bills fails: B4 on V1 line 1 (Σ allocations −9,000 vs line −10,000) and B1 on Asha (−3,000 vs −2,000); F-101 original −9,000, open +1,000') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:c') || ' ' || (select v from f_b5 where k = 'ar:c'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=f other=f party_balances=f purchases=f sales=f ' || pg_temp.stock_ar(false),
+          'AC-6 c (orphan line): all 6 ledger areas fail, stock not affected') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:d1') || ' ' || (select v from f_b5 where k = 'ar:d1'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=f other=f party_balances=f purchases=f sales=f ' || pg_temp.stock_ar(false),
+          'AC-6 d1 (group cycle): all 6 ledger areas fail, stock not affected') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:d2') || ' ' || (select v from f_b5 where k = 'ar:d2'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=f other=f party_balances=f purchases=f sales=f ' || pg_temp.stock_ar(false),
+          'AC-6 d2 (missing parent): all 6 ledger areas fail, stock not affected') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:d3') || ' ' || (select v from f_b5 where k = 'ar:d3'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=f other=f party_balances=f purchases=f sales=f ' || pg_temp.stock_ar(false),
+          'AC-6 d3 (unknown reserved name): all 6 ledger areas fail, stock not affected') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:e1') || ' ' || (select v from f_b5 where k = 'ar:e1'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=f other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false),
+          'AC-6 e1 (unknown type on the Contra): only cash_bank fails') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:e2') || ' ' || (select v from f_b5 where k = 'ar:e2') || E'\n' || (select v from f_b5 where k = 'fails:e2'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=f purchases=t sales=f ' || pg_temp.stock_ar(true) || E'\n'
+          || concat_ws(E'\n',
+            'bills B1 bills_vs_balance party f-led-08 Bharat Stores (F) 0.0000 5000.0000 -5000.0000',
+            'bills B5 agst_ref_matched bill f-led-08:B:F-101 3000.0000 0.0000 3000.0000',
+            'bills C4 type_missing voucher f-vch-005 NULL NULL NULL',
+            'party_balances C1 ledger_closing ledger f-led-08 Bharat Stores (F) 0.0000 5000.0000 -5000.0000',
+            'party_balances C4 type_missing voucher f-vch-005 NULL NULL NULL',
+            'sales C1 ledger_closing ledger f-led-01 Sales (F) 24000.0000 19000.0000 5000.0000',
+            'sales C4 type_missing voucher f-vch-005 NULL NULL NULL'),
+          'AC-6 e2 (unknown type on V5, bill-wise party line): sales, party_balances and bills fail (C4; C1 Sales and Bharat; Bharat F-101 left Agst-only → B5; B1 Bharat); stock fails in 03b') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:e3') || ' ' || (select v from f_b5 where k = 'ar:e3') || E'\n' || (select v from f_b5 where k = 'fails:e3'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=f purchases=t sales=f ' || pg_temp.stock_ar(true) || E'\n'
+          || concat_ws(E'\n',
+            'bills B1 bills_vs_balance party f-led-08 Bharat Stores (F) 0.0000 5000.0000 -5000.0000',
+            'bills B5 agst_ref_matched bill f-led-08:B:F-101 3000.0000 0.0000 3000.0000',
+            'bills C4 base_conflict voucher f-vch-005 NULL NULL NULL',
+            'party_balances C1 ledger_closing ledger f-led-08 Bharat Stores (F) 0.0000 5000.0000 -5000.0000',
+            'party_balances C4 base_conflict voucher f-vch-005 NULL NULL NULL',
+            'sales C1 ledger_closing ledger f-led-01 Sales (F) 24000.0000 19000.0000 5000.0000',
+            'sales C4 base_conflict voucher f-vch-005 NULL NULL NULL'),
+          'AC-6 e3 (V5 BASEVOUCHERTYPE Purchase vs walked Sales → base_conflict): as e2 with issue base_conflict') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:h') || ' ' || (select v from f_b5 where k = 'ar:h'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=t other=f party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false),
+          'AC-6 h (Rent opening unreadable): only other fails') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n', (select v from f_b5 where k = 'map:h′') || ' ' || (select v from f_b5 where k = 'ar:h′'),
+                    (select v from f_b5 where k = 'codes:h′'), (select v from f_b5 where k = 'b2:h′')),
+          concat_ws(E'\n', 'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=f purchases=t sales=t ' || pg_temp.stock_ar(false),
+            'bills:B2,party_balances:C1',
+            'bills B2 party f-led-07 Asha Traders (F) 0.0000 NULL NULL'),
+          'AC-6 h′ (Asha opening unreadable): party_balances (C1) and bills (B2: expected 0, unreadable actual and difference null) fail; nothing else') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is((select v from f_b5 where k = 'c1:h′'),
+          'party_balances C1 unreadable_balance ledger f-led-07 Asha Traders (F) -3000.0000 NULL NULL',
+          'AC-6 h′: C1 unreadable_balance on Asha (expected = filed −3,000; actual and difference null), one C1 issue only (A1-9); B2''s issue code is not pinned (two readings)') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:v1') || ' ' || (select v from f_b5 where k = 'ar:v1') || E'\n' || (select v from f_b5 where k = 'fails:v1'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false) || E'\n'
+          'bills B1 bills_vs_balance party f-led-08 Bharat Stores (F) -1000.0000 0.0000 -1000.0000' || E'\n'
+          'bills B2 opening_bills_missing party f-led-08 Bharat Stores (F) 0.0000 -1000.0000 1000.0000',
+          'AC-15/AC-6 v1 (bill-wise Bharat, opening = closing = −1,000): only bills fails: B2 (opening −1,000 ≠ 0) and B1 (−1,000 vs bills 0); C1 passes') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:v2') || ' ' || (select v from f_b5 where k = 'ar:v2') || E'\n' || (select v from f_b5 where k = 'fails:v2')
+          || E'\n' || (select v from f_b5 where k = 'bill:v2'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false) || E'\n'
+          'bills B5 agst_ref_matched bill f-led-08:B:F-999 3000.0000 0.0000 3000.0000' || E'\n'
+          '7 | none | 0.0000 | 3000.0000 | none',
+          'AC-6 v2 (V4 Agst Ref F-999): only bills fails: B5 on the Agst-only bill Bharat F-999 (difference = open 3,000); 7 bills') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:v9') || ' ' || (select v from f_b5 where k = 'ar:v9') || E'\n' || (select v from f_b5 where k = 'b34:v9'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=f cash_bank=t other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false) || E'\n'
+          '0 | B3 bill_allocation f-vch-007:L2:A1,B4 voucher_line f-vch-007:L2',
+          'AC-6 v9 (V7 On Account AMOUNT "1,000.00"): only bills fails, with B3 on that allocation and B4 on its line (codes and figures not pinned)') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is((select v from f_b5 where k = 'map:v5') || ' ' || (select v from f_b5 where k = 'ar:v5') || E'\n' || (select v from f_b5 where k = 'fails:v5'),
+          'loaded|ok|trusted ok|ok|mapped:changed 7 bills=t cash_bank=t other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(true) || E'\n' || 'none',
+          'AC-6 v5 (Physical Stock voucher): fails nothing in 03a (all 6 ledger areas usable); stock fails in 03b (S5)') end;
+
+-- ---- back to base F ----------------------------------------------------------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.load_f('base') || '|' || pg_temp.pull() || ' ' || pg_temp.map_f(false), 'loaded|ok|trusted ok|ok|mapped:changed',
+          'block 5 end: base F loaded, pulled and mapped again') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(concat_ws(E'\n', pg_temp.ar(), pg_temp.lfails(null), pg_temp.bills()),
+          concat_ws(E'\n', '7 bills=t cash_bank=t other=t party_balances=t purchases=t sales=t ' || pg_temp.stock_ar(false), 'none', pg_temp.base_bills()),
+          'block 5 end: back on base F every ledger area passes, no fail issue, the 6 bills as in the oracle') end;
 
 -- ============================================================================================================
 -- Unknown variants; reset() leaves no F row

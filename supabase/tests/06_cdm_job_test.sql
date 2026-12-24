@@ -43,7 +43,7 @@
 -- Business b62…06 (no member) → link d62…06 → stub company F (5c…06), open consent.
 -- Helpers return the value as text or 'ERROR <sqlstate>', so a missing function fails each assertion by name.
 begin;
-select plan(72);
+select plan(77);
 
 create temp table j_kv (k text primary key, v text) on commit drop;
 
@@ -580,6 +580,52 @@ select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is(pg_temp.q($$select tally_closing_balance::text from cdm.ledger where link_id = 'd6200000-0000-4000-8000-000000000006' and source_record_id = 'f-led-01'$$)
           || ' ' || pg_temp.ms(pg_temp.last_run(), pg_temp.last_run()),
           '24000.0100 mapped|true|null|true|true|true|true|true', 'AC-11(c): now published: Sales (F) closing 24,000.01; mapping_state mapped') end;
+
+-- ============================================================================================================
+-- STEP 8 A1-10: cdm.map_link called directly for a link whose app.source_link row is unlinked, or gone, returns
+-- `busy`, writes nothing and raises nothing (one vanished link can never roll back the other links of a run).
+-- Placed last: the direct calls use a hand-made `running` test run, which would otherwise become pg_temp.last_run().
+-- ============================================================================================================
+create function pg_temp.f_state() returns text language sql as $$
+  select concat_ws(' | ', pg_temp.ms_xmin(), pg_temp.ar_xmin(), pg_temp.link_runs(),
+                   pg_temp.q($q$select count(*) || ':' || coalesce(string_agg(id || '=' || xmin::text, ',' order by id), '')
+                                from cdm.ledger where link_id = 'd6200000-0000-4000-8000-000000000006'$q$)) $$;
+create function pg_temp.gone_rows() returns text language sql as $$
+  select pg_temp.q($q$select concat_ws(',',
+      (select count(*) from app.mapping_state where link_id = 'd6200000-0000-4000-8000-0000000000ff'),
+      (select count(*) from app.area_result where link_id = 'd6200000-0000-4000-8000-0000000000ff'),
+      (select count(*) from cdm.mapping_link_run where link_id = 'd6200000-0000-4000-8000-0000000000ff'),
+      (select count(*) from cdm.area_check where link_id = 'd6200000-0000-4000-8000-0000000000ff'),
+      (select count(*) from cdm.check_issue where link_id = 'd6200000-0000-4000-8000-0000000000ff'),
+      (select count(*) from cdm.ledger where link_id = 'd6200000-0000-4000-8000-0000000000ff'))$q$) $$;
+
+select case when pg_temp.hosted() then skip('hosted: no history rows are written', 1)
+  else is(pg_temp.x($$insert into cdm.mapping_run (trigger, status) values ('test', 'running')$$) || ' '
+          || pg_temp.q($$select count(*)::text from cdm.mapping_link_run where run_id = pg_temp.last_run()$$),
+          'ok 0', 'A1-10 setup: a running test run for the direct map_link calls (no link run yet)') end;
+do $$ begin
+  if not pg_temp.hosted() then
+    perform pg_temp.put('direct_run', pg_temp.last_run()::text);
+    perform pg_temp.put('f_state', pg_temp.f_state());
+  end if;
+end $$;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.x($$update app.source_link set unlinked_at = now() where id = 'd6200000-0000-4000-8000-000000000006'$$) || ' '
+          || pg_temp.q(format($q$select cdm.map_link(%s, 'd6200000-0000-4000-8000-000000000006', 'forced')$q$, pg_temp.get('direct_run'))),
+          'ok busy', 'A1-10: map_link on a link that is unlinked (source_link.unlinked_at set) returns busy and raises nothing') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.t(pg_temp.f_state() = pg_temp.get('f_state') and pg_temp.get('f_state') not like 'NULL%') || ' '
+          || pg_temp.q(format($q$select count(*)::text from cdm.mapping_link_run where run_id = %s$q$, pg_temp.get('direct_run'))) || ' '
+          || pg_temp.q(format($q$select count(*)::text from cdm.area_check where run_id = %s$q$, pg_temp.get('direct_run'))),
+          'true 0 0', 'A1-10 unlinked: nothing written (mapping_state, area_result and cdm.ledger keep their xmin; no link run, no area_check row)') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.q(format($q$select cdm.map_link(%s, 'd6200000-0000-4000-8000-0000000000ff', 'forced')$q$, pg_temp.get('direct_run'))) || ' '
+          || pg_temp.gone_rows(),
+          'busy 0,0,0,0,0,0', 'A1-10: map_link on a link with no app.source_link row returns busy, raises nothing and writes no row for it') end;
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else is(pg_temp.x($$update app.source_link set unlinked_at = null where id = 'd6200000-0000-4000-8000-000000000006'$$) || ' '
+          || pg_temp.t(pg_temp.f_state() = pg_temp.get('f_state')),
+          'ok true', 'A1-10 cleanup: the link is active again; its published state is unchanged') end;
 
 -- ============================================================================================================
 -- End (local)
