@@ -1,5 +1,5 @@
 # Spec: Certified metrics and data gates (04a)
-Intent: ./intent.md (approved 2026-12-24) · Definitions: ./metric-catalogue.md · Status: draft, ready for approval · Updated: 2026-12-24
+Intent: ./intent.md (approved 2026-12-24) · Definitions: ./metric-catalogue.md · Status: approved (Raja, 2026-12-24, decision card: "Approve the spec") · Updated: 2026-12-24
 Built on step 3's draft spec (`03-cdm-mapping/spec.md`, Contract for 04). If a name there changes before approval, only M1's grants and M2 change here.
 Scope: 04a only. The Data connection screen, consent screen and their text are 04b. **04a adds no screen.**
 
