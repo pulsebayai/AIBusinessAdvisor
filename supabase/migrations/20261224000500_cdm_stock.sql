@@ -629,8 +629,10 @@ begin
     -- C4 voucher_type_known: each non-cancelled, non-optional voucher with base null; areas a4; count-only.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
       select distinct 'C4', a.area, v.source_record_id from %1$s.aiba_cdm_p_voucher v
-        join %1$s.aiba_cdm_va va on va.voucher_guid = v.source_record_id
-       cross join unnest(va.a4) a(area)
+        left join %1$s.aiba_cdm_va va on va.voucher_guid = v.source_record_id
+       cross join unnest(coalesce(va.a4, '{}'::text[])
+                         || case when exists (select from %1$s.aiba_cdm_si s where s.voucher_guid = v.source_record_id)
+                                 then array['stock'] else '{}'::text[] end) a(area)   -- 03b: + stock if inventory lines
        where v.link_id = $1 and v.base_type is null and not v.is_cancelled and not v.is_optional$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, detail)
@@ -648,6 +650,9 @@ begin
        cross join unnest(va.a5) a(area)
        cross join (values ('C5'), ('C8')) k(code)
        where v.link_id = $1 and v.posts_ledgers$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'C8', 'stock', v.source_record_id from %1$s.aiba_cdm_p_voucher v
+       where v.link_id = $1 and v.moves_stock$q$, v_tmp) using p_link_id;   -- 03b: C8 + stock if it moves stock
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
         subject_record_id, subject_name, expected, actual, difference, detail)
       with t as (
@@ -900,6 +905,69 @@ begin
         from %1$s.aiba_cdm_si s
        where not s.is_cancelled and not s.is_optional
          and s.base in ('Physical Stock', 'Receipt', 'Payment', 'Contra', 'Payroll')$q$, v_tmp);
+    -- S4 costing_supported: each item with movements or an opening quantity other than 0: costing 'Avg. Cost'.
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'S4', 'stock', i.source_record_id from %1$s.aiba_cdm_p_item i
+       where i.link_id = $1 and (i.opening_qty is distinct from 0
+                                 or exists (select from %1$s.aiba_cdm_p_stock_movement m where m.item_id = i.id))$q$, v_tmp)
+      using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, detail)
+      select 'S4', 'stock', 'fail', 'costing_supported', 'item', i.source_record_id, i.source_record_id, i.name,
+             jsonb_build_object('costing_method', left(i.costing_method, 64))
+        from %1$s.aiba_cdm_subj s join %1$s.aiba_cdm_p_item i on i.link_id = $1 and i.source_record_id = s.subject_key
+       where s.check_code = 'S4' and not i.costing_supported$q$, v_tmp) using p_link_id;
+    -- S6 stock_qty: each item: Tally's closing quantity = opening + Σ movements (exact); quantities in detail only.
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
+      select 'S6', 'stock', i.source_record_id from %1$s.aiba_cdm_p_item i where i.link_id = $1$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, detail)
+      with t as (
+        select m.item_id, sum(m.quantity) as q from %1$s.aiba_cdm_p_stock_movement m
+         where m.link_id = $1 and m.item_id is not null group by m.item_id)
+      select 'S6', 'stock', 'fail',
+             case when i.opening_qty is null or i.tally_closing_qty is null then 'unreadable_balance' else 'stock_qty' end,
+             'item', i.source_record_id, i.source_record_id, i.name,
+             jsonb_build_object('opening_qty', i.opening_qty, 'movements_qty', coalesce(t.q, 0), 'closing_qty', i.tally_closing_qty)
+        from %1$s.aiba_cdm_p_item i left join t on t.item_id = i.id
+       where i.link_id = $1
+         and (i.opening_qty is null or i.tally_closing_qty is null or i.tally_closing_qty <> i.opening_qty + coalesce(t.q, 0))$q$, v_tmp)
+      using p_link_id;
+    -- S7 stock_value: one subject, the business. Computed value = cdm.item_valuation(link, 'infinity') (an item with
+    -- no value and quantity 0 counts 0); pass iff |Σ filed − Σ computed| <= round(0.005 × |Σ filed|, 2), or both 0
+    -- when the filed total is 0. An unknown side (an unreadable value, an item with quantity but no value) fails with
+    -- that side and the difference null. A supported item with quantity and no cost basis also gets no_cost_basis.
+    execute format($q$create temp table aiba_cdm_val on commit drop as
+      select v.item_id, v.qty, v.unit_cost, v.value from cdm.item_valuation($1, 'infinity') v$q$, v_tmp) using p_link_id;
+    execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key) values ('S7', 'stock', 'business')$q$, v_tmp);
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, detail)
+      select 'S7', 'stock', 'fail', 'no_cost_basis', 'item', 'business', i.source_record_id, i.name,
+             jsonb_build_object('qty', v.qty)
+        from %1$s.aiba_cdm_val v join %1$s.aiba_cdm_p_item i on i.id = v.item_id
+       where i.costing_supported and v.qty <> 0 and v.unit_cost is null and i.opening_value is not null$q$, v_tmp);
+    execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
+        subject_record_id, subject_name, expected, actual, difference, detail)
+      with t as (
+        select count(*) as n, sum(i.tally_closing_value) as e, count(*) filter (where i.tally_closing_value is null) as e_null,
+               sum(case when v.value is null and v.qty = 0 then 0 else v.value end) as a,
+               count(*) filter (where v.value is null and v.qty is distinct from 0) as a_null,
+               count(*) filter (where i.opening_value is null or i.tally_closing_value is null) as unreadable,
+               coalesce(jsonb_agg(left(i.name, 64) order by i.name) filter (where v.value is null and v.qty is distinct from 0
+                                                                            or i.tally_closing_value is null), '[]'::jsonb) as names
+          from %1$s.aiba_cdm_p_item i left join %1$s.aiba_cdm_val v on v.item_id = i.id
+         where i.link_id = $1),
+      c as (
+        select t.*, case when t.e_null > 0 then null else coalesce(t.e, 0) end as ev,
+               case when t.a_null > 0 then null else coalesce(t.a, 0) end as av
+          from t)
+      select 'S7', 'stock', 'fail', case when c.unreadable > 0 then 'unreadable_balance' else 'stock_value' end, 'company',
+             'business', null, null, c.ev, c.av, c.ev - c.av,
+             jsonb_build_object('tolerance', round(0.005 * abs(c.ev), 2), 'items', c.n, 'items_without_value', c.names)
+        from c
+       where c.ev is null or c.av is null
+          or case when c.ev = 0 then c.av <> 0 else abs(c.ev - c.av) > round(0.005 * abs(c.ev), 2) end$q$, v_tmp)
+      using p_link_id;
 
     -- 7. Guard: every pull that writes this company updates replica_state in the same transaction, so an unchanged
     -- last_run_id means every read above came from one landing state.
@@ -922,7 +990,9 @@ begin
               union all
               select b.code, 'bills' from unnest(array['B1','B2','B3','B4','B5','B6']) b(code)
               union all
-              select s.code, 'stock' from unnest(array['S1','S2','S3','S5']) s(code)            -- P2 placeholder (S4, S6, S7, C4/C8 stock: step 19)
+              select c.code, 'stock' from unnest(array['C4','C8']) c(code)                                     -- 03b
+              union all
+              select s.code, 'stock' from unnest(array['S1','S2','S3','S4','S5','S6','S7']) s(code)            -- 03b
              ) p
         left join (select x.check_code, x.area, count(distinct x.subject_key) as checked from %1$s.aiba_cdm_subj x
                     group by x.check_code, x.area) s on s.check_code = p.code and s.area = p.area
@@ -943,11 +1013,9 @@ begin
     -- area_result: only rows whose answer changed are written (run_id, published_at follow).
     execute format($q$insert into app.area_result as r (link_id, business_id, area, passed, reason, issue_count, run_id, published_at)
       select $1, $2, a.area,
-             a.area <> 'stock'                                         -- 03a: stock is not_built  -- P2 placeholder (step 19)
-               and not exists (select from %1$s.aiba_cdm_issue i where i.area = a.area and i.severity = 'fail'),
-             case when a.area = 'stock' then 'not_built' end,
-             case when a.area = 'stock' then 0
-                  else (select count(*) from %1$s.aiba_cdm_issue i where i.area = a.area and i.severity = 'fail') end,
+             not exists (select from %1$s.aiba_cdm_issue i where i.area = a.area and i.severity = 'fail'),   -- 03b: stock checked too
+             null::text,
+             (select count(*) from %1$s.aiba_cdm_issue i where i.area = a.area and i.severity = 'fail'),
              $3, clock_timestamp()
         from unnest(array['sales','purchases','party_balances','bills','cash_bank','stock','other']) a(area)
       on conflict (link_id, area) do update set business_id = excluded.business_id, passed = excluded.passed,
@@ -1000,3 +1068,8 @@ begin
       ceil(extract(epoch from clock_timestamp() - v_t0) * 1000)::int, clock_timestamp());
   return v_status;
 end $$;
+
+-- app.cdm_mapping_version(): `create or replace` (same signature; owner postgres and grants kept). 03b changes the
+-- mapping and the checks, so every link is remapped once (cause version).
+create or replace function app.cdm_mapping_version() returns text language sql immutable security invoker set search_path = ''
+  as $$ select '03b.1'::text $$;
