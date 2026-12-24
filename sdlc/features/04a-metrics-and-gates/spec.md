@@ -75,7 +75,7 @@ Tested on a scratch Postgres 16 on top of step 3's own draft SQL (M8–M12): eve
 - **No names stored:** snapshots hold ids, never party names.
 
 ### Formulas
-L = `cdm.voucher_line`; D = as-of date. Windows (A1): `90d` is `date > D−90 and date <= D` (exactly 90 days), `30d` likewise, `mtd` is from the 1st of D's month to D, both included. A window metric is null with reason `before_books` when its first day is before the start of the books, or when there are no posting vouchers. Areas in the last column must all be usable.
+L = `cdm.voucher_line`; D = as-of date. Windows (A1): `90d` is `date > D−90 and date <= D` (exactly 90 days), `30d` likewise, `mtd` is from the 1st of D's month to D, both included. A metric that uses a window, including `stock_over_90d` and `stock_unsold_90d`, is null with reason `before_books` when its first day is before the start of the books, or when there are no posting vouchers. Areas in the last column must all be usable.
 | Code | Formula | Gate | Areas |
 |---|---|---|---|
 | `net_sales_mtd`, `net_sales_90d` | Σ L.amount where class is sales or sales_return | – | sales |
