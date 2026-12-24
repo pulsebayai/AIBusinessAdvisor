@@ -314,3 +314,10 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - State: step 13's architecture part done; PR-1 not opened (orchestrator, after proof of steps 10–12). Not pushed.
 - Assumptions / open issues: 02 pull slowdown (builder entry) is a follow-up 02 change (scoped `force_custom_plan` around the landing writes in `src_tally.pull_company`, plus a tester perf case: ×20 pulled after ≥ 5 smaller companies in one run); not a PR-1 blocker in the architect's view (opinion given to the orchestrator). [Uncertain] whether hosted pg_cron sessions carry a statement timeout for `postgres`.
 - Next: orchestrator proof for steps 10–12, then PR-1 (step 13); planner/Raja schedule the 02 pull follow-up before onboarding more than a handful of pilot businesses or a ×20-size company.
+
+#### reviewer + orchestrator · PR-1 review · 2026-12-24
+- Verified (orchestrator's own runs): test:db 1262, e2e 96 on this branch, e2e 127 on the app branch, all exit 0; no commit crosses its role's file scope.
+- Reviewer: 1 Important (I1, no limit on one mapping run), 7 minor. No path found where a wrong figure is shown as usable.
+- I1 confirmed on dev, read-only: `statement_timeout` is 120 s from the server configuration and `postgres` has no override. Rules A1-12 to A1-14 written; N1, N3 and N4 are included.
+- The 120 s limit also applies to 02's pull (×20 after smaller companies: 110–146 s measured locally), so that follow-up is needed before any company of that size, not only for speed.
+- Next: tester (A1-12, A1-13), builder.

@@ -31,7 +31,7 @@ Supabase Auth: email OTP (custom SMTP) for the skeleton; phone OTP before pilot 
 ## External integrations
 - **Tally sync DB** (existing, operational-only, Supabase project in a separate org; ref kept out of this public repo (GitHub Actions secret `TALLY_SYNC_PROJECT_REF`)): source for the replica. Fed by the existing local Tally connector (not in this repo).
 - Replication into advisor core: pg_cron every 5 min runs `src_tally.run_pull()`, pulling via dblink with the source DSN held in Vault (`tally_source_dsn`); no webhook or 15-min fallback. Inert until the secret exists.
-- Mapping `src_tally` → `cdm` (03): a second pg_cron job `aiba-cdm-map` every minute runs `cdm.run_mapping()` (one run at a time; each link in its own subtransaction, published atomically with its 7 area results); it maps only after a trusted pull changed the fingerprint, a version bump or a retry, so an idle tick writes nothing. `aiba-cdm-maintain` daily prunes history. Consent revoke and unlink delete a link's cdm and check rows in the pull's purge transaction (`cdm.purge_link`).
+- Mapping `src_tally` → `cdm` (03): a second pg_cron job `aiba-cdm-map` every minute runs `cdm.run_mapping()` (one run at a time, no new link started after 30 s; each link in its own subtransaction, published atomically with its 7 area results); it maps only after a trusted pull changed the fingerprint, a version bump or a retry, so an idle tick writes nothing. `aiba-cdm-maintain` daily prunes history. A consent revoke deletes a link's cdm and check rows in the next pull's purge transaction; an unlinked link's rows go at the daily `src_tally.maintain` (both through `cdm.purge_link`).
 - LLM provider for Ask AI: R2 decision. Push: Expo Push / FCM / APNs (R2).
 
 ## Environments & deploy
