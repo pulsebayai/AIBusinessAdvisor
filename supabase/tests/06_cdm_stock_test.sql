@@ -27,6 +27,16 @@
 --     never valued as average), v3, v5, v6, v7, f: stock fails and every other area stays usable, with the
 --     named check's issue listing the item; e2 (C4 adds stock, A1-3); an in-test edit (V25 date null) fails C8 in
 --     stock only (A1-11: a stock-only voucher touches no ledger area).
+--   Block 4 (A1-17 (a)-(e), PR-3 review; tests first): in-test edits of the stub after load_f('base') (no new variant):
+--     (a) a supported item that ends at quantity 0 with its opening value unreadable ("-1,000.00"), and with it absent
+--     while the opening quantity is 2: S7 fails with the business issue unreadable_balance, expected = Tally's total,
+--     actual and difference null; (b) [PENDING RAJA, own block, see its banner] two items off by +200 and −200
+--     (each beyond the tolerance 100.79, totals equal) fail S7 on Σ|item difference|, and v8 / v8x stay at the same
+--     boundary with detail.sum_abs_difference 101.29 (passes) / 101.30; (c) a negative running inward value (V11's
+--     purchase return amount 40,000) gives Widget a null cost and value from 'infinity' (before the return: 21,266.67),
+--     S7 no_cost_basis lists Widget; (d) a stock-moving line amount with 5 decimals (V24 −2,100.00001) fails S3 and
+--     is not stored; 4 decimals (−2,100.0001) is stored exactly and passes; (e) 53 items without a value: S7's
+--     detail.items_without_value lists 50 names, items_without_value_count = 53. Block end: base F again, clean.
 -- Oracle (fixtures/source/fixture-f.sql header, spec §Test strategy 2), re-derived by hand by the tester for this
 -- file (2026-12-24), no disagreement: Widget opening 5 / ₹9,000; at 10 Dec qty 10 = 5 + 10 − 2 − 2 − 1, inward
 -- 15 / ₹29,000 → 19,333.33; at 17 Dec qty 10 (+1 sales return, −1 purchase return), inward 14 / ₹27,000 → 19,285.71;
@@ -45,7 +55,7 @@
 -- Every query that names an M12 object runs through pg_temp.q / as_role (dynamic SQL), so a missing object fails its
 -- own named assertion instead of aborting the file.
 begin;
-select plan(65);
+select plan(75);
 
 create temp table s_kv (k text primary key, v text) on commit drop;
 
@@ -755,6 +765,175 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
   else is(concat_ws(E'\n', pg_temp.lpm('base'), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.items(), pg_temp.movements()),
           concat_ws(E'\n', 'loaded|ok|trusted ok|ok|mapped:changed', pg_temp.ar_all(), 'none', pg_temp.base_items(), pg_temp.base_movements()),
           'block 3 end: base F loaded, pulled and mapped again: all 7 areas pass, no fail issue, items and movements as in the oracle') end;
+
+-- ============================================================================================================
+-- BLOCK 4 (spec A1-17 (a)-(e), PR-3 review): in-test edits of the stub after load_f('base') (no variant exists).
+-- Starts from block 3's end state: base F mapped. Hand values: base filed total 20,157.14, computed 20,157.14,
+-- tolerance round(0.005 × 20,157.14, 2) = round(100.7857, 2) = 100.79.
+-- ============================================================================================================
+-- load_f(base), then each edit at the stub in order, then pull and map: 'loaded <rows> … <pull> <map>'.
+create function pg_temp.base_edits_map(p_sqls text[]) returns text language plpgsql as $$
+declare r text := pg_temp.load_f('base'); s text;
+begin
+  foreach s in array p_sqls loop
+    r := r || ' ' || pg_temp.edit(s);
+  end loop;
+  return r || ' ' || pg_temp.pull() || ' ' || pg_temp.map_f(false);
+end $$;
+
+-- A stock item master for F, copied from Gadget's row (company, user, sync time) with the given guid, name and data.
+create function pg_temp.item_sql(p_guid text, p_name text, p_data text) returns text language sql immutable as $$
+  select format($e$insert into public.tally_masters (company_id, user_id, master_type, guid, name, parent, alter_id, is_deleted, data, synced_at)
+                   select t.company_id, t.user_id, 'stock_item', %L, %L, 'Primary', 5099, false, %L::jsonb, t.synced_at
+                     from public.tally_masters t where t.company_id = '5c000000-0000-4000-8000-000000000006' and t.guid = 'f-itm-02'$e$,
+                p_guid, p_name, p_data) $$;
+
+-- V25 (stock journal, no ledger lines) gains line 3: Spare (F) 2 Nos out, amount +1,000.
+create function pg_temp.spare_line_sql() returns text language sql immutable as $$
+  select $e$insert into public.tally_voucher_inventory_entries (voucher_id, user_id, line_no, stock_item, quantity, unit, rate, amount, godown,
+                                                               batch_allocations, company_id)
+            select e.voucher_id, e.user_id, 3, 'Spare (F)', 2, 'Nos', 500, 1000, e.godown, null, e.company_id
+              from public.tally_voucher_inventory_entries e where e.voucher_id = '5e000006-0000-4000-8000-000000000025' and e.line_no = 1$e$ $$;
+
+-- Spare (F)'s item row: name | opening qty | opening value | closing qty | closing value.
+create function pg_temp.spare() returns text language sql as $$
+  select pg_temp.q($q$select concat_ws(' | ', name, coalesce(trim_scale(opening_qty)::text, 'NULL'), coalesce(opening_value::text, 'NULL'),
+                                       coalesce(trim_scale(tally_closing_qty)::text, 'NULL'), coalesce(tally_closing_value::text, 'NULL'))
+                       from cdm.item where link_id = 'd6600000-0000-4000-8000-000000000006' and source_record_id = 'f-itm-03'$q$) $$;
+
+-- detail.sum_abs_difference of the latest run's S7 stock_value issue (trailing zeros dropped), 'NULL' if absent.
+create function pg_temp.s7_sum_abs() returns text language sql as $$
+  select pg_temp.q($q$select string_agg(coalesce(trim_scale((detail ->> 'sum_abs_difference')::numeric)::text, 'NULL'), ',')
+                       from cdm.check_issue where run_id = pg_temp.last_map_run() and link_id = 'd6600000-0000-4000-8000-000000000006'
+                        and severity = 'fail' and check_code = 'S7' and issue_code = 'stock_value'$q$) $$;
+
+-- (a) A1-17(a): Spare (F) opening 2 Nos, sold out by V25 line 3, filed closing 0 / 0.00. Hand: S6 2 − 2 = 0 = filed;
+-- the item ends at 0, so its computed value is 0 whatever its cost; the opening value is unreadable or absent, so S7
+-- fails with the business issue unreadable_balance: expected = Tally's total 17,357.14 + 2,800.00 + 0 = 20,157.14,
+-- actual and difference null (A1-17(a)); abs_difference null (no non-null difference, A1-3). Every other area usable.
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n',
+            pg_temp.base_edits_map(array[pg_temp.item_sql('f-itm-03', 'Spare (F)',
+              '{"PARENT": "Primary", "BASEUNITS": "Nos", "OPENINGBALANCE": "2 Nos", "OPENINGVALUE": "-1,000.00", "CLOSINGBALANCE": "0 Nos", "CLOSINGVALUE": "0.00", "COSTINGMETHOD": "Avg. Cost"}'),
+              pg_temp.spare_line_sql()]),
+            pg_temp.spare(), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S6', 'S7'], array[]::text[])),
+          concat_ws(E'\n', 'loaded 1 1 ok|trusted ok|ok|mapped:changed', 'Spare (F) | 2 | NULL | 0 | 0.0000', pg_temp.ar_stock_only(),
+                    'stock S7 unreadable_balance 20157.1400 NULL NULL', 'S6:3/0/true/NULL S7:1/1/false/NULL'),
+          'A1-17(a): an item ending at quantity 0 with an unreadable OPENINGVALUE ("-1,000.00") fails S7: one business issue unreadable_balance, expected 20,157.14, actual and difference null; stock only') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n',
+            pg_temp.base_edits_map(array[pg_temp.item_sql('f-itm-03', 'Spare (F)',
+              '{"PARENT": "Primary", "BASEUNITS": "Nos", "OPENINGBALANCE": "2 Nos", "CLOSINGBALANCE": "0 Nos", "CLOSINGVALUE": "0.00", "COSTINGMETHOD": "Avg. Cost"}'),
+              pg_temp.spare_line_sql()]),
+            pg_temp.spare(), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S6', 'S7'], array[]::text[])),
+          concat_ws(E'\n', 'loaded 1 1 ok|trusted ok|ok|mapped:changed', 'Spare (F) | 2 | NULL | 0 | 0.0000', pg_temp.ar_stock_only(),
+                    'stock S7 unreadable_balance 20157.1400 NULL NULL', 'S6:3/0/true/NULL S7:1/1/false/NULL'),
+          'A1-17(a): an item ending at quantity 0 with OPENINGVALUE absent while its opening quantity is 2 fails S7 the same way (unreadable_balance, actual and difference null); stock only') end;
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (b) A1-17(b) S7 on Σ over items of |filed − computed|.
+-- *** PENDING RAJA'S DECISION (spec A1-17(b)). If Raja keeps the old rule (difference of the two totals), this block
+-- *** (the three assertions up to "end of (b)") is the one to revisit, with his OK; nothing else depends on it.
+-- Hand: Widget filed 17,557.14 vs computed 17,357.14 → |+200.00|; Gadget filed 2,600.00 vs computed 2,800.00 →
+-- |−200.00|; each > tolerance 100.79. Totals: filed 17,557.14 + 2,600.00 = 20,157.14 = computed 20,157.14, so the old
+-- rule passes (difference 0). New rule: Σ|…| = 400.00 > 100.79 → fails; expected and actual stay the totals
+-- (20,157.14 / 20,157.14), difference 0.00, detail.sum_abs_difference 400.00; abs_difference = |0| = 0 (A1-3).
+-- v8 / v8x under the new rule (only Widget differs): Σ|…| = 101.29 ≤ round(0.005 × 20,258.43, 2) = 101.29 → passes;
+-- 101.30 > round(0.005 × 20,258.44, 2) = 101.29 → fails, sum_abs_difference 101.30 (the boundary is unchanged).
+-- ------------------------------------------------------------------------------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n',
+            pg_temp.base_edit_map($$update public.tally_masters set data = jsonb_set(data, '{CLOSINGVALUE}',
+                                      case guid when 'f-itm-01' then '"-17557.14"'::jsonb else '"-2600.00"'::jsonb end)
+                                    where company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-itm-01', 'f-itm-02')$$),
+            pg_temp.q($q$select string_agg(tally_closing_value::text, ',' order by source_record_id) from cdm.item
+                         where link_id = 'd6600000-0000-4000-8000-000000000006'$q$),
+            pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S7'], array[]::text[]), pg_temp.s7_sum_abs()),
+          concat_ws(E'\n', 'loaded 2 ok|trusted ok|ok|mapped:changed', '17557.1400,2600.0000', pg_temp.ar_stock_only(),
+                    'stock S7 stock_value 20157.1400 20157.1400 0.0000', 'S7:1/1/false/0.0000', '400'),
+          'A1-17(b) [pending Raja]: Widget +200.00 and Gadget −200.00 (each beyond 100.79, totals equal) cancel no more: S7 fails on Σ|item difference| 400.00; expected/actual the totals, difference 0') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n', pg_temp.lpm('v8'), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S7'], array[]::text[])),
+          concat_ws(E'\n', 'loaded|ok|trusted ok|ok|mapped:changed', pg_temp.ar_all(), 'none', 'S7:1/0/true/NULL'),
+          'A1-17(b) [pending Raja]: v8 stays on the passing side: Σ|item difference| 101.29 = tolerance 101.29') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n', pg_temp.lpm('v8x'), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S7'], array[]::text[]),
+                    pg_temp.s7_sum_abs()),
+          concat_ws(E'\n', 'loaded|ok|trusted ok|ok|mapped:changed', pg_temp.ar_stock_only(), 'stock S7 stock_value 20258.4400 20157.1400 101.3000',
+                    'S7:1/1/false/101.3000', '101.3'),
+          'A1-17(b) [pending Raja]: v8x stays on the failing side: Σ|item difference| 101.30 > 101.29; detail.sum_abs_difference 101.30') end;
+-- end of (b) ---------------------------------------------------------------------------------------------------
+
+-- (c) A1-17(c): V11's purchase return amount 2,000 → 40,000 (Widget 1 out, value −40,000). Hand: by 14 Dec (before
+-- the return) qty 5 + 10 − 2 − 2 − 1 + 1 = 11, inward 15 / ₹29,000 → 1,933.333333, value 11 × 29,000/15 = 21,266.67;
+-- at 'infinity' inward qty 5 + 10 − 1 = 14 > 0 but inward value 9,000 + 20,000 − 40,000 = −11,000 < 0 → null cost and
+-- value (never −785.71 a unit); Gadget unchanged 4 × 700 = 2,800. S7 fails with no_cost_basis naming Widget.
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n',
+            pg_temp.base_edit_map($$update public.tally_voucher_inventory_entries set amount = 40000
+                                    where voucher_id = '5e000006-0000-4000-8000-000000000011' and line_no = 1$$),
+            pg_temp.q($q$select trim_scale(quantity)::text || ' ' || value::text from cdm.stock_movement
+                         where link_id = 'd6600000-0000-4000-8000-000000000006' and source_record_id = 'f-vch-011:I1'$q$),
+            pg_temp.val('d6600000-0000-4000-8000-000000000006', '2026-12-14'),
+            pg_temp.val('d6600000-0000-4000-8000-000000000006', 'infinity'),
+            pg_temp.ar(),
+            pg_temp.q($q$select (count(*) > 0)::text from cdm.check_issue where run_id = pg_temp.last_map_run()
+                         and link_id = 'd6600000-0000-4000-8000-000000000006' and severity = 'fail' and area = 'stock' and check_code = 'S7'
+                         and issue_code = 'no_cost_basis' and position('Widget (F)' in coalesce(subject_name, '') || ' ' || detail::text) > 0$q$)),
+          concat_ws(E'\n', 'loaded 1 ok|trusted ok|ok|mapped:changed', '-1 -40000.0000',
+                    'Gadget (F)|0|NULL|0; Widget (F)|11|1933.333333|21266.67',
+                    'Gadget (F)|4|700|2800; Widget (F)|9|NULL|NULL', pg_temp.ar_stock_only(), 'true'),
+          'A1-17(c): a negative running inward value (purchase return 40,000) gives a null cost and value (no_cost_basis on Widget in S7); before the return the average stands') end;
+
+-- (d) A1-17(d): V24's inventory amount with 5 decimals (−2,100.00001) fails S3 for Gadget and is not stored (a stored
+-- row would be rounded to numeric(20,4)); 9 movements. Its companion with 4 decimals (−2,100.0001) is stored exactly
+-- (value 2,100.0001) and every check passes (Gadget 4 × 2,100.0001/3 = 2,800.000133 → 2,800.00 = filed).
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n',
+            pg_temp.base_edit_map($$update public.tally_voucher_inventory_entries set amount = -2100.00001
+                                    where voucher_id = '5e000006-0000-4000-8000-000000000024' and line_no = 1$$),
+            pg_temp.ar(), pg_temp.has_issue('S3', 'Gadget (F)'), pg_temp.achecks('stock', array['S3'], array[]::text[]),
+            pg_temp.q($q$select count(*) || ' ' || count(*) filter (where source_record_id = 'f-vch-024:I1') from cdm.stock_movement
+                         where link_id = 'd6600000-0000-4000-8000-000000000006'$q$)),
+          concat_ws(E'\n', 'loaded 1 ok|trusted ok|ok|mapped:changed', pg_temp.ar_stock_only(), 'true stock', 'S3:10/1/false/NULL', '9 0'),
+          'A1-17(d): a stock-moving line amount with 5 decimals (−2,100.00001) fails S3 with Gadget (F) listed and is not stored rounded (not stored)') end;
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n',
+            pg_temp.base_edit_map($$update public.tally_voucher_inventory_entries set amount = -2100.0001
+                                    where voucher_id = '5e000006-0000-4000-8000-000000000024' and line_no = 1$$),
+            pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S3'], array[]::text[]),
+            pg_temp.q($q$select value::text from cdm.stock_movement
+                         where link_id = 'd6600000-0000-4000-8000-000000000006' and source_record_id = 'f-vch-024:I1'$q$)),
+          concat_ws(E'\n', 'loaded 1 ok|trusted ok|ok|mapped:changed', pg_temp.ar_all(), 'none', 'S3:10/0/true/NULL', '2100.0001'),
+          'A1-17(d) boundary: 4 decimals (−2,100.0001) are stored exactly and pass S3; all 7 areas usable') end;
+
+-- (e) A1-17(e): 53 items "Bulk 01 (F)" … "Bulk 53 (F)", each opening 1 Nos with no OPENINGVALUE (so no value), filed
+-- closing 1 Nos / 10.00, no movements (S2, S4, S6 pass). S7's business issue lists at most 50 of them in
+-- detail.items_without_value (50 distinct Bulk names) and items_without_value_count = 53; actual null.
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n',
+            pg_temp.base_edit_map($e$insert into public.tally_masters (company_id, user_id, master_type, guid, name, parent, alter_id, is_deleted, data, synced_at)
+                select t.company_id, t.user_id, 'stock_item', 'f-itm-b' || lpad(g::text, 2, '0'), 'Bulk ' || lpad(g::text, 2, '0') || ' (F)', 'Primary',
+                       6000 + g, false,
+                       '{"PARENT": "Primary", "BASEUNITS": "Nos", "OPENINGBALANCE": "1 Nos", "CLOSINGBALANCE": "1 Nos", "CLOSINGVALUE": "-10.00", "COSTINGMETHOD": "Avg. Cost"}'::jsonb,
+                       t.synced_at
+                  from public.tally_masters t cross join generate_series(1, 53) g
+                 where t.company_id = '5c000000-0000-4000-8000-000000000006' and t.guid = 'f-itm-02'$e$),
+            pg_temp.ar(),
+            pg_temp.q($q$select concat_ws(' ', count(*), max(jsonb_array_length(i.detail -> 'items_without_value')),
+                                          coalesce(max(i.detail ->> 'items_without_value_count'), 'NULL'),
+                                          bool_and((select bool_and(x ~ '^Bulk [0-9]{2} \(F\)$') and count(distinct x) = count(*)
+                                                      from jsonb_array_elements_text(i.detail -> 'items_without_value') x))::text,
+                                          coalesce(max(i.actual::text), 'NULL'))
+                         from cdm.check_issue i where i.run_id = pg_temp.last_map_run() and i.link_id = 'd6600000-0000-4000-8000-000000000006'
+                          and i.severity = 'fail' and i.check_code = 'S7' and i.detail ? 'items_without_value'$q$)),
+          concat_ws(E'\n', 'loaded 53 ok|trusted ok|ok|mapped:changed', pg_temp.ar_stock_only(), '1 50 53 true NULL'),
+          'A1-17(e): 53 items without a value: S7 detail.items_without_value lists 50 distinct names, items_without_value_count 53') end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(concat_ws(E'\n', pg_temp.lpm('base'), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.items(), pg_temp.movements()),
+          concat_ws(E'\n', 'loaded|ok|trusted ok|ok|mapped:changed', pg_temp.ar_all(), 'none', pg_temp.base_items(), pg_temp.base_movements()),
+          'block 4 end: base F loaded, pulled and mapped again: all 7 areas pass, no fail issue, items and movements as in the oracle') end;
 
 -- ============================================================================================================
 -- End
