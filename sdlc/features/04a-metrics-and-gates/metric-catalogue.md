@@ -1,12 +1,12 @@
 # Metric catalogue (draft for certification)
-Status: draft v0, none certified · 2026-12-24 · Goes with [intent.md](intent.md)
+Status: draft v0.1, none certified · 2026-12-24 · Goes with [intent.md](intent.md)
 
 These are the figures that the health score, action cards and dashboard need in R1. An accountant should be able to approve or correct each line. Input names are assumptions until step 03 settles them.
 
 ## Rules for every metric
 - Cancelled, optional and deleted vouchers are excluded.
 - Sales, purchases and margin exclude GST. Receivables, payables, debtor days and days to pay include GST, because bills do.
-- "As of" is the Tally sync time. Days are counted in IST.
+- "As of" is the date of the last Tally sync, in IST. Overdue days are counted to that date, not to today.
 - A bill is overdue from the day after its due date.
 - Comparison: same period last year, else the average of the previous 3 full months, else "not enough history".
 - A part-month is compared with the same number of days, never with a full month.
@@ -27,11 +27,12 @@ These are the figures that the health score, action cards and dashboard need in 
 | 11 | Payables due in 7 days | Open supplier bills due today to day 6, never added to #10 | Same as #10 | 06, 07 |
 | 12 | Debtor days | Receivables ÷ sales including GST, last 90 days × 90 | Balances reconcile | 05, 06 |
 | 13 | Average days to pay | ₹-weighted average of (a) amounts settled in the last 90 days, at actual days taken, and (b) overdue open bills, at their age today | G1 | 06 |
-| 14 | Stock value | Closing quantity × average cost | G3 | 05, 07 |
+| 14 | Stock value | Closing quantity × average cost, updated after each purchase | G3 | 05, 07 |
 | 15 | Cost of goods sold | Opening stock + net purchases + direct expenses (such as inward freight) − closing stock | G3 | #16, #17 |
-| 16 | Gross profit and margin | Net sales − #15; margin = gross profit ÷ net sales | G3 | 05, 06, 07 |
+| 16 | Gross profit and margin | Net sales − #15; margin = gross profit ÷ net sales. Calculated for the last 90 days (used for ratings) and for the month to date | G3 | 05, 06, 07 |
 | 17 | Stock days | Stock value ÷ cost of goods sold, last 90 days × 90 | G3 | 05 |
-| 18 | Aged stock value | Stock assumed to be held from the latest purchases first; value older than 90 days (electronics) | G3 | 05, 06 |
+| 18a | Stock older than 90 days | Stock assumed to be held from the latest purchases first; value bought more than 90 days ago (electronics). Many of these items may still be selling | G3 | 05, 06 |
+| 18b | Stock not sold in 90 days | Value of items in stock with no sale in the last 90 days | G3 | 05, 06 |
 | 19 | Customer concentration | Top 3 customers' share of net sales, last 90 days | Sales reconcile | 06 |
 | 20 | Supplier concentration | Largest supplier's share of net purchases, last 90 days | Purchases reconcile | 06 |
 | 21 | Expenses by ledger | Indirect expense ledgers by month | Balances reconcile | 06 |
@@ -51,11 +52,13 @@ Calculated once from raw entries on 24 Dec. These are not yet independently chec
 | Payables overdue / due in 7 days | ₹47.1L / ₹5.8L |
 | Debtor days | 62 |
 | Average days to pay | 55 (41 if only paid bills count) |
-| Stock value | about ₹103.5L calculated; Tally's stored figure is ₹100.0L and out of date |
+| Stock value | ₹103.4L calculated; Tally's stored figure is ₹100.0L, last updated for 14 Dec |
+| Stock older than 90 days | ₹26.4L across 18 items |
+| Stock not sold in 90 days | ₹3.3L, 1 item |
 | Gross margin | 9.3% (8.3% with the out-of-date stock figure) |
 | Largest supplier's share | 72% |
 
-The stock figure uses one average cost for the whole period. The spec will calculate it entry by entry, so it may move slightly.
+Stock is valued entry by entry. As a check, the same method gives ₹100.1L for 14 Dec against Tally's ₹100.0L, a 0.1% difference (limit 0.5%).
 
 ## Questions for the accountant
 1. **#15:** should inward freight and other direct expenses count in cost of goods sold? Assumed yes.
