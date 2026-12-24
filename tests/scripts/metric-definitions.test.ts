@@ -241,6 +241,21 @@ describe('r1-metrics.yaml (step 1)', () => {
     }
   });
 
+  it('formula text agrees with the gates, windows and stock-cost rule of each metric', () => {
+    const windowed = /_(mtd|30d|90d)$|^(debtor_days|days_to_pay|top3_customer_share_pct|top_supplier_share_pct)$/;
+    const derived = /^gross_(profit|margin_pct)_/; // null when either part is null, so the parts carry the rule
+    const costed = /^(stock_value|cogs_(mtd|90d)|stock_over_90d|stock_unsold_90d)$/;
+    for (const m of metricsOf(doc)) {
+      const f = dataOf(m).formula as string;
+      const named = sorted([...f.matchAll(/\((G[1-4])\)/g)].map((x) => x[1]));
+      expect([m.name, named]).toEqual([m.name, sorted(EXPECTED[m.name][2])]);
+      if (windowed.test(m.name) && !derived.test(m.name)) {
+        expect([m.name, f]).toEqual([m.name, expect.stringMatching(/start of the books/i)]);
+      }
+      if (costed.test(m.name)) expect([m.name, f]).toEqual([m.name, expect.stringMatching(/no cost basis/i)]);
+    }
+  });
+
   it('lock file holds each code at its version with the independently computed sha', () => {
     expect(sorted(Object.keys(lock))).toEqual(CODES);
     for (const m of metricsOf(doc)) {
@@ -314,6 +329,9 @@ describe('build-definitions.mjs (step 2)', () => {
   it.each([
     ['unknown area "x"', 'cogs_90d', variant((d) => editData(d, 'cogs_90d', (x) => (x.areas = ['stock', 'x'])))],
     ['unknown gate "x"', 'cogs_90d', variant((d) => editData(d, 'cogs_90d', (x) => (x.gates = ['G3', 'x'])))],
+    ['unknown unit "x"', 'cogs_90d', variant((d) => editData(d, 'cogs_90d', (x) => (x.unit = 'x')))],
+    ['unknown data key "x"', 'cogs_90d', variant((d) => editData(d, 'cogs_90d', (x) => (x.x = 1)))],
+    ['version must be a positive integer', 'cogs_90d', variant((d) => editData(d, 'cogs_90d', (x) => (x.version = 0)))],
     ['missing label', 'cogs_90d', variant((d) => editData(d, 'cogs_90d', (x) => delete x.label))],
     ['duplicate code "cogs_90d"', 'cogs_90d', variant((d) => metricsOf(d).push(structuredClone(metricsOf(d)[1])))],
   ])('parseDefinitions fails with %s, naming the code', (message, code, yamlText) => {
