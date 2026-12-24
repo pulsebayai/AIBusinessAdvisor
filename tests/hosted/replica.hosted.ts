@@ -1,7 +1,7 @@
 /**
  * 02 AC-18 (hosted, dev only; `npm run test:hosted` in regression.yml `hosted-checks`), plus the hosted parts of
  * AC-1 (lag p95 over 7 days ≤ 600 s, only with ≥ 1 sample, M-6), AC-6 (source_ms p95 of unchanged runs in 24 h
- * ≤ 500 ms) and AC-12 (no `password`, `host=` or `postgres://` in the replica jobs' cron return messages).
+ * ≤ 2000 ms, spec Amendment A5) and AC-12 (no `password`, `host=` or `postgres://` in the replica jobs' cron return messages).
  * AC-18: the 3 cron jobs exist and are active; the "Nexa live sample" link is `trusted` with last_trusted_at
  * < 20 min old; ≥ 90 % of the scheduled runs over min(24 h, time since the link's first run) are ok/partial.
  * While no live link exists on dev, the live-link checks are reported as SKIPPED with the reason in the test
@@ -90,7 +90,7 @@ describe('replica on dev: the "Nexa live sample" link (AC-18, AC-1, AC-6)', () =
   });
 
   testOrSkip(
-    'AC-6 hosted: source_ms p95 of unchanged runs in 24 h <= 500 ms',
+    'AC-6 hosted: source_ms p95 of unchanged runs in 24 h <= 2000 ms',
     () => live() ?? sourceMsSkipReason(facts()),
     () => {
       expect(sourceMsFindings(facts())).toEqual([]);
