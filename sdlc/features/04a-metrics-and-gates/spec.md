@@ -109,6 +109,7 @@ Existing tests: none edited. Prod smoke: unchanged.
 ## Risks
 - **Figures blank briefly after each data change,** for up to about a minute, while metrics catch up with mapping. Accepted: the alternative is showing a figure whose checks no longer apply.
 - **Thresholds of 90%, 80% and 10% are unproven.** Measure them on real companies before the pilot.
+- **Average-cost method is unsettled.** Averaging after each purchase and averaging over the whole period differ by 0.07% on Nexa. Real Tally books may follow either [Uncertain], and rising or falling prices widen the gap. Step 3 owns the choice; compare with a real company before the pilot.
 - **Nexa cannot prove real accuracy.** Its balances were generated from its own vouchers.
 - **Many real businesses may fail G1** and see no overdue figures. The Data connection screen (04b) must tell them how to fix it in Tally.
 

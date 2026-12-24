@@ -32,6 +32,8 @@ Each would have produced a confident, wrong action card.
 - **There is no last year.** Nexa's books start on 1 Apr 2026, but the PRD rates margin and collections against the same period last year. Real companies split by financial year will hit this too. [Likely]
 - **Real companies may often fail G1.** Step 02's check of the source found a credit period on only about 6% of bill entries, and about 9% with no bill name. [Certain for the counts; Likely for the consequence] Nexa cannot show this.
 
+**Update, 24 Dec, after approval:** the sample feed is fixed. All 40 items now match on dev, so Nexa's stock no longer fails G3 for this reason. Its stock values are generated from its own vouchers, so the match proves the method, not real-world accuracy.
+
 ## Recommendations (approving accepts them)
 1. **Split the work.** **04a** (about 2 weeks): definitions, calculation, gates, audit fixes. **04b** (about 1 week): Data connection screen and consent. 05–07 need only 04a.
 2. **Certification.** Raja approves definitions provisionally, for Nexa only. A practising accountant certifies them before any real business sees a figure. The system enforces the difference.

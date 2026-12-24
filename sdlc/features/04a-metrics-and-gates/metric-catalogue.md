@@ -52,13 +52,13 @@ Calculated once from raw entries on 24 Dec. These are not yet independently chec
 | Payables overdue / due in 7 days | ₹47.1L / ₹5.8L |
 | Debtor days | 62 |
 | Average days to pay | 55 (41 if only paid bills count) |
-| Stock value | ₹103.4L calculated; Tally's stored figure is ₹100.0L, last updated for 14 Dec |
+| Stock value | ₹103.4L calculated; Tally's stored figure is ₹103.5L after the feed fix on 24 Dec (0.07% apart) |
 | Stock older than 90 days | ₹26.4L across 18 items |
 | Stock not sold in 90 days | ₹3.3L, 1 item |
-| Gross margin | 9.3% (8.3% with the out-of-date stock figure) |
+| Gross margin | 9.3% |
 | Largest supplier's share | 72% |
 
-Stock is valued entry by entry. As a check, the same method gives ₹100.1L for 14 Dec against Tally's ₹100.0L, a 0.1% difference (limit 0.5%).
+Stock is valued entry by entry. Before the feed fix, the same method gave ₹100.1L for 14 Dec against Tally's ₹100.0L, a 0.1% difference (limit 0.5%).
 
 ## Questions for the accountant
 1. **#15:** should inward freight and other direct expenses count in cost of goods sold? Assumed yes.
@@ -66,4 +66,5 @@ Stock is valued entry by entry. As a check, the same method gives ₹100.1L for 
 3. **#12:** should debtor days include cash sales? Assumed yes, to match published sector figures. Excluding them raises the result.
 4. **#13:** is it right to leave out open bills that are not yet due? Assumed yes, because new bills would make slow payers look fast.
 5. **#18:** Tally does not record which purchase remaining stock came from, and opening stock has no purchase date. Assumed at least as old as the start of the books.
-6. **#19 and #20:** is 90 days the right period? The old portal used 30 days for customers and 90 for suppliers.
+6. **#14:** should average cost be updated after each purchase, or be one average for the whole period? On Nexa they differ by 0.07%, but the gap grows when purchase prices move.
+7. **#19 and #20:** is 90 days the right period? The old portal used 30 days for customers and 90 for suppliers.
