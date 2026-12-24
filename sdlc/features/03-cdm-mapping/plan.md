@@ -1,5 +1,5 @@
 # Plan: 03 cdm-mapping
-Spec: ./spec.md (approved 2026-12-24, D1–D3; clarifications A1 added after approval) · Intent: ./intent.md (approved 2026-12-24) · Status: draft · Branches: `feat/03-cdm-mapping-db` (PR-1), `feat/03-cdm-mapping-app` (PR-2), `feat/03-cdm-mapping-stock` (PR-3); see Decisions P8 · Needs: schema lock and architecture lock (both held by 02 until its close-out, step 12 of 02's plan)
+Spec: ./spec.md (approved 2026-12-24, D1–D3; clarifications A1 added after approval) · Intent: ./intent.md (approved 2026-12-24) · Status: approved (Raja, 2026-12-24, decision card: "Approve and build it all now") · Branches: `feat/03-cdm-mapping-db` (PR-1), `feat/03-cdm-mapping-app` (PR-2), `feat/03-cdm-mapping-stock` (PR-3); see Decisions P8 · Needs: schema lock and architecture lock (both held by 02 until its close-out, step 12 of 02's plan)
 
 ## Preconditions and what may run before the locks
 02's close-out (Raja's phone check, one green nightly, Raja marks shipped) releases both locks; the orchestrator then moves them to 03 on main in a docs PR (roadmap proposal below). [Certain: CLAUDE.md, roadmap.md]
@@ -166,3 +166,7 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - State: plan ready for Raja; nothing built.
 - Open issues: Raja's items 1, 3, 4 (v8), 8, 9.
 - Next: Raja approves; then tester starts steps 1 and 2.
+
+#### orchestrator · plan approved · 2026-12-24
+- Raja chose "Approve and build it all now": items 1 (roadmap proposal), 3, 4 (v8), 8 and 9 are OK'd as described with the card. Nothing merges or deploys until 02 closes and Raja approves each PR.
+- Next: tester, steps 1 and 2.
