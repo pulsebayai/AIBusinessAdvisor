@@ -301,7 +301,7 @@ New unless marked existing; pgTAP files are in `supabase/tests/`.
 | AC-15 | `06_cdm_fixture_f_test` | pgTAP | 03a |
 | AC-16 | `06_cdm_parsers_test.sql` (the §Numbers table; runs on hosted); `unreadable_*` via variants h and v9 | pgTAP | 03a/03b |
 | AC-17 | `06_cdm_status_test` | pgTAP | 03a |
-| AC-18 | `06_cdm_shape_test` (per-function shape helper as in `05_replica_control_test`; exactly 5 `aiba-*` jobs; runs on hosted); db lint in `test:db` (existing); nightly drift (existing) | pgTAP; hosted, Phase 2 | 03a/03b |
+| AC-18 | `06_cdm_shape_test` (per-function shape helper as in `05_replica_control_test`; the 2 `aiba-cdm-*` jobs by name, exactly 2 with that prefix, and no `aiba-*` job outside the known sets; runs on hosted); db lint in `test:db` (existing); nightly drift (existing) | pgTAP; hosted, Phase 2 | 03a/03b |
 | AC-19 | `06_cdm_perf_test.sql` (F, stub A, stub Y ×20 from `fixtures/perf/source-scale.sql`, idle tick, RPC p95 over 200 calls); `tests/hosted/perf/today_checks_p95.sql` + `tests/hosted/cdm-perf.hosted.ts` | pgTAP; hosted, Phase 2 | 03a/03b |
 | AC-20 | `06_cdm_stock_test` | pgTAP | 03b |
 | AC-21 | `06_cdm_job_test` (31-day-old runs deleted with their link runs, checks and issues; 29-day-old kept) | pgTAP | 03a |
@@ -317,7 +317,7 @@ New unless marked existing; pgTAP files are in `supabase/tests/`.
 
 **Prod smoke.** Nothing new is required: the existing exposure smoke covers AC-4's "only `metrics` exposed". An anon-denial probe for `today_checks`/`data_status` (AC-17) is prod-safe but would need the write guard to allow a second POST, so it is left out (§4). Every other new test writes (rolled back) or needs the dev DB URL.
 
-**Phase 2 (provable only after merge, on dev):** AC-1 hosted lag, AC-8, AC-18 (5 jobs active on dev, empty drift), AC-19 hosted p95, UX-AC-7. The structure parts of `06_cdm_shape_test` and `06_cdm_parsers_test` also run nightly in hosted mode.
+**Phase 2 (provable only after merge, on dev):** AC-1 hosted lag, AC-8, AC-18 (03's 2 jobs active on dev, empty drift), AC-19 hosted p95, UX-AC-7. The structure parts of `06_cdm_shape_test` and `06_cdm_parsers_test` also run nightly in hosted mode.
 
 ### 2. Fixture F
 Stub company F (`5c000000-0000-4000-8000-000000000006`, "Fixture F Traders (stub)", allow-listed; the `stub_company.code` check gains `F`) lives in the new tester file `fixtures/source/fixture-f.sql`, included by `stub-data.sql` with `\ir` (as `source-scale.sql` is). It defines `stub_admin.load_f(p_variant text default 'base')`, which loads base F and then applies exactly one named variant. `reset()` truncates F's rows and never loads them, so 05's exact reader list (A, C, X, Y) stays true. Dates, `synced_at` and amounts are literals; only the one successful `sync_runs` row is relative (reset − 1 h), so `today_checks` can show `passed`. No GSTIN keys, contacts, phone-shaped numbers or emails; names end "(F)". Values use all three forms (string, `{"#text"}`, JSON number); Bharat's CLOSINGBALANCE is absent (= 0).
@@ -411,7 +411,7 @@ S7 tolerance = round(0.005 × 20,157.14, 2) = 100.79. In total there are 10 `sto
 - **Not testable locally:** the cron cadence and the transaction semantics of pg_cron itself (the job rows are asserted, and the command text is executed by hand); Postgres 17; the pooler; real Tally data. These are covered by the nightly lag p95 (AC-1), AC-8, drift and hosted perf on dev.
 
 ### 4. Existing tests that must change (proposals for Raja; none weakened)
-1. `supabase/tests/05_replica_control_test.sql:335` "exactly 3 aiba-* cron jobs" becomes "the 3 replica jobs by name" (D3). `06_cdm_shape_test` asserts exactly 5.
+1. `supabase/tests/05_replica_control_test.sql:335` "exactly 3 aiba-* cron jobs" becomes "the 3 replica jobs by name" (D3). `06_cdm_shape_test` asserts 03's own 2 by name, exactly 2 `aiba-cdm-*` jobs, and that every other `aiba-*` job is one of the 3 replica jobs or starts with `aiba-metrics-` (04 pins those by name in its own test). A stray job still fails, and 04 needs no edit here.
 2. `apps/mobile/src/features/today/TodayRefresh.test.tsx:127`: `calls()` counts every `rpc` call (assertions at lines 184–545), and line 189 expects the last call to be `today_header`. Once a `fresh` poll also fetches `today_checks`, these break. Proposal: count `today_header` calls only, and add a new test that each poll also fetches the checks.
 3. No change needed, by design: the app calls `today_checks` only after a `fresh` or `stale` header. These stay green for that reason (their fixtures are `not_synced`): `apps/mobile/src/features/today/TodayScreen.test.tsx:213–224` ("calls only rpc('today_header')") and `e2e/today.spec.ts:31–35` (AC-3, "data only from rpc(today_header)").
 4. Not proposed: widening `e2e/smoke/write-guard.ts:17` for a second prod probe. pgTAP already proves `anon` cannot call `today_checks`.
@@ -423,7 +423,7 @@ Checked, not affected: `01_schemas_test:20–21`; `02_rls_isolation_test:146, 15
 
 ## Existing code affected
 - `src_tally.purge`, `src_tally.maintain`: bodies replaced by M11 (2 added lines; signatures, owners and grants unchanged).
-- `supabase/tests/05_replica_control_test.sql` asserts "exactly 3 `aiba-*` cron jobs". 03 adds 2 jobs, so that assertion must change to the 3 replica jobs by name, and a 03 test asserts the exact 5. That is a change to an existing test (D3). `TodayRefresh.test.tsx` also changes (D3, §Test strategy 4). No other 02 or 01a test is affected: src_tally gets no new function, policy or grant (the read API lives in `cdm`), `authenticated` still cannot read `app.source_consent` or schema `cdm`, and `today_header` is untouched.
+- `supabase/tests/05_replica_control_test.sql` asserts "exactly 3 `aiba-*` cron jobs". 03 adds 2 jobs, so that assertion must change to the 3 replica jobs by name, and a 03 test pins its own 2 and rejects unknown `aiba-*` jobs (§Test strategy 4). That is a change to an existing test (D3). `TodayRefresh.test.tsx` also changes (D3, §Test strategy 4). No other 02 or 01a test is affected: src_tally gets no new function, policy or grant (the read API lives in `cdm`), `authenticated` still cannot read `app.source_consent` or schema `cdm`, and `today_header` is untouched.
 - `packages/shared/src/database.types.ts` (regenerated), `apps/mobile` Today (designer's section).
 - `scripts/db/source-stub.mjs` and `fixtures/source/stub-data.sql`: the tester adds Fixture F as a stub company (the `stub_company.code` check is extended). The script already allow-lists every `allow_listed` company.
 - New: `tests/hosted/cdm.hosted.ts` (AC-1 hosted, AC-8), and the perf SQL for AC-19 (tester).
@@ -455,7 +455,7 @@ Expand-only. Old app builds call only `today_header`, which is unchanged in sign
 ## Decisions for Raja (approving this spec accepts them)
 - **D1** A late pull on our side (02's "Update delayed") does not hide figures by itself. Only the 48-hour age of the Tally data, an untrusted or disconnected copy, revoked consent, or a failed check hide them. Alternative: also hide when the pull is > 20 min late. That would blank figures during short outages although the data is still correct as of its time.
 - **D2** `cdm.check_issue` keeps ledger and party names and rupee differences for 30 days, for support, and deletes them on revoke or unlink. Alternative: keep counts only, which leaves support unable to say which record failed.
-- **D3** Approve changing two existing tests, neither weakened. (a) `TodayRefresh.test.tsx` counts every server call; it will count `today_header` calls only, and a new test covers the checks call. (b) One 02 test assertion: "exactly 3 `aiba-*` cron jobs" becomes "the 3 replica jobs by name", while a new 03 test asserts exactly 5 jobs. Nothing is weakened overall. Alternative: give 03's jobs a name outside `aiba-*`, which would dodge the test rather than state the new truth.
+- **D3** Approve changing two existing tests, neither weakened. (a) `TodayRefresh.test.tsx` counts every server call; it will count `today_header` calls only, and a new test covers the checks call. (b) One 02 test assertion: "exactly 3 `aiba-*` cron jobs" becomes "the 3 replica jobs by name", while a new 03 test pins its own 2 jobs by name and rejects any unknown `aiba-*` job. Nothing is weakened overall. Alternative: give 03's jobs a name outside `aiba-*`, which would dodge the test rather than state the new truth.
 
 ## Out of scope
 Metric definitions, snapshots, gates G1–G4, the Data connection screen and owner consent RPCs (04). Any change to the Tally sync DB, the source script or 02's allow-list (opening bill details is a later feature). Cross-source links. A mapping-review screen. Alerting support on failures (support reads `check_issue`; an alert channel is R2). Costing methods other than average, compound units, batch or godown valuation. Exposing cdm views to the app.
