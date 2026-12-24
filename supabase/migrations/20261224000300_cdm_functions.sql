@@ -259,6 +259,37 @@ language sql stable security invoker set search_path = '' as $$
    where p_business_id is null or b.id = p_business_id
    order by b.name, b.created_at, b.id $$;
 
+-- ---- Purge (called by src_tally.purge / maintain as replica_writer). ---------------------------------------------------
+-- Deletes every cdm record, published state and check row of one link. Refuses (AIB22) a link that is active and whose
+-- business has open consent and no revoked consent still waiting for its purge (revoke, then re-grant before the next
+-- pull, must still purge; refusing there would fail every business's pull), so replica_writer cannot use it to delete live data. Waits for the link's mapping lock.
+create function cdm.purge_link(p_link_id uuid) returns int language plpgsql security definer set search_path = '' as $$
+declare
+  v_n int := 0;
+  v_k int;
+begin
+  if exists (select from app.source_link l where l.id = p_link_id and l.unlinked_at is null
+               and exists (select from app.source_consent c where c.business_id = l.business_id
+                             and c.source_system = l.source_system and c.revoked_at is null)
+               and not exists (select from app.source_consent c where c.business_id = l.business_id
+                             and c.source_system = l.source_system and c.revoked_at is not null and c.purged_at is null)) then
+    raise exception using errcode = 'AIB22', message = 'cdm purge refused: link active with consent';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('aiba.cdm.link:' || p_link_id::text, 0));
+  delete from cdm.voucher v where v.link_id = p_link_id;           -- cascades voucher_line, bill_allocation
+  get diagnostics v_k = row_count; v_n := v_n + v_k;
+  delete from cdm.bill b where b.link_id = p_link_id;
+  get diagnostics v_k = row_count; v_n := v_n + v_k;
+  delete from cdm.ledger l where l.link_id = p_link_id;
+  get diagnostics v_k = row_count; v_n := v_n + v_k;
+  -- 03b adds: delete from cdm.item i where i.link_id = p_link_id;   (stock_movement cascades from voucher)
+  delete from cdm.check_issue i where i.link_id = p_link_id;       -- names and rupee differences
+  delete from cdm.area_check c where c.link_id = p_link_id;
+  delete from app.area_result r where r.link_id = p_link_id;
+  delete from app.mapping_state s where s.link_id = p_link_id;
+  return v_n;
+end $$;
+
 -- ---- Prune (daily cron). -----------------------------------------------------------------------------------------------
 create function cdm.maintain() returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -1089,7 +1120,7 @@ revoke execute on function cdm.tally_text(jsonb), cdm.parse_amount(text), cdm.pa
   cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src_ledger_lines(uuid), cdm.src_inventory_lines(uuid),
   cdm.src_pull_finished_at(bigint, uuid), cdm.src_fingerprint(uuid),
   cdm.classify_groups(uuid), cdm.classify_voucher_types(uuid), app.consent_open(uuid),
-  app.area_status(uuid, timestamptz), metrics.data_status(uuid), metrics.today_checks(uuid),
+  app.area_status(uuid, timestamptz), metrics.data_status(uuid), metrics.today_checks(uuid), cdm.purge_link(uuid),
   cdm.maintain(), cdm.map_link(bigint, uuid, text), cdm.run_mapping(text, boolean)
   from public, anon, authenticated, service_role;
 grant create on schema cdm to cdm_mapper, replica_writer;     -- CREATE is needed only at ALTER OWNER time (02)
@@ -1101,6 +1132,7 @@ alter function cdm.src_pull_finished_at(bigint, uuid) owner to replica_writer;
 alter function cdm.src_fingerprint(uuid) owner to replica_writer;
 alter function cdm.classify_groups(uuid) owner to cdm_mapper;
 alter function cdm.classify_voucher_types(uuid) owner to cdm_mapper;
+alter function cdm.purge_link(uuid) owner to cdm_mapper;
 alter function cdm.maintain() owner to cdm_mapper;
 alter function cdm.map_link(bigint, uuid, text) owner to cdm_mapper;
 alter function cdm.run_mapping(text, boolean) owner to cdm_mapper;
@@ -1114,6 +1146,8 @@ grant execute on function cdm.src_masters(uuid), cdm.src_vouchers(uuid), cdm.src
 grant execute on function app.consent_open(uuid) to authenticated, cdm_mapper;          -- owner postgres
 grant execute on function app.area_status(uuid, timestamptz) to authenticated;          -- owner postgres; 04 adds metrics_job
 grant execute on function metrics.data_status(uuid), metrics.today_checks(uuid) to authenticated;
+grant usage on schema cdm to replica_writer;                    -- to call purge_link only; no cdm table privilege
+grant execute on function cdm.purge_link(uuid) to replica_writer, postgres;
 grant execute on function cdm.run_mapping(text, boolean), cdm.maintain() to postgres;
 
 -- ---- Cron (UTC) -----------------------------------------------------------------------------------------------------------
