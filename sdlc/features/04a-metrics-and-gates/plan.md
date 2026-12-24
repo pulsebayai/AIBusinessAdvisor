@@ -64,8 +64,8 @@ metrics.maintain() returns void
 Per step: the tester commits failing tests and logs the reason they fail; the builder makes them pass; the verifier runs the proof. Failed checks are re-run alone while fixing. **All 6 commands** (`lint`, `typecheck`, `test`, `test:db`, `test:e2e`, `build`) run once on the step's last commit. At most 3 builder attempts, then `Blocked - needs <role>`.
 
 ### PR-A: definitions
-- [ ] 1. **Definitions file** (0.5 d). Tests: `metric-definitions.test.ts` checks that the YAML parses, has the Ossie 0.1.1 shape, contains exactly the codes in spec §Formulas, and that each entry has label, unit, plain-language formula, areas, gates and version. *Fails first:* file missing. Build: `r1-metrics.yaml`; our own fields sit in Ossie's extension block. Proof: `npx jest tests/scripts/metric-definitions`.
-- [ ] 2. **Generator** (1 d). Tests: the same input gives byte-identical SQL; a changed formula without a new version fails (AC-1); an unknown area or gate, a duplicate code and a missing label each fail with a clear message; quotes in labels are escaped. *Fails first:* script missing. Build: `build-definitions.mjs [--check <file>]`, which writes definitions, `definition_sha` and one `provisional` certification per metric with reference `OWNER-1`. Proof: as step 1, then the 6 commands. **Open PR-A.**
+- [x] 1. **Definitions file** (0.5 d). Tests: `metric-definitions.test.ts` checks that the YAML parses, has the Ossie 0.1.1 shape, contains exactly the codes in spec §Formulas, and that each entry has label, unit, plain-language formula, areas, gates and version. *Fails first:* file missing. Build: `r1-metrics.yaml`; our own fields sit in Ossie's extension block. Proof: `npx jest tests/scripts/metric-definitions`.
+- [x] 2. **Generator** (1 d). Tests: the same input gives byte-identical SQL; a changed formula without a new version fails (AC-1); an unknown area or gate, a duplicate code and a missing label each fail with a clear message; quotes in labels are escaped. *Fails first:* script missing. Build: `build-definitions.mjs [--check <file>]`, which writes definitions, `definition_sha` and one `provisional` certification per metric with reference `OWNER-1`. Proof: as step 1, then the 6 commands. **Open PR-A.**
 
 ### PR-B: tables and calculations (after step 3)
 - [ ] 3. **Recheck the contract** (0.25 d, architect). Compare step 3's merged migrations with spec §Input contract and M1's grants. Any difference becomes a spec amendment for Raja before step 4. Proof: M1 applies on the merged migrations with `supabase db reset --local`.
@@ -124,3 +124,10 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - State: reviewed. [Certain] M1's hiding rules, access, isolation and purge are sound. [Uncertain] Step 3's build plan did not exist yet, so step 3 of this plan rechecks its merged SQL.
 - Checked: M1, its rollback and M1 again on a scratch Postgres 16 with a non-superuser owner; the rollback leaves nothing behind.
 - Next: Raja's approval.
+#### builder · steps 1-2 (PR-A definitions and generator) · 2026-12-24
+- Read: CLAUDE.md, spec (Rules, Formulas, Gates, A1), catalogue, plan, `tests/scripts/metric-definitions.test.ts`, fixtures.
+- Produced: `packages/metrics/r1-metrics.yaml` (35 metrics), `packages/metrics/definitions.lock.json` (via `--lock`), `scripts/metrics/build-definitions.mjs`. Commit feea778. No migration (no schema lock).
+- State: `npx jest tests/scripts/metric-definitions` 16/16 pass; `npx eslint scripts/metrics` clean. Full suite not run by the builder (orchestrator runs it).
+- Assumptions: general rules (as-of date, excluded vouchers, GST, rounding, comparison, gates) sit in the model `description`, which is not part of any `definition_sha`; per-metric formulas repeat the window, `before_books`, `no_cost_basis` and gate rules. The generator also rejects unknown `data` keys and any expression other than the fixed read of `metric_snapshot`.
+- Open: does `before_books` apply to `stock_over_90d` and `stock_unsold_90d` (they use a 90-day movement window)? Formulas say nothing either way; architect to decide before step 8.
+- Next: orchestrator runs the 6 commands, then open PR-A.
