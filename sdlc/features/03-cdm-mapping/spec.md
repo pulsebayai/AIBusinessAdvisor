@@ -243,6 +243,7 @@ Architect, 2026-12-24: the plan's open items O1–O4, checked against 02's landi
   - A `retry` link stores `AIB21` in `mapping_link_run.error_sqlstate` and in `mapping_state.last_error_sqlstate`.
   - A `skipped` run has `finished_at` set.
   - A link that failed less than 5 minutes ago is left alone completely: no mapping and no refresh (unless forced).
+- **A1-10 A link that vanishes mid-run.** If `app.source_link` has no active row for the link when `map_link` reads it, `map_link` returns `busy` and writes nothing. Raising there would roll back every other link mapped in the same run.
 
 ## API / interfaces
 - **Exposed (Data API, `metrics`):** `metrics.today_checks(p_business_id uuid default null)` → `(business_id, checks_status, reason, areas_checking, as_of)`, one row per member business, same order as `today_header`. `checks_status`: `passed` (all 7 usable) · `partial` (≥ 1 usable and ≥ 1 not) · `being_checked` (none usable, ≥ 1 being checked) · `none` (all `no_data`). `reason` = the highest-ranked reason among the areas that are not usable (null when `passed`). `areas_checking text[]` = the areas not usable, in the order sales, purchases, party_balances, bills, cash_bank, other, stock; empty unless `partial`. `as_of` = `mapped_as_of`. Also `metrics.data_status(p_business_id uuid default null)` → `(business_id, area, status, reason, as_of)`, one row per area (for 04's Data connection screen; the 03 app may ignore it).
