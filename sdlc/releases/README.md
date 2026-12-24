@@ -31,6 +31,8 @@ GitHub Environments, each restricted to deployment branch `main`, use the same n
 
 Repository variables: `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL`, `REGRESSION_ASSIGNEE` (and `DEPLOY_DEV_DRY_RUN` only for the first deploy: repository variable or env `dev` variable; read by `migrate` only). `SENTRY_DSN` must be a repository **variable**, not a secret: workflows read it as `vars.SENTRY_DSN`, and a secret of that name is invisible there (A12; `full` preflight refuses an empty DSN). `REGRESSION_ASSIGNEE` (Raja's GitHub login) must be a repository **variable**, not a secret and not an environment variable: `notify` binds to no environment and reads `vars.REGRESSION_ASSIGNEE`. `full` and `smoke` preflight refuse an empty value; if `notify` still cannot assign, it opens the issue unassigned and fails (A14). Branch protection on `main` requires `ci-gate`. `preflight` refuses a target whose variables are missing and lists the missing names.
 
+The EAS `development` environment must hold `EXPO_PUBLIC_SUPABASE_URL` (`https://<dev ref>.supabase.co`), `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`), `EXPO_PUBLIC_APP_ENV=dev` and `EXPO_PUBLIC_SENTRY_DSN` (https) as Plain text or Sensitive (not Secret, which builds cannot read). `deploy-dev` checks them before every `eas update` and fails naming the variable (A17).
+
 ## Prod smoke how-to
 After a prod deploy (Stage 5b, Raja's approval):
 1. Actions → `regression.yml` → Run workflow on `main` with `target = prod`, `mode = smoke`, `canary = false`. Agents cannot dispatch a non-dev target (production gate class 7); Raja runs it.
