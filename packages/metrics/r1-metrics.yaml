@@ -13,7 +13,8 @@ semantic_model:
       Rules for every metric:
       (1) The as-of date is the date of the last Tally sync, in Indian time, not today; overdue days are
       counted to that date.
-      (2) Only posted vouchers count; cancelled, optional and deleted vouchers are left out.
+      (2) Cancelled, optional and deleted vouchers are left out. Ledger figures count only vouchers that
+      post to ledgers; stock figures also count stock-only vouchers, such as delivery and receipt notes.
       The start of the books is the date of the earliest posted voucher.
       (3) Sales, purchases and margin exclude GST. Receivables, payables, debtor days and days to pay
       include GST, because bills do.
@@ -380,7 +381,7 @@ semantic_model:
                 "version": 1,
                 "label": "Debtor days",
                 "unit": "days",
-                "formula": "Receivables on the as-of date ÷ sales including GST over the period × 90. Sales including GST = debits less credits on the customer, cash and bank entries of Sales and Credit Note vouchers, so cash sales count and credit notes reduce it. Period: exactly 90 days, the as-of date and the 89 days before it. No value if sales including GST are zero or negative, if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "formula": "Receivables on the as-of date ÷ sales including GST over the period × 90. Sales including GST = debits less credits on the party, cash and bank entries of Sales and Credit Note vouchers, so cash sales count and credit notes reduce it. The party need not be recorded as a customer. Period: exactly 90 days, the as-of date and the 89 days before it. No value if sales including GST are zero or negative, if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
                 "areas": ["sales", "party_balances"],
                 "gates": []
               }

@@ -135,3 +135,9 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - Read: amended Entry JSON (plan) and `before_books` (spec §Formulas). Produced: generator adds `rules` (model description, required); `stock_over_90d`/`stock_unsold_90d` formulas gain the `before_books` sentence; lock regenerated from `{}` (all v1). Commit: see `build:` commit on this branch.
 - State: `npx jest tests/scripts/metric-definitions` 18/18; `npx eslint scripts/metrics` clean. Resolved: the earlier open question (`before_books` applies to both stock metrics) and the hash assumption (shared rules are now in every `definition_sha`).
 - Next: orchestrator runs the 6 commands, then PR-A.
+#### reviewer · PR-A · 2026-12-24
+- 2 Important (shared rule 2 wrongly excluded stock-only vouchers; `debtor_days` said customer where the spec says party) and 3 Nits. Both Important and Nit 3 fixed; Nit 4 fixed except the `--lock` command line, which is covered through `updateLock` only.
+- For PR-B: compare `definition_sha`, never `definition::text`, because Postgres reorders JSON keys.
+- The orchestrator applied these fixes itself, in separate `test:` and `build:` commits. The tests were shown to fail on a planted fault.
+- State: lint, typecheck, 1,385 unit tests and build passed before these fixes; the changed test file was rerun after them. Database and browser suites run in CI.
+- Next: Raja merges PR-A; step 3 (contract recheck) starts when step 3's migrations are on main.
