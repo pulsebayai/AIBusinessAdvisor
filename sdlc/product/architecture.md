@@ -1,5 +1,5 @@
 # Architecture: AI Business Advisor
-Status: approved · Updated: 2026-12-23 (02 tally replica, architecture lock)
+Status: approved · Updated: 2026-12-24 (02 closed; architecture lock passes to 03)
 
 ## Stack
 - **Mobile app:** Expo (React Native) + TypeScript, Expo Router. Reason: Android + iOS, native push with action buttons (FR-141), which iOS web push does not offer.
