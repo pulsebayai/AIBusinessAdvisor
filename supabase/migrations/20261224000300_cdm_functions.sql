@@ -293,7 +293,8 @@ end $$;
 -- ---- Prune (daily cron). -----------------------------------------------------------------------------------------------
 create function cdm.maintain() returns void language plpgsql security definer set search_path = '' as $$
 begin
-  delete from cdm.mapping_run r where r.started_at < now() - interval '30 days';   -- cascades link runs, checks, issues
+  delete from cdm.mapping_run r where r.started_at < now() - interval '30 days'     -- cascades link runs, checks, issues
+     and not exists (select from app.mapping_state m where m.published_run_id = r.id);   -- A1-13
 end $$;
 
 -- ---- Part 2 (bodies per spec §Mapping job). ------------------------------------------------------------------------------
@@ -346,9 +347,10 @@ begin
     end if;
 
     -- 2. R0: the replica state every read below must come from (checked again by the guard, step 7).
+    -- No replica_state row (a purge has just committed): busy, nothing written, as A1-10 (A1-12(d)).
     select s.last_run_id, s.trusted_as_of into v_r0_run, v_r0_as_of from app.replica_state s where s.link_id = p_link_id;
     if not found then
-      raise exception using errcode = 'AIB21', message = 'replica state gone';
+      return 'busy';
     end if;
 
     -- 3. Load the copy (non-deleted masters; all vouchers; lines) and its classification into this call's temp tables.
@@ -960,7 +962,8 @@ begin
     end if;
 
     -- 8. Publish the answers. area_check: one row per (area, check code) a built check can reach, also with 0
-    -- subjects (A1-3); check_issue: at most 200 per area and check code, largest |difference| first, then by name.
+    -- subjects (A1-3); check_issue: at most 200 per area and check code, fail rows first, then warn, then info (A1-13);
+    -- inside each, largest |difference| first, then by name.
     execute format($q$insert into cdm.area_check (run_id, link_id, business_id, area, check_code, formula_version, passed,
         checked_count, failed_count, abs_difference)
       select $1, $2, $3, p.area, p.code, p.code || '.v1', coalesce(f.failed, 0) = 0, coalesce(s.checked, 0),
@@ -983,7 +986,8 @@ begin
       select $1, $2, $3, i.area, i.check_code, i.severity, i.issue_code, i.subject_kind, i.subject_record_id, i.subject_name,
              i.expected, i.actual, i.difference, coalesce(i.detail, '{}'::jsonb)
         from (select x.*, row_number() over (partition by x.area, x.check_code
-                                             order by abs(x.difference) desc nulls last, x.subject_name, x.subject_key) as rn
+                                             order by case x.severity when 'fail' then 1 when 'warn' then 2 else 3 end,
+                                                      abs(x.difference) desc nulls last, x.subject_name, x.subject_key) as rn
                 from %1$s.aiba_cdm_issue x) i
        where i.rn <= 200$q$, v_tmp)
       using p_run_id, p_link_id, v_business;
@@ -1023,10 +1027,17 @@ begin
     values (p_run_id, p_link_id, v_business, 'mapped', p_cause, null, v_version, v_r0_run, v_r0_as_of, v_ins, v_upd, v_del,
         v_passed, ceil(extract(epoch from v_end - v_t0) * 1000)::int, v_lag, v_end);
     return 'mapped';
-  exception when others then
-    -- steps 3-9 are rolled back; AIB21 = the replica moved (retry at once), anything else = failed (retry after 5 min)
-    get stacked diagnostics v_state = returned_sqlstate;
-    v_status := case when v_state = 'AIB21' then 'retry' else 'failed' end;
+  exception
+    when query_canceled then
+      -- A1-12(c): statement_timeout (57014; `others` does not catch it). Steps 3-9 and every setting changed inside
+      -- this block (plan_cache_mode) are rolled back with the subtransaction; the link fails (5-minute wait) and
+      -- run_mapping starts no further link. The timer fires once per statement, so the bookkeeping below can finish.
+      get stacked diagnostics v_state = returned_sqlstate;
+      v_status := 'failed';
+    when others then
+      -- steps 3-9 are rolled back; AIB21 = the replica moved (retry at once), anything else = failed (retry after 5 min)
+      get stacked diagnostics v_state = returned_sqlstate;
+      v_status := case when v_state = 'AIB21' then 'retry' else 'failed' end;
   end;
 
   -- Bookkeeping outside the rolled-back work: the published fields and seen_replica_run_id stay.
@@ -1057,6 +1068,7 @@ declare
   v_failed int := 0;
   v_status text;
   v_state text;
+  v_budget_ms int;
 begin
   begin
     -- 1. One run at a time.
@@ -1065,7 +1077,7 @@ begin
       return 'skipped';
     end if;
 
-    -- 2. Eligible links in id order; first matching cause. A link that failed < 5 min ago is left alone (unless forced).
+    -- 2. Eligible links, oldest attempt first; first matching cause. A link that failed < 5 min ago is left alone (unless forced).
     for v_l in
       select l.id, l.source_company_id, s.last_run_id, s.trusted_as_of, m.link_id as m_link, m.published_run_id,
              m.published_version, m.last_status, m.last_attempt_at, m.seen_replica_run_id, m.src_fingerprint
@@ -1074,7 +1086,7 @@ begin
         left join app.mapping_state m on m.link_id = l.id
        where l.unlinked_at is null and l.source_system = 'tally' and s.last_trusted_at is not null
          and coalesce(app.consent_open(l.business_id), false)
-       order by l.id
+       order by m.last_attempt_at nulls first, l.id          -- A1-12(b): a slow or failing link cannot hold back the rest
     loop
       v_cause := null;
       if p_force then
@@ -1108,12 +1120,19 @@ begin
       return 'idle';
     end if;
     insert into cdm.mapping_run (trigger, started_at, status) values (p_trigger, v_started, 'running') returning id into v_run;
+    -- A1-12(a): no new link once the budget since the run began is spent (forced runs: no limit); the links left
+    -- over stay due (causes come from state) and the next tick takes them.
+    v_budget_ms := coalesce(nullif(current_setting('aiba.cdm_run_budget_ms', true), '')::int, 30000);
     for i in 1 .. cardinality(v_due) loop
+      exit when not p_force and clock_timestamp() - v_started >= make_interval(secs => v_budget_ms / 1000.0);
       v_res := cdm.map_link(v_run, v_due[i], v_causes[i]);
       if v_res = 'mapped' then
         v_mapped := v_mapped + 1;
       elsif v_res = 'failed' then
         v_failed := v_failed + 1;
+        -- A1-12(c): a link cancelled by statement_timeout (57014) ends the run: no further link is started.
+        exit when exists (select from app.mapping_state m
+                           where m.link_id = v_due[i] and m.last_run_id = v_run and m.last_error_sqlstate = '57014');
       end if;
     end loop;
     v_status := case when v_mapped = cardinality(v_due) then 'ok'
@@ -1122,7 +1141,9 @@ begin
     update cdm.mapping_run r set status = v_status, finished_at = clock_timestamp() where r.id = v_run;
     return v_status;
   exception when others then
-    -- outer handler: the run's work is rolled back; record a failed run with the SQLSTATE only, never re-raise
+    -- outer handler: the run's work is rolled back; record a failed run with the SQLSTATE only, never re-raise.
+    -- query_canceled (57014) is not caught here (`others` excludes it): a cancel outside map_link ends the statement
+    -- and pg_cron records it; the next tick starts afresh.
     get stacked diagnostics v_state = returned_sqlstate;
     begin
       insert into cdm.mapping_run (trigger, started_at, finished_at, status, error_sqlstate)
