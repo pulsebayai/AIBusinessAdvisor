@@ -1583,3 +1583,58 @@ describe('A14 R3 (behaviour): the notify step in bash with a fake gh', () => {
     expect(r.calls).toEqual([]);
   });
 });
+
+// ================================================================== A17 R8: EAS development env check before eas update
+describe('A17 R8: deploy-dev app job checks the EAS development env before eas update', () => {
+  const STEP = 'Check EAS development env (A17)';
+  const RUN = /^eas env:exec development "node \.\.\/\.\.\/scripts\/hosted\/check-eas-env\.mjs --expected-ref \$SUPABASE_REF" --non-interactive$/;
+  const app = () => load('deploy-dev.yml').jobs?.app;
+
+  test('the step exists once, after expo/expo-github-action@v8 and before the eas update step', () => {
+    const steps = stepsOf(app());
+    const at = steps.findIndex((s) => s.name === STEP);
+    const expoAt = steps.findIndex((s) => s.uses === 'expo/expo-github-action@v8');
+    const updateAt = steps.findIndex((s) => /\beas update\b/.test(s.run ?? ''));
+    expect(steps.filter((s) => s.name === STEP)).toHaveLength(1);
+    expect(expoAt).toBeGreaterThanOrEqual(0);
+    expect(updateAt).toBeGreaterThanOrEqual(0);
+    expect(at).toBeGreaterThan(expoAt);
+    expect(at).toBeLessThan(updateAt);
+  });
+
+  test('working-directory apps/mobile; exact run line; env.SUPABASE_REF is vars.SUPABASE_REF', () => {
+    const step = stepsOf(app()).find((s) => s.name === STEP) as (Step & { 'working-directory'?: unknown }) | undefined;
+    expect(step).toBeDefined();
+    expect(step?.['working-directory']).toBe('apps/mobile');
+    expect(String(step?.run ?? '').trim()).toMatch(RUN);
+    expect(step?.env?.SUPABASE_REF).toBe('${{ vars.SUPABASE_REF }}');
+    expect(step?.if).toBeUndefined();
+  });
+
+  test('no env map in the workflow, the app job or any of its steps has an EXPO_PUBLIC_* key', () => {
+    const w = load('deploy-dev.yml');
+    const maps: [string, Record<string, unknown> | undefined][] = [
+      ['workflow', w.env],
+      ['job app', w.jobs?.app?.env],
+      ...stepsOf(w.jobs?.app).map((s, i): [string, Record<string, unknown> | undefined] => [`app step ${i} ${s.name ?? s.uses ?? ''}`, s.env]),
+    ];
+    const offending = maps.flatMap(([where, env]) => Object.keys(env ?? {}).filter((k) => k.startsWith('EXPO_PUBLIC_')).map((k) => `${where}: ${k}`));
+    expect(offending).toEqual([]);
+  });
+
+  test('eas env:exec appears in that step only, in no other step or workflow', () => {
+    const hits: string[] = [];
+    for (const file of readdirSync(WF).filter((f) => /\.ya?ml$/.test(f))) {
+      const w = load(file);
+      for (const [jobName, j] of Object.entries(w.jobs ?? {})) {
+        for (const s of stepsOf(j)) {
+          if (/env:exec/.test(JSON.stringify(s))) hits.push(`${file}:${jobName}:${s.name ?? s.uses ?? ''}`);
+        }
+      }
+      // nothing outside steps either (e.g. a job-level or workflow-level value)
+      const outside = JSON.stringify({ ...w, jobs: Object.fromEntries(Object.entries(w.jobs ?? {}).map(([n, j]) => [n, { ...j, steps: [] }])) });
+      if (/env:exec/.test(outside)) hits.push(`${file}: outside steps`);
+    }
+    expect(hits).toEqual([`deploy-dev.yml:app:${STEP}`]);
+  });
+});

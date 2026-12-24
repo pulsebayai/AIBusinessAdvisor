@@ -67,7 +67,7 @@ export function OtpScreen({ email, onChangeEmail }: OtpScreenProps) {
       return true;
     } catch (e) {
       const kind = classifyAuthError(e);
-      setProblem(authErrorView(kind));
+      setProblem(authErrorView(kind, action === 'verify' ? 'verify' : 'send'));
       if (action === 'verify' && (kind === 'wrong' || kind === 'expired' || kind === 'wrong_or_expired')) {
         setCode('');
         inputRef.current?.focus();

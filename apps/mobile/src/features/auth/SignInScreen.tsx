@@ -56,7 +56,7 @@ export function SignInScreen({ initialEmail = '', onCodeSent, notice = null }: S
       );
     } catch (e) {
       setSending(false);
-      setProblem(authErrorView(classifyAuthError(e)));
+      setProblem(authErrorView(classifyAuthError(e), 'send'));
       return;
     }
     setSending(false);

@@ -2,7 +2,7 @@
   "name": "@aiba/mobile",
   "private": true,
   "version": "0.0.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
