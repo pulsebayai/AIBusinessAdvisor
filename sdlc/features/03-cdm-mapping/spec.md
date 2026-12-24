@@ -1,5 +1,5 @@
 # Spec: CDM mapping (03)
-Intent: ./intent.md (approved 2026-12-24) · Status: draft · Authors: sdlc-architect, sdlc-designer, sdlc-tester; merged by the orchestrator, 2026-12-24
+Intent: ./intent.md (approved 2026-12-24) · Status: approved (Raja, 2026-12-24, decision card: "Approve the spec"; accepts D1–D3) · Authors: sdlc-architect, sdlc-designer, sdlc-tester; merged by the orchestrator, 2026-12-24
 Needs the schema lock and the architecture lock (both held by 02 until its close-out); no migration before then. Exact SQL is in `./design/` and is part of this spec: `m8`–`m11` (03a), `m12` (03b). All five files apply in order on top of the 7 existing migrations on a scratch Postgres 16 with stand-ins for auth, vault and cron. Checked there: the parsers and classification, status precedence and the 48-hour boundary, member-only reads, the purge as `replica_writer` (including the cascade to a 04-style table), and `cdm.item_valuation`, which reproduces the average, quantity and value in Tally's own worked example. [Certain] Not tested: pg_cron itself, the pooler, Postgres 17. `cdm.map_link` and `cdm.run_mapping` are specified step by step, not as SQL.
 
 ## Merge decisions (orchestrator)
