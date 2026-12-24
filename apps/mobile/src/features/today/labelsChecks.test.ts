@@ -33,7 +33,7 @@
  * (TS transpiled with the repo's `typescript`, as formatAsOf.test.ts does), with a guard that
  * the child really ran in that zone. Fixed `now` values only.
  */
-import type { TodayChecks } from '@aiba/shared';
+import { toTodayChecks, type TodayChecks, type TodayChecksRow } from '@aiba/shared';
 
 import { copy } from '../../copy';
 import { freshnessLine } from './labels';
@@ -460,6 +460,123 @@ describe('A1-8 which time {when} shows (header and checks as_of differ)', () => 
       text: `Tally synced ${WHEN} · Some figures being checked`,
       spoken: `Tally synced ${WHEN_SPOKEN}. Some figures being checked.`,
     });
+  });
+});
+
+// ---- A1-15 Today line hardening (PR-2 review) -----------------------------------------------
+// Spec §Clarifications A1-15: (1) an `areas_checking` that is not a list reads "Some";
+// (2) repeated keys count once; (3) a checks `as_of` that is present but not a valid time makes
+// the whole checks answer count as missing (row 9 when fresh, row 6 when stale); only a null
+// falls back to the header's time (A1-8, pinned above).
+
+describe('A1-15 {Areas}: an areas_checking that is not a list reads "Some"', () => {
+  // Values the server should never send, cast past the type (a broken or changed API).
+  const notLists: [string, unknown][] = [
+    ['an object { 0: "stock" }', { 0: 'stock' }],
+    ['an array-like { 0: "stock", length: 1 }', { 0: 'stock', length: 1 }],
+    ['a 2-character string "st"', 'st'],
+    ['a string "stock"', 'stock'],
+    ['a Postgres array literal "{stock}"', '{stock}'],
+    ['a number 7', 7],
+    ['null (past the mapper)', null],
+    ['undefined (past the mapper)', undefined],
+    ['true', true],
+  ];
+
+  it.each(notLists)('freshnessLine: fresh + partial with areasChecking = %s → "Some figures being checked"', (_name, value) => {
+    const checks = { ...chk('partial', 'not_built'), areasChecking: value } as unknown as TodayChecks;
+    expectLine(run({ checks }), {
+      state: 'partial',
+      text: `Tally synced ${WHEN} · Some figures being checked`,
+      spoken: `Tally synced ${WHEN_SPOKEN}. Some figures being checked.`,
+    });
+  });
+
+  it.each(notLists)('row → toTodayChecks → freshnessLine: areas_checking = %s → "Some figures being checked"', (_name, value) => {
+    const checks = toTodayChecks({
+      business_id: NEXA_ID,
+      checks_status: 'partial',
+      reason: 'not_built',
+      areas_checking: value,
+      as_of: AS_OF,
+    } as unknown as TodayChecksRow);
+    expectLine(run({ checks }), {
+      state: 'partial',
+      text: `Tally synced ${WHEN} · Some figures being checked`,
+      spoken: `Tally synced ${WHEN_SPOKEN}. Some figures being checked.`,
+    });
+  });
+});
+
+describe('A1-15 {Areas}: repeated keys count once', () => {
+  const expectAreas = (areas: string[], word: string) => {
+    const p = run({ checks: chk('partial', 'not_built', areas) });
+    expect(p.state).toBe('partial');
+    expect(p.text).toBe(`Tally synced ${WHEN} · ${word} figures being checked`);
+    expect(spokenOf(p)).toBe(`Tally synced ${WHEN_SPOKEN}. ${word} figures being checked.`);
+  };
+
+  it.each<[string[], string]>([
+    [['stock', 'stock'], 'Stock'],
+    [['bills', 'bills', 'bills'], 'Bill'],
+    [['party_balances', 'party_balances'], 'Customer and supplier'],
+    [['cash_bank', 'cash_bank'], 'Cash and bank'],
+    [['bills', 'stock', 'stock'], 'Bill and stock'],
+    [['stock', 'bills', 'stock', 'bills'], 'Bill and stock'],
+    [['sales', 'purchases', 'sales'], 'Sales and purchase'],
+    [['sales', 'party_balances', 'party_balances'], 'Some'],
+    [['sales', 'sales', 'purchases', 'bills'], 'Some'],
+    [['stock', 'ledgers', 'ledgers'], 'Some'],
+    [['ledgers', 'ledgers'], 'Some'],
+  ])('%j → "%s figures being checked"', (areas, word) => {
+    expectAreas(areas, word);
+  });
+});
+
+describe('A1-15 a checks as_of that is present but not a valid time → checks count as missing', () => {
+  const BAD: string[] = ['not a time', '', '2026-12-22T25:61:00Z', 'yesterday'];
+
+  // Every checks answer that would otherwise claim something (rows 3, 5, 7, 8, 9).
+  const ANSWERS: [string, (asOf: string) => TodayChecks][] = [
+    ['passed', (a) => chk('passed', null, [], a)],
+    ['partial [stock]', (a) => chk('partial', 'not_built', ['stock'], a)],
+    ['being_checked/replica_untrusted', (a) => chk('being_checked', 'replica_untrusted', [], a)],
+    ['being_checked/too_old', (a) => chk('being_checked', 'too_old', [], a)],
+    ['partial/too_old', (a) => chk('partial', 'too_old', ['stock'], a)],
+    ['none/not_yet_mapped', (a) => chk('none', 'not_yet_mapped', [], a)],
+    ['none/no_link', (a) => chk('none', 'no_link', [], a)],
+  ];
+
+  const cases = BAD.flatMap((bad) => ANSWERS.map(([name, make]) => [name, bad, make(bad)] as const));
+
+  it.each(cases)('fresh + %s with as_of %j → row 9 F1 (no claim about checks)', (_name, _bad, checks) => {
+    expectLine(run({ checks }), L.F1);
+  });
+
+  it.each(cases)('stale + %s with as_of %j → row 6 F2 (no suffix of its own)', (_name, _bad, checks) => {
+    expectLine(run({ status: 'stale', checks }), L.F2);
+  });
+
+  it.each(cases)('fresh + couldntRefresh + %s with as_of %j → row 4 F4', (_name, _bad, checks) => {
+    expectLine(run({ couldntRefresh: true, checks }), L.F4);
+  });
+
+  it('the same answers with as_of null still fall back to the header\'s time (A1-8, unchanged)', () => {
+    expectLine(run({ checks: chk('passed', null, [], null) }), L.F1plus);
+    expectLine(run({ checks: chk('partial', 'not_built', ['stock'], null) }), L.F5);
+    expectLine(run({ checks: chk('being_checked', 'too_old', [], null) }), L.F7);
+    expectLine(run({ checks: chk('being_checked', 'replica_untrusted', [], null) }), L.F6);
+  });
+
+  it('row → toTodayChecks → freshnessLine: passed with as_of "not a time" → F1', () => {
+    const checks = toTodayChecks({
+      business_id: NEXA_ID,
+      checks_status: 'passed',
+      reason: null,
+      areas_checking: [],
+      as_of: 'not a time',
+    });
+    expectLine(run({ checks }), L.F1);
   });
 });
 

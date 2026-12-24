@@ -42,7 +42,7 @@ const STATES: Record<Shown, { header: Header; checks: Checks; words: string; spo
   },
   F6: {
     header: { status: 'fresh', asOf: AS_OF_9PM },
-    checks: { status: 'being_checked', reason: 'checks_failed', areas: [] },
+    checks: { status: 'being_checked', reason: 'check_failed', areas: [] },
     words: `${WHEN} · Figures being checked`,
     spoken: `${WHEN_SPOKEN}. Figures being checked.`,
     icon: CLOCK,

@@ -323,7 +323,7 @@ describe('UX-AC-1–3 the line uses the checks', () => {
   });
 
   it('UX-AC-3 fresh + being_checked → ◷ "… · Figures being checked"', async () => {
-    checksAnswer = answer(ok([checksRow('being_checked', { reason: 'checks_failed' })]));
+    checksAnswer = answer(ok([checksRow('being_checked', { reason: 'check_failed' })]));
     await renderToday();
     expect(screen.getByText(F6)).toBeOnTheScreen();
     expectIcon(F6_NAME, '◷');

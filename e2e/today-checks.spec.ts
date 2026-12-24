@@ -99,7 +99,7 @@ test.describe('owner', () => {
 
   test('UX-AC-3: fresh + being_checked → ◷ "… · Figures being checked"', async ({ page }) => {
     await page.clock.install(at(NOW));
-    await routeToday(page, fresh, { status: 'being_checked', reason: 'checks_failed', areas: [] });
+    await routeToday(page, fresh, { status: 'being_checked', reason: 'check_failed', areas: [] });
     await openToday(page);
     await expectLine(page, `${WHEN} · Figures being checked`, `${WHEN_SPOKEN}. Figures being checked.`, CLOCK);
   });
