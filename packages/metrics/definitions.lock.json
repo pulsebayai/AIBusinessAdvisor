@@ -1,0 +1,107 @@
+{
+  "cash_bank_balance": {
+    "1": "10de2d4bef06a71e5b3f1144e80a7ba568ccc1a2545a4a59f321c5794cdf8fc2"
+  },
+  "cogs_90d": {
+    "1": "09df55f94568dcd67370764d3b482b7ed4f6294073f4854de8377cf6f9c4a016"
+  },
+  "cogs_mtd": {
+    "1": "6948c21283948d7d4e6fa71e1793a3bec4b810126c50d50a243a3649e7ec5629"
+  },
+  "customer_advances": {
+    "1": "46a78673a048764b16ad0a6bf8493157d8ba84d099603f8c8dd5812ff9610a59"
+  },
+  "days_to_pay": {
+    "1": "d54a8728efdcf8f3ed195c214afb799a8d90e5843ec48be8ac17c994f9000ccd"
+  },
+  "debtor_days": {
+    "1": "7eebf57a209ee044528a651a559c33ab2ccb93853ded4d7407fed5078388152f"
+  },
+  "expenses_mtd": {
+    "1": "7890fce69aa945045f1f1a58ab15482fe00a22e2ba3dd767cdd8ca79f9f96fea"
+  },
+  "gross_margin_pct_90d": {
+    "1": "fe0b248646761523d7f8e519a17c7513013b151e20b78c4673c78a6d20e856d8"
+  },
+  "gross_margin_pct_mtd": {
+    "1": "c8c7e8a48c6f501be42f513ec9145a4c8809d78ef5fcb83619fa6a862f83cdfd"
+  },
+  "gross_profit_90d": {
+    "1": "b443e2cc031953f098042122a64103675fedc695c2c1bc8432833bd842ac23dd"
+  },
+  "gross_profit_mtd": {
+    "1": "c8f2c1067e4c886a174baf3b82f9bc0b150abf4ff4ccc8cd8a970bfbf6ba5059"
+  },
+  "money_in_30d": {
+    "1": "932085f95c2585a6f5284dedd47ffdca770310543ce50064d89b49cc958b1a45"
+  },
+  "money_in_mtd": {
+    "1": "07651afdf31c966d240888f17395791cf268c9efd1e6180c01814d579bfb0c8a"
+  },
+  "money_out_30d": {
+    "1": "ab1418d694018e09a320c3773f5767f9b457af0340519736aa019692ff07640d"
+  },
+  "money_out_mtd": {
+    "1": "5f8f5b2f1711c2603ad3bd5ce1105e2fa15761c800833f5fed507bc462deee58"
+  },
+  "net_purchases_90d": {
+    "1": "bd991081a828cbf0f49ec4d77ff74c77e87653c4f3535f715dfb13a5c534712d"
+  },
+  "net_purchases_mtd": {
+    "1": "029ce63c02ef4941462eb17ff88d98afeb7a03f0baca24abb609b92d745a94e5"
+  },
+  "net_sales_90d": {
+    "1": "693d57ef9b51d63619ac3d2a16fc5cbd19c7f78a64ad9da5e2c49707065fc9e3"
+  },
+  "net_sales_mtd": {
+    "1": "c8411affd35d0c379c5522ccad3bc789474a48924b09781e7bdf1ee0228a4151"
+  },
+  "overdue_receivables": {
+    "1": "3f3c19462cdb75773e9c10914bc340d21a9daaebeb7de91efbf72d87589c1ba1"
+  },
+  "payables": {
+    "1": "bed136b2247399a2df6f7b82c2ed5722e4fbebe56d3292ee81235834d302716d"
+  },
+  "payables_due_7d": {
+    "1": "37d21e83d40eea39a09be1e4ab9af3d578b7da6ec66ea7247fc9f8e69a685fa4"
+  },
+  "payables_no_due_date": {
+    "1": "59464e7c95290217d1f1088ef787905692d18deea188cb346037e6134fa8c269"
+  },
+  "payables_overdue": {
+    "1": "0de61045d6fc2b993d5aaa3f0f068562c593b1d1b7f0af55e98de40334743db5"
+  },
+  "payables_unmatched": {
+    "1": "7f68e5395463a66a211e0e9c9f89b5b4fed8755ccc789cdd5202893b76d4a6c1"
+  },
+  "possible_duplicates": {
+    "1": "f9e1f65861465b47e661e7328dacbf7179e56c69246e917d11c99bf313d1eaba"
+  },
+  "receivables": {
+    "1": "499dfcb438d1a77c00bc664888557dd3555f8f37417b6f6a844ea431c8035f6c"
+  },
+  "receivables_ageing": {
+    "1": "b02bb17941f6c9a9db06865f42dfe9c5d675428e1288b8b370a0d4d9414a9eb5"
+  },
+  "stock_days": {
+    "1": "4dab480f2781d18ac4ed1c47f7bad54fa11f61e74eb1190ce71caf4bda45c9ae"
+  },
+  "stock_over_90d": {
+    "1": "0ca517eebd9990cd0d3dba4485231bb184e77df4afef094096f74a9f89ba0afa"
+  },
+  "stock_unsold_90d": {
+    "1": "4e996c184b7570694b125f9b34b54b9ca98f686bf3a168a60ce42a3f58430864"
+  },
+  "stock_value": {
+    "1": "7a9e14a3afa560b600365045b2d883be4bd2a07fde5ec12db1dac8e2c126753d"
+  },
+  "supplier_advances": {
+    "1": "d1f295bf0cd2892e5bdcf6e7e5dec6d562a305e146b752f845e51abf99de239c"
+  },
+  "top3_customer_share_pct": {
+    "1": "fe0b43b60718020c91eca7d37437cf20df50e36b480ecee8a3755b543a005f2c"
+  },
+  "top_supplier_share_pct": {
+    "1": "f0ddfbe85ed29fa3f51fcabc68d441ec396667ce0aecacbe51404d5dcb0b3b21"
+  }
+}

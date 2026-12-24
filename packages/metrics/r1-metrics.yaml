@@ -1,0 +1,643 @@
+# R1 metric definitions (04a), Apache Ossie 0.1.1. This is the text an accountant reviews and certifies.
+# Each metric's own fields (version, label, unit, formula, areas, gates) sit in its COMMON custom_extensions
+# entry, because Ossie 0.1.1 allows only a JSON string there. The SQL in the metrics schema is what runs;
+# the expression below only reads the stored result. A changed formula, label, description or list needs
+# a new version (scripts/metrics/build-definitions.mjs --lock), and a new version needs a new certification.
+# Source of every rule: sdlc/features/04a-metrics-and-gates/spec.md (§Rules, §Formulas, §Gates, amendment A1)
+# and metric-catalogue.md.
+version: "0.1.1"
+semantic_model:
+  - name: r1_metrics
+    description: >-
+      Figures for the R1 advisor (electronics trading), worked out from the business's Tally books.
+      Rules for every metric:
+      (1) The as-of date is the date of the last Tally sync, in Indian time, not today; overdue days are
+      counted to that date.
+      (2) Only posted vouchers count; cancelled, optional and deleted vouchers are left out.
+      The start of the books is the date of the earliest posted voucher.
+      (3) Sales, purchases and margin exclude GST. Receivables, payables, debtor days and days to pay
+      include GST, because bills do.
+      (4) A bill is overdue from the day after its due date.
+      (5) A figure that would divide by zero or by a negative amount has no value, never 0.
+      (6) Values are rounded only when stored: rupees to 2 decimal places, days and percentages to 4.
+      (7) Comparison: the same date one year earlier when the books cover it; otherwise the simple average
+      of the values on the same day of each of the 3 previous months (that month's last day if the month
+      is shorter); otherwise no comparison. The metric's whole period must lie inside the books, and if any
+      value needed is missing there is no comparison.
+      (8) A figure is hidden while the Tally data it uses fails its checks or is too old, and while any
+      check it depends on does not pass. The checks: G1 bill-wise (at least 90% of credit-sale bills in
+      the 180 days ending on the as-of date have a bill reference and a due date, and customers without
+      bill-wise tracking owe at most 10% of receivables); G3 stock (stock reconciles to Tally, costing is
+      average cost, and no item has a negative quantity); G4 item cost (sales of items that have a unit
+      cost make up at least 80% of net sales in the 90 days ending on the as-of date). A check that does
+      not apply also hides its figures.
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"provisional_ref":"OWNER-1","provisional_on":"2026-12-24"}'
+    datasets:
+      - name: metric_snapshot
+        source: metrics.metric_snapshot
+        description: One stored value per business, metric, date and subject (business, customer, supplier, item, ledger or ageing group).
+    metrics:
+      # ---- Sales and purchases ---------------------------------------------------------------------
+      - name: net_sales_mtd
+        description: Your sales this month so far, after customer returns and without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'net_sales_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Net sales, month to date",
+                "unit": "inr",
+                "formula": "Credits less debits on ledger entries classed as sales or sales returns, so sales returns reduce the total. Excludes GST. Period: from the 1st of the as-of date's month to the as-of date, both days included. No value if the 1st of the month is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["sales"],
+                "gates": []
+              }
+      - name: net_sales_90d
+        description: Your sales over the last 90 days, after customer returns and without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'net_sales_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Net sales, last 90 days",
+                "unit": "inr",
+                "formula": "Credits less debits on ledger entries classed as sales or sales returns, so sales returns reduce the total. Excludes GST. Period: exactly 90 days, the as-of date and the 89 days before it. No value if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["sales"],
+                "gates": []
+              }
+      - name: net_purchases_mtd
+        description: What you bought this month so far, after returns to suppliers and without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'net_purchases_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Net purchases, month to date",
+                "unit": "inr",
+                "formula": "Debits less credits on ledger entries classed as purchases or purchase returns, so purchase returns reduce the total. Excludes GST. Period: from the 1st of the as-of date's month to the as-of date, both days included. No value if the 1st of the month is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["purchases"],
+                "gates": []
+              }
+      - name: net_purchases_90d
+        description: What you bought over the last 90 days, after returns to suppliers and without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'net_purchases_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Net purchases, last 90 days",
+                "unit": "inr",
+                "formula": "Debits less credits on ledger entries classed as purchases or purchase returns, so purchase returns reduce the total. Excludes GST. Period: exactly 90 days, the as-of date and the 89 days before it. No value if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["purchases"],
+                "gates": []
+              }
+      # ---- Cash and bank ---------------------------------------------------------------------------
+      - name: money_in_mtd
+        description: Money that came into your cash and bank accounts this month so far, not counting transfers between your own accounts.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'money_in_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Money received, month to date",
+                "unit": "inr",
+                "formula": "Total of the debit entries on cash and bank ledgers, leaving out transfers between the business's own cash and bank accounts. Period: from the 1st of the as-of date's month to the as-of date, both days included. No value if the 1st of the month is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["cash_bank"],
+                "gates": []
+              }
+      - name: money_in_30d
+        description: Money that came into your cash and bank accounts over the last 30 days, not counting transfers between your own accounts.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'money_in_30d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Money received, last 30 days",
+                "unit": "inr",
+                "formula": "Total of the debit entries on cash and bank ledgers, leaving out transfers between the business's own cash and bank accounts. Period: exactly 30 days, the as-of date and the 29 days before it. No value if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["cash_bank"],
+                "gates": []
+              }
+      - name: money_out_mtd
+        description: Money that went out of your cash and bank accounts this month so far, not counting transfers between your own accounts.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'money_out_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Money paid, month to date",
+                "unit": "inr",
+                "formula": "Total of the credit entries on cash and bank ledgers, leaving out transfers between the business's own cash and bank accounts. Period: from the 1st of the as-of date's month to the as-of date, both days included. No value if the 1st of the month is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["cash_bank"],
+                "gates": []
+              }
+      - name: money_out_30d
+        description: Money that went out of your cash and bank accounts over the last 30 days, not counting transfers between your own accounts.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'money_out_30d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Money paid, last 30 days",
+                "unit": "inr",
+                "formula": "Total of the credit entries on cash and bank ledgers, leaving out transfers between the business's own cash and bank accounts. Period: exactly 30 days, the as-of date and the 29 days before it. No value if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["cash_bank"],
+                "gates": []
+              }
+      - name: cash_bank_balance
+        description: What your books show in cash and bank accounts on the as-of date, after any overdraft.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'cash_bank_balance' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Cash and bank balance",
+                "unit": "inr",
+                "formula": "Closing balance of all cash and bank accounts on the as-of date: opening balances plus all entries up to the as-of date, with a debit balance counted as a positive amount. An overdrawn account (a credit balance) reduces the total.",
+                "areas": ["cash_bank"],
+                "gates": []
+              }
+      # ---- Party balances --------------------------------------------------------------------------
+      - name: receivables
+        description: What customers owe you on the as-of date, including GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'receivables' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Receivables",
+                "unit": "inr",
+                "formula": "Total of the debit balances of customer ledgers on the as-of date. Customers with a credit balance are not set off against it; they appear in customer advances. Includes GST.",
+                "areas": ["party_balances"],
+                "gates": []
+              }
+      - name: customer_advances
+        description: Money customers have paid you ahead of their bills, on the as-of date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'customer_advances' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Customer advances",
+                "unit": "inr",
+                "formula": "Total of the credit balances of customer ledgers on the as-of date, shown as a positive amount. Not set off against receivables.",
+                "areas": ["party_balances"],
+                "gates": []
+              }
+      - name: payables
+        description: What you owe suppliers on the as-of date, including GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'payables' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Payables",
+                "unit": "inr",
+                "formula": "Total of the credit balances of supplier ledgers on the as-of date. Suppliers with a debit balance are not set off against it; they appear in supplier advances. Includes GST.",
+                "areas": ["party_balances"],
+                "gates": []
+              }
+      - name: supplier_advances
+        description: Money you have paid suppliers ahead of their bills, on the as-of date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'supplier_advances' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Supplier advances",
+                "unit": "inr",
+                "formula": "Total of the debit balances of supplier ledgers on the as-of date, shown as a positive amount. Not set off against payables.",
+                "areas": ["party_balances"],
+                "gates": []
+              }
+      # ---- Bills -----------------------------------------------------------------------------------
+      - name: overdue_receivables
+        description: Money customers owe you on bills that are past their due date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'overdue_receivables' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Overdue receivables",
+                "unit": "inr",
+                "formula": "Open amount of customer bills whose due date is before the as-of date. A bill's open amount on the as-of date is the bill less everything set against it dated on or before the as-of date. Only amounts the customer owes count, so an advance is never an overdue bill. Includes GST. Also given per customer. Hidden unless the bill-wise check (G1) passes.",
+                "areas": ["bills"],
+                "gates": ["G1"]
+              }
+      - name: receivables_ageing
+        description: Money customers owe you on open bills, grouped by how many days past due each bill is.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'receivables_ageing' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Receivables ageing",
+                "unit": "inr",
+                "formula": "Open amount of customer bills on the as-of date (worked out as for overdue receivables), grouped by days past due, that is the as-of date less the due date: not yet due (0 days or fewer, so a bill due on the as-of date is not yet due), 1 to 30, 31 to 60, 61 to 90, over 90 days, and no due date. The headline figure is the total of all open customer bills; each group is also given. Includes GST. Hidden unless the bill-wise check (G1) passes.",
+                "areas": ["bills"],
+                "gates": ["G1"]
+              }
+      - name: payables_overdue
+        description: Money you owe suppliers on bills that are past their due date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'payables_overdue' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Payables overdue",
+                "unit": "inr",
+                "formula": "Open amount of supplier bills whose due date is before the as-of date. A bill's open amount on the as-of date is the bill less everything set against it dated on or before the as-of date. Only amounts owed to the supplier count, so an advance is never an overdue bill. Includes GST. Also given per supplier.",
+                "areas": ["bills"],
+                "gates": []
+              }
+      - name: payables_due_7d
+        description: Money you owe suppliers on bills falling due in the next 7 days, counting the as-of date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'payables_due_7d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Payables due in 7 days",
+                "unit": "inr",
+                "formula": "Open amount of supplier bills whose due date is from the as-of date to 6 days after it, both included (worked out as for payables overdue). Never part of payables overdue. Includes GST.",
+                "areas": ["bills"],
+                "gates": []
+              }
+      - name: payables_no_due_date
+        description: Money you owe suppliers on open bills that have no due date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'payables_no_due_date' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Payables with no due date",
+                "unit": "inr",
+                "formula": "Open amount on the as-of date of supplier bills that have no due date (worked out as for payables overdue). Only amounts owed to the supplier count, so an advance is never an undated bill. Includes GST.",
+                "areas": ["bills"],
+                "gates": []
+              }
+      - name: payables_unmatched
+        description: Money you have paid suppliers that is not yet set against any of their bills.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'payables_unmatched' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Supplier payments not matched to a bill",
+                "unit": "inr",
+                "formula": "On-account amounts on supplier ledgers (amounts not set against a bill) dated on or before the as-of date, netted for each supplier. Only suppliers whose net on-account amount shows the business has paid ahead count; the figure is the total of those amounts. Kept separate from payables overdue and payables due in 7 days.",
+                "areas": ["bills"],
+                "gates": []
+              }
+      # ---- Collection speed ------------------------------------------------------------------------
+      - name: debtor_days
+        description: How many days of sales your customers owe you, based on the last 90 days of sales.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'debtor_days' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Debtor days",
+                "unit": "days",
+                "formula": "Receivables on the as-of date ÷ sales including GST over the period × 90. Sales including GST = debits less credits on the customer, cash and bank entries of Sales and Credit Note vouchers, so cash sales count and credit notes reduce it. Period: exactly 90 days, the as-of date and the 89 days before it. No value if sales including GST are zero or negative, if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["sales", "party_balances"],
+                "gates": []
+              }
+      - name: days_to_pay
+        description: On average, how many days customers take to pay you, counting bills that are still overdue.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'days_to_pay' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Average days to pay",
+                "unit": "days",
+                "formula": "Rupee-weighted average days: the total of (amount × days) ÷ the total of amounts, over two groups. (a) Settlements in the period: Agst Ref amounts that reduce a customer bill raised as a New Ref (credit notes set against a bill count), with days = settlement date less bill date, never below 0; bills with no bill date are left out. (b) Customer bills overdue on the as-of date: their open amount, with days = as-of date less bill date. Open bills not yet due are left out. Period: exactly 90 days, the as-of date and the 89 days before it. No value if the total of amounts is zero, if the first day of the period is before the start of the books, or if the books have no posted vouchers. Includes GST. Also given per customer. Hidden unless the bill-wise check (G1) passes.",
+                "areas": ["bills"],
+                "gates": ["G1"]
+              }
+      # ---- Stock and margin ------------------------------------------------------------------------
+      - name: stock_value
+        description: What the stock you hold on the as-of date cost you, at average cost.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'stock_value' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Stock value",
+                "unit": "inr",
+                "formula": "For each item, closing quantity on the as-of date × average cost by Tally's method (total inward value ÷ total inward quantity, less purchase returns), added up over all items. An item with quantity 0 counts as 0. If any other item has no cost to value it by, there is no value (reason: no cost basis), rather than a total that leaves it out. Hidden unless the stock check (G3) passes.",
+                "areas": ["stock"],
+                "gates": ["G3"]
+              }
+      - name: cogs_90d
+        description: What the goods you sold over the last 90 days cost you, without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'cogs_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Cost of goods sold, last 90 days",
+                "unit": "inr",
+                "formula": "Stock value on the day before the period starts + net purchases in the period + direct expenses in the period (such as inward freight) − direct incomes in the period − stock value on the as-of date. Period: exactly 90 days, the as-of date and the 89 days before it, so opening stock is taken on the 90th day before the as-of date; taking it on the period's first day would count that day's purchases twice. Both stock values follow the stock value rules: an item with quantity 0 counts as 0, and if any other item has no cost on either date, there is no value (reason: no cost basis). Excludes GST. No value if the first day of the period is before the start of the books, or if the books have no posted vouchers. Hidden unless the stock check (G3) and the item cost check (G4) pass.",
+                "areas": ["purchases", "other", "stock"],
+                "gates": ["G3", "G4"]
+              }
+      - name: cogs_mtd
+        description: What the goods you sold this month so far cost you, without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'cogs_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Cost of goods sold, month to date",
+                "unit": "inr",
+                "formula": "Stock value on the day before the period starts + net purchases in the period + direct expenses in the period (such as inward freight) − direct incomes in the period − stock value on the as-of date. Period: from the 1st of the as-of date's month to the as-of date, both days included, so opening stock is taken on the last day of the previous month; taking it on the 1st would count that day's purchases twice. Both stock values follow the stock value rules: an item with quantity 0 counts as 0, and if any other item has no cost on either date, there is no value (reason: no cost basis). Excludes GST. No value if the 1st of the month is before the start of the books, or if the books have no posted vouchers. Hidden unless the stock check (G3) and the item cost check (G4) pass.",
+                "areas": ["purchases", "other", "stock"],
+                "gates": ["G3", "G4"]
+              }
+      - name: gross_profit_90d
+        description: Your sales over the last 90 days less what those goods cost you, without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'gross_profit_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Gross profit, last 90 days",
+                "unit": "inr",
+                "formula": "Net sales, last 90 days − cost of goods sold, last 90 days, each as defined in its own metric over the same period (exactly 90 days, the as-of date and the 89 days before it). Purchases that only add to stock do not change it. Excludes GST. No value if either part has no value. Hidden unless the stock check (G3) and the item cost check (G4) pass.",
+                "areas": ["sales", "purchases", "other", "stock"],
+                "gates": ["G3", "G4"]
+              }
+      - name: gross_profit_mtd
+        description: Your sales this month so far less what those goods cost you, without GST.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'gross_profit_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Gross profit, month to date",
+                "unit": "inr",
+                "formula": "Net sales, month to date − cost of goods sold, month to date, each as defined in its own metric over the same period (from the 1st of the as-of date's month to the as-of date, both days included). Purchases that only add to stock do not change it. Excludes GST. No value if either part has no value. Hidden unless the stock check (G3) and the item cost check (G4) pass.",
+                "areas": ["sales", "purchases", "other", "stock"],
+                "gates": ["G3", "G4"]
+              }
+      - name: gross_margin_pct_90d
+        description: Out of every 100 rupees of sales over the last 90 days, how much was left after the cost of the goods.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'gross_margin_pct_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Gross margin, last 90 days",
+                "unit": "percent",
+                "formula": "Gross profit, last 90 days ÷ net sales, last 90 days × 100, both over the same period (exactly 90 days, the as-of date and the 89 days before it). Excludes GST. No value if net sales are zero or negative, or if gross profit has no value. Hidden unless the stock check (G3) and the item cost check (G4) pass.",
+                "areas": ["sales", "purchases", "other", "stock"],
+                "gates": ["G3", "G4"]
+              }
+      - name: gross_margin_pct_mtd
+        description: Out of every 100 rupees of sales this month so far, how much was left after the cost of the goods.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'gross_margin_pct_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Gross margin, month to date",
+                "unit": "percent",
+                "formula": "Gross profit, month to date ÷ net sales, month to date × 100, both over the same period (from the 1st of the as-of date's month to the as-of date, both days included). Excludes GST. No value if net sales are zero or negative, or if gross profit has no value. Hidden unless the stock check (G3) and the item cost check (G4) pass.",
+                "areas": ["sales", "purchases", "other", "stock"],
+                "gates": ["G3", "G4"]
+              }
+      - name: stock_days
+        description: How many days your current stock would last at the rate you sold goods over the last 90 days.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'stock_days' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Stock days",
+                "unit": "days",
+                "formula": "Stock value on the as-of date ÷ cost of goods sold, last 90 days × 90. No value if cost of goods sold is zero or negative, or if either part has no value. Hidden unless the stock check (G3) and the item cost check (G4) pass.",
+                "areas": ["purchases", "other", "stock"],
+                "gates": ["G3", "G4"]
+              }
+      - name: stock_over_90d
+        description: The cost of stock you have held for more than 90 days, even if the item still sells.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'stock_over_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Stock older than 90 days",
+                "unit": "inr",
+                "formula": "Stock is assumed to come from the latest receipts first. For each item, aged quantity = closing quantity on the as-of date − quantity received in the 90 days ending on the as-of date (the as-of date and the 89 days before it) through purchases, receipt notes and rejections in, never below 0. Value = aged quantity × the item's average unit cost on the as-of date (as for stock value), added up over all items. If an item with a quantity other than 0 has no cost, there is no value (reason: no cost basis). Many of these items may still be selling. Also given per item. Hidden unless the stock check (G3) passes.",
+                "areas": ["stock"],
+                "gates": ["G3"]
+              }
+      - name: stock_unsold_90d
+        description: The cost of the stock you hold in items that have not sold at all in the last 90 days.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'stock_unsold_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Stock not sold in 90 days",
+                "unit": "inr",
+                "formula": "Stock value on the as-of date (closing quantity × average cost, as for stock value) of the items whose quantity is above 0 and that have no sales or delivery note movement in the 90 days ending on the as-of date (the as-of date and the 89 days before it), added up over those items. If an item with a quantity other than 0 has no cost, there is no value (reason: no cost basis). Also given per item. Hidden unless the stock check (G3) passes.",
+                "areas": ["stock"],
+                "gates": ["G3"]
+              }
+      # ---- Concentration, expenses, data quality ---------------------------------------------------
+      - name: top3_customer_share_pct
+        description: How much of your sales over the last 90 days came from your 3 biggest customers.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'top3_customer_share_pct' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Top 3 customers' share of sales",
+                "unit": "percent",
+                "formula": "Net sales in the period of the 3 customers with the largest net sales ÷ total net sales in the period × 100 (net sales as in net sales, last 90 days). Sales whose party is not recorded as a customer count in the total only. Excludes GST. Period: exactly 90 days, the as-of date and the 89 days before it. No value if total net sales are zero or negative, if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["sales"],
+                "gates": []
+              }
+      - name: top_supplier_share_pct
+        description: How much of your purchases over the last 90 days came from your single biggest supplier.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'top_supplier_share_pct' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Largest supplier's share of purchases",
+                "unit": "percent",
+                "formula": "Net purchases in the period from the supplier with the largest net purchases ÷ total net purchases in the period × 100 (net purchases as in net purchases, last 90 days). Excludes GST. Period: exactly 90 days, the as-of date and the 89 days before it. No value if total net purchases are zero or negative, if the first day of the period is before the start of the books, or if the books have no posted vouchers.",
+                "areas": ["purchases"],
+                "gates": []
+              }
+      - name: expenses_mtd
+        description: Your running costs this month so far, such as rent and salaries, not counting the cost of goods.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'expenses_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Expenses, month to date",
+                "unit": "inr",
+                "formula": "Debits less credits on ledger entries classed as indirect expenses. Period: from the 1st of the as-of date's month to the as-of date, both days included. No value if the 1st of the month is before the start of the books, or if the books have no posted vouchers. Also given per expense ledger.",
+                "areas": ["other"],
+                "gates": []
+              }
+      - name: possible_duplicates
+        description: How many sets of entries in your books look like the same entry made more than once.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'possible_duplicates' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: |
+              {
+                "version": 1,
+                "label": "Possible duplicate entries",
+                "unit": "count",
+                "formula": "Number of groups of 2 or more posted vouchers that have the same base voucher type (a custom voucher type counts as the Tally type it is based on), party, date and voucher amount; 3 identical vouchers are still 1 group. Vouchers with no party count as having the same party; a voucher with no amount is never part of a group. Uses no Tally data area, so it can still help explain a failed check, but it is hidden like any other figure when consent is withdrawn or the Tally data is untrusted or too old.",
+                "areas": [],
+                "gates": []
+              }
