@@ -125,9 +125,9 @@ describe('each planted fault is found', () => {
     expect(lagFindings({ ...healthy(), lag: { samples: 3, p95_s: 600 } })).toEqual([]);
   });
 
-  test('source_ms p95 above 500 (edge 500 passes)', () => {
-    expect(sourceMsFindings({ ...healthy(), source_ms: { samples: 20, p95_ms: 501 } })).toHaveLength(1);
-    expect(sourceMsFindings({ ...healthy(), source_ms: { samples: 20, p95_ms: 500 } })).toEqual([]);
+  test('source_ms p95 above 2000 (edge 2000 passes; spec Amendment A5)', () => {
+    expect(sourceMsFindings({ ...healthy(), source_ms: { samples: 20, p95_ms: 2001 } })).toHaveLength(1);
+    expect(sourceMsFindings({ ...healthy(), source_ms: { samples: 20, p95_ms: 2000 } })).toEqual([]);
   });
 
   test('a leaking return message, or no cron history to scan', () => {
