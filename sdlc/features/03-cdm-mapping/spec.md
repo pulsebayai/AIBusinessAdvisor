@@ -258,6 +258,13 @@ Architect, 2026-12-24: the plan's open items O1–O4, checked against 02's landi
   - (e) A version bump may therefore take several ticks to reach every link; until then a link answers `not_yet_mapped`.
 - **A1-13 History (PR-1 review).** `check_issue`'s cap of 200 keeps `fail` rows first, then `warn`, then `info`; inside each, the order of §Mapping job step 8. `cdm.maintain` never deletes a run that is some link's `published_run_id`, so the checks behind the current answer stay readable however old they are.
 - **A1-14 Two notes.** `lag_seconds` is taken when the link finishes, not when the run commits, so it can read up to about 30 s low. The guard on `replica_state.last_run_id` relies on one active link per source company (02's unique index `source_link_company_active`) and on 02 updating that row in the same transaction as the landing rows; a change to either must revisit it.
+- **A1-16 Stock check details (03b).**
+  - S1 and S5 count failing lines only (like C2), so a clean company has `checked_count` 0. S3 counts every stock-moving inventory line; S2, S4 and S6 count items; S7 has one subject, the business.
+  - S2 fails an item once if its unit, its master quantities or any of its lines is wrong; each wrong line or fact gives an issue naming the item.
+  - C8's stock subjects are the vouchers with `cdm.voucher.moves_stock`. C4's are the unclassified vouchers with inventory lines.
+  - S5 on Physical Stock uses `voucher_kind`; on Receipt, Payment, Contra and Payroll `unexpected_inventory`.
+  - A movement whose item is unknown is stored with `item_id` null and fails S1; it belongs to no item's quantity or value.
+  - Every S-issue names the item in `subject_name`; for a line, `subject_kind` is `stock_line` and `detail` holds the voucher number.
 
 ## API / interfaces
 - **Exposed (Data API, `metrics`):** `metrics.today_checks(p_business_id uuid default null)` → `(business_id, checks_status, reason, areas_checking, as_of)`, one row per member business, same order as `today_header`. `checks_status`: `passed` (all 7 usable) · `partial` (≥ 1 usable and ≥ 1 not) · `being_checked` (none usable, ≥ 1 being checked) · `none` (all `no_data`). `reason` = the highest-ranked reason among the areas that are not usable (null when `passed`). `areas_checking text[]` = the areas not usable, in the order sales, purchases, party_balances, bills, cash_bank, other, stock; empty unless `partial`. `as_of` = `mapped_as_of`. Also `metrics.data_status(p_business_id uuid default null)` → `(business_id, area, status, reason, as_of)`, one row per area (for 04's Data connection screen; the 03 app may ignore it).
