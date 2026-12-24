@@ -23,7 +23,12 @@ export function classifyAuthError(e: unknown): AuthErrorKind {
   if (!(e instanceof Error)) return 'unknown';
 
   const { name, status, code } = e as Error & { status?: unknown; code?: unknown };
-  if (name === 'NetworkError' || name === 'AuthRetryableFetchError') return 'network';
+  if (name === 'NetworkError') return 'network';
+  // A17: auth-js labels a fetch with no response (status 0) AND HTTP 500–504/520–530 as
+  // AuthRetryableFetchError. A response means the device is online → server failure (E9/E10).
+  if (name === 'AuthRetryableFetchError') {
+    return typeof status === 'number' && status >= 500 ? 'unknown' : 'network';
+  }
   if (status === 429) return 'rate_limited';
   if (code === 'otp_expired') return 'wrong_or_expired';
   return 'unknown';
@@ -36,8 +41,16 @@ export async function unwrapAuth<T extends { error: unknown }>(call: Promise<T>)
   return result;
 }
 
-/** What a screen shows for an error kind. `unknown` takes the generic E2 retry path. */
-export function authErrorView(kind: AuthErrorKind): {
+export type AuthAction = 'send' | 'verify';
+
+/**
+ * What a screen shows for an error kind. `unknown` (incl. HTTP 5xx) shows E9 for send/resend
+ * and E10 for verify; `network` (no response) shows E2 (A17).
+ */
+export function authErrorView(
+  kind: AuthErrorKind,
+  action: AuthAction,
+): {
   message: string;
   live: 'polite' | 'assertive';
   retry: boolean;
@@ -52,7 +65,12 @@ export function authErrorView(kind: AuthErrorKind): {
     case 'rate_limited':
       return { message: copy.errors.rateLimited, live: 'polite', retry: false };
     case 'network':
-    case 'unknown':
       return { message: copy.errors.network, live: 'polite', retry: true };
+    case 'unknown':
+      return {
+        message: action === 'verify' ? copy.errors.verifyFailed : copy.errors.sendFailed,
+        live: 'polite',
+        retry: true,
+      };
   }
 }
