@@ -138,7 +138,7 @@ New: 3 migrations and rollbacks, `packages/metrics`, `scripts/metrics`, an admin
 | 16 | pgTAP `07_metrics_perf_test.sql`; hosted lag check |
 | 19 | `tests/hosted/metrics.hosted.ts` (read-only) |
 
-Existing tests: none edited, provided step 3's cron test names its own jobs instead of counting all `aiba-*` jobs; 04a adds two. I have asked step 3 for this. Prod smoke: unchanged.
+Existing tests: none edited. Step 3's cron test accepts names starting `aiba-metrics-`; `07_metrics_run_test` asserts exactly two with that prefix, `aiba-metrics-refresh` and `aiba-metrics-maintain`, with their commands. Prod smoke: unchanged.
 
 ## Proposed architecture changes (applied when 04 holds the lock, after step 3)
 `metrics_job` role; figures are read only through `metric_answer`; the certification rule; Ossie pinned at 0.1.1; `packages/metrics`; job order pull → mapping → metrics.
