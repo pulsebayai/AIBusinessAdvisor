@@ -5,7 +5,7 @@ import { Text } from './Text';
 import { space, type ColorToken } from './tokens';
 
 export type FreshnessLineProps = {
-  state: 'synced' | 'stale' | 'never' | 'checking';
+  state: 'synced' | 'stale' | 'never' | 'checking' | 'partial';
   text: string;
   /** Screen-reader wording when it differs from the visible text (full day and month names). */
   spokenText?: string;
@@ -15,6 +15,8 @@ const look: Record<FreshnessLineProps['state'], { icon: string; color: ColorToke
   synced: { icon: '✓', color: 'greenInk' },
   stale: { icon: '◷', color: 'amber' },
   checking: { icon: '◷', color: 'amber' },
+  /** Some figures being checked (03): ◐ U+25D0, distinct from the ◷ of checking/stale. */
+  partial: { icon: '\u25D0', color: 'amber' },
   never: { icon: '○', color: 'muted' },
 };
 

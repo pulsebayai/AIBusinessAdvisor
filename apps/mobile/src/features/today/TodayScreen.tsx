@@ -53,6 +53,7 @@ export function TodayScreen() {
                 asOf: ready.asOf,
                 now: new Date(),
                 couldntRefresh,
+                checks: null,
               })
             : undefined
         }

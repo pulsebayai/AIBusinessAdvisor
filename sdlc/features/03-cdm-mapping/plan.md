@@ -118,6 +118,7 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - Test files: AC-13, AC-11(d) and AC-12(a) are asserted in `06_cdm_fixture_f_test` (where the records first exist) and AC-1's timing in `06_cdm_perf_test`; the spec's map names `06_cdm_job_test`. Same assertions, different file.
 
 - Process (orchestrator): the orchestrator runs the per-step red and green checks and the diff-scope check itself, on its own runs of the commands, instead of dispatching the verifier after each role; the verifier agent runs before each PR. Tests for steps 3 to 5 are written in one batch, because their SQL is fixed in `design/`; the builder still does one step at a time.
+- Step 2 (builder): `FreshnessLineInput.checks` is optional (`checks?: TodayChecks | null`, absent = null = row 9) instead of the plan's required `checks: TodayChecks | null`. The existing 02 test `labels.test.ts` builds inputs without `checks`, so a required field fails `npm run typecheck`, and the builder may not edit tests. Callers without checks still pass `checks: null` (TodayScreen); the hook (step 14) passes the loaded value. The tester may make the field required later by adding `checks: null` to `labels.test.ts`'s `input`.
 
 ## Session log
 #### planner · intent · 2026-12-24
@@ -193,3 +194,12 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - Flagged green before code (7): rows 4, 6 ×2, 9 ×2 and row 2, because 02's `freshnessLine` already uses the header's time and ignores checks. Each proved to fail with a planted, uncommitted defect in `labels.ts` (`{when}` and the no-time guard read `checks.asOf ?? asOf`), restored after (`git status` clean but the test file).
 - State: step 2 still not built; not ticked. Assumption: in `partial` with `[]`, the reason `not_built` is used (a `too_old` reason would hit row 3 first).
 - Next: builder, step 2.
+
+#### builder · step 2 (Today line, copy, labels, shared type) · 2026-12-24
+- Read: CLAUDE.md (+ imports); plan step 2, Decisions, Deviations, session log; spec §API / interfaces, §UX flows & screens, §Area status, §Clarifications A1-6 and A1-8; tests `FreshnessLinePartial.test.tsx`, `labelsChecks.test.ts`, `todayChecks.test.ts`, `labels.test.ts`; source `FreshnessLine.tsx`, `labels.ts`, `copy.ts`, `TodayScreen.tsx`, `packages/shared/src/{index,today}.ts`.
+- Produced (this entry's commit, prefix `build:`): `packages/shared/src/todayChecks.ts` (`TodayChecks`, `TodayChecksRow`, `toTodayChecks`, exported from `index.ts`); `ui/FreshnessLine.tsx` state `partial` (◐ U+25D0, `amber`); `copy.ts` `today.syncedChecked`, `partial(when, areas)`, `checking`, `tooOld` (+ `…Spoken`), `someAreas`, `areaNames` (record keyed by area, fixed order); `labels.ts` `freshnessLine` rows 1–9 with A1-8's time source (rows 3, 7, 8 read the checks' `asOf`, the header's if null or unparseable) and `{Areas}` (A1-6; 0 areas → "Some"); `TodayScreen.tsx` passes `checks: null`.
+- Results: the 3 step-2 files 189/189 green; `npm run lint` 0 errors; `npm run typecheck` 0 errors; `npm run test` 48 suites, 1556/1556 (1367 existing + 189); `npm run build` exit 0, `check-bundle-secrets: OK`. `test:db` and `test:e2e` not run (database in use by another agent; orchestrator runs e2e); step 2 touches no SQL.
+- State: step 2 built, not ticked; no RPC call; not pushed.
+- Deviation: `checks` optional (see Deviations from plan).
+- Assumptions: row 3 matches on `reason = too_old` whatever `checks_status` is (tests 3×8, 3×9); row 7 sorts 2 areas into the fixed order before naming them.
+- Next: orchestrator green check and diff scope; then step 14 (hook) after PR-1's types.
