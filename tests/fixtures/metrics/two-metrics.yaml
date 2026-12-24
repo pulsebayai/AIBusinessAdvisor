@@ -1,0 +1,33 @@
+# Tester-owned fixture for tests/scripts/metric-definitions.test.ts (04a plan steps 1-2).
+# A minimal Ossie 0.1.1 file in the shape of packages/metrics/r1-metrics.yaml: two metrics, one
+# label with a single quote (SQL escaping), one metric with two areas' worth of gates.
+# Synthetic text only; the test derives every invalid variant from this file in memory.
+version: "0.1.1"
+semantic_model:
+  - name: r1_metrics
+    description: Test model with two metrics.
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"provisional_ref":"OWNER-1","provisional_on":"2026-12-24"}'
+    datasets:
+      - name: metric_snapshot
+        source: metrics.metric_snapshot
+    metrics:
+      - name: net_sales_mtd
+        description: Sales less sales returns from the first of the month to the as-of date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'net_sales_mtd' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"version":1,"label":"Owner''s net sales","unit":"inr","formula":"Sum of sales and sales return lines, month to date","areas":["sales"],"gates":[]}'
+      - name: cogs_90d
+        description: Cost of the goods sold in the last 90 days.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN metric_snapshot.code = 'cogs_90d' THEN metric_snapshot.value END)
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"version":1,"label":"Cost of goods sold, 90 days","unit":"inr","formula":"Stock the day before the window plus net purchases plus direct expenses less direct incomes less stock at the as-of date","areas":["purchases","other","stock"],"gates":["G3","G4"]}'
