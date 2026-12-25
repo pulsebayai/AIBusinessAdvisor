@@ -10,12 +10,12 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 
 ## Files that change
 **T** = tester-owned.
-- **PR-C:** new `packages/shared/src/actions.ts`, exported from `index.ts`; new `apps/mobile/src/features/actions/{ActionsSection,ActionCard,WeekRow,DismissSheet}.tsx`, `useActions.ts`, `actionText.ts`; changed `apps/mobile/src/copy.ts` (an `actions` block), `TodayScreen.tsx`, `features/health/{HealthSection,VitalTile}.tsx` (one optional line), `lib/sentry.ts` (one event with a card type). **T** their tests; `e2e/actions.spec.ts`, `e2e/a11y-actions.spec.ts`, `e2e/helpers/actions.ts`; this step's names in `TodayChecks.test.tsx`'s exact list of requests.
+- **PR-C:** new `packages/shared/src/actions.ts`, exported from `index.ts`; new `apps/mobile/src/features/actions/{ActionsSection,ActionCard,WeekRow,DismissSheet}.tsx`, `useActions.ts`, `actionText.ts`; changed `apps/mobile/src/copy.ts` (an `actions` block), `TodayScreen.tsx`, `features/health/{HealthSection,VitalTile}.tsx` (one optional line); new `lib/figureReport.ts` (one Sentry message with the card type). **T** their tests; `e2e/actions.spec.ts`, `e2e/a11y-actions.spec.ts`, `e2e/helpers/actions.ts`; this step's names in `TodayChecks.test.tsx`'s exact list of requests.
 - **PR-D:** route `apps/mobile/app/(app)/action/[type].tsx`; `ActionScreen.tsx`, `WhyRows.tsx`, `Entries.tsx`, `useWhy.ts`; `scripts/admin/figure-checks.sql`. **T** their tests.
 
 ## Interfaces
 `packages/shared/src/actions.ts`, pure, no texts:
-- `toActions(rows)` → `Actions | null`; null when a row is malformed. `Actions = { open: Action[]; answered: Action[]; closed: Action[]; waiting: number }`, in the server's order.
+- `toActions(rows, today)` → `Actions | null`; null when a row is malformed. `Actions = { open: Action[]; answered: Action[]; closed: Action[]; waiting: number }`, in the server's order.
 - `Action = { id, type, vital, status: 'ok'|'hidden'|'updating', reason, rating, amount, amountSoon, kind, estimate, due, overdue, since, comparison, answer: { how: 'done'|'already_handled'|'not_relevant'|'figure_looks_wrong', returnsOn, canUndo } | null, closed: { on, how: 'confirmed'|'cleared' } | null, asOf }`. An unknown type is left out; an unknown reason becomes `other`.
 - `toWhy(rows, amount, amountSoon)` → `{ rows, other, addsUp }`, compared in paisa.
 - `weekDays(today)` → Mon to Sat with their dates.
@@ -24,9 +24,9 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 `tap` reloads after success and after `AIB61` or `AIB62`; it retries `55P03` twice.
 
 ## Steps
-- [ ] 1. Shared logic (AC-1, 3 to 6, 14, 15). Tests first. Proof: `npx jest packages/shared`.
-- [ ] 2. Cards on Today (AC-1 to 11, 14, 16). Tests first. Proof: jest on the feature and Today; earlier Today tests pass with only this step's added names.
-- [ ] 3. Browser tests (AC-7 to 9, 17, 18), all commands, reviewer, PR-C.
+- [x] 1. Shared logic (AC-1, 3 to 6, 14, 15). Tests first. Proof: `npx jest packages/shared`.
+- [x] 2. Cards on Today (AC-1 to 11, 14, 16). Tests first. Proof: jest on the feature and Today; earlier Today tests pass with only this step's added names.
+- [x] 3. Browser tests (AC-7 to 9, 17, 18), all commands, reviewer, PR-C.
 - [ ] 4. Why page (AC-12, 13, 17, 18). Tests first, then all commands, reviewer, PR-D.
 - [ ] 5. Live on dev: Nexa's cards by hand on a phone and in the web app; TalkBack check with Raja.
 
@@ -35,9 +35,51 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 - **Rollback:** each pull request can be reverted alone; the stored actions stay valid.
 
 ## Deviations from plan
-(none yet)
+- The browser test with real taps moves from PR-C to PR-D (step 4). Until then the taps are proven by 06a's database tests.
+- PR-C also changes `apps/mobile/src/lib/scrub.ts` (**T** `scrub.test.ts`): click and touch trails are dropped from error reports (reviewer I1).
+- **T** `TodayConnection.test.tsx` (its exact list gains `actions`) and `e2e/helpers/today-checks.ts` (stubs `actions`) also change.
+- PR-C review change 6 also changes `apps/mobile/src/ui/Button.tsx` (an optional `ref` passed to its `Pressable`, nothing else) and `DismissSheet.tsx` gains an optional `onClosed` (the modal's `onDismiss`).
 
 ## Session log
 #### planner + architect + designer · 2026-12-25
 - Read: intent, 06a's functions, 05b's merged section and its plan, 07's page, the UI reference, the prototype.
 - State: ready. Next: tester, steps 1 and 2, on top of 06a's branch.
+
+#### tester · steps 1 to 3, tests first · 2026-12-25
+- Produced: `actions.test.ts`, `ActionsSection.test.tsx`, `TodayActions.test.tsx`, `figureReport.test.ts`, `e2e/{actions,a11y-actions}.spec.ts`, `e2e/helpers/actions.ts`; `actions` added to TodayChecks' exact list; the e2e helper `routeNoHealth` also answers `actions` with no rows, so earlier browser tests do not depend on the sample company's cards.
+- Red: every new file fails only on a missing module. A throwaway version outside the repo passed the shared and section tests.
+- Settled: `toActions` takes today's date; a hidden card keeps Dismiss; the choices are listed at the top of each test file.
+- Known limits: with certified health rules and uncertified card rules the "no action" line would show, so both are certified together. The browser tests use stubbed answers; the real taps are tested in 06a's database tests and by hand on dev.
+- Next: builder, steps 1 and 2.
+
+#### reviewer · PR-C · 2026-12-25
+- FAIL, 3 Important: click trails can carry names into error reports; estimate cards list unlabelled amounts; the real-tap browser test is missing. Ten nits.
+- Settled by the orchestrator (spec amended). Changes, tests first, then builder:
+  1. `scrubBreadcrumb` returns null for categories `ui.*` and `touch`.
+  2. `namesOf` keeps only amounts above 0; `largestText` on an estimate card gives "Largest: A, B".
+  3. `sinceText` only for an overdue card. Tile line for an overdue card: "On your list, overdue".
+  4. After a saved tap whose reload fails, the reload is tried once more; a failed tap also reloads, and its message stays. A "Figure looks wrong" report is sent only if the card was open before the tap.
+  5. A change of business frees the buttons at once; the old tap's end changes nothing on the new business.
+  6. After Cancel or a failed dismiss, focus returns to that card's Dismiss button.
+  7. Texts without a date: "Marked done. We will check Tally.", "Noted. We will check Tally.", "Hidden for a while. It can return if the problem remains."
+- Next: tester.
+
+#### tester · PR-C review changes 1 to 7, tests first · 2026-12-25
+- Read: plan-06b (reviewer · PR-C), spec-06b AC-5, 6, 8, 10, 17, 18; `useActions`, `ActionsSection`, `ActionCard`, `actionText`, `scrub`.
+- Produced: new tests in `lib/scrub.test.ts` (1), `features/actions/ActionsSection.test.tsx` (2, 3, 6, 7; choices C15 to C18), `features/today/TodayActions.test.tsx` (2 to 5, a business switch during a tap, an older poll answer after a tap's reload; choices T7 to T12). Migration name in three headers corrected to `20261226000301_action_rules.sql`; `figureReport.test.ts` imports first (jest.mock is hoisted, no change in meaning). Commit: see `git log` (prefix `test:`).
+- Changed assertion: TodayActions "busy (55P03) … the choice stays": `callsTo('actions')` 1 → 2 (a failed tap now reloads), plus "couldn't save" still shown.
+- Red: 28 new tests fail on the missing behaviour only. Green before code: "a poll answer arriving after a tap's reload is not shown" (T12, the existing request counter already drops it; kept as a guard).
+- Next: builder, the seven changes.
+
+#### builder · PR-C review changes 1 to 7 · 2026-12-25
+- Read: plan-06b (reviewer · PR-C, tester · PR-C review changes), choices C15 to C18 and T7 to T12.
+- Produced: `lib/scrub.ts` (`ui.*` and exactly `touch` breadcrumbs → null), `copy.ts` (dateless answer texts, `onListOverdue`), `actionText.ts` (`sinceText` only when overdue; `largestText(names, estimate)`), `ActionCard.tsx` (estimate names without amounts; `dismissRef` on Dismiss), `ActionsSection.tsx` (focus back to the card's Dismiss button after Cancel or a failed dismiss), `DismissSheet.tsx` (`onClosed`), `useActions.ts` (names above 0 only; report only for a card open before the tap; every tap reloads, a saved/AIB61/AIB62 tap's failed reload is tried once more at once; a tap token: a business switch frees the buttons in the same render and the old tap's end returns before any reload or state change, so it cannot clear a newer tap's `saving`), `TodayScreen.tsx` ("On your list, overdue"), `ui/Button.tsx` (optional `ref`). Commit: `build:` after the tester's red commit (see `git log`).
+- State: `npx jest apps/mobile packages/shared` 1324/1324, `npm run typecheck` 0, eslint on touched files 0 (outputs in /tmp/w/). No Playwright run.
+- Assumptions: on web, focus after Cancel is set in the modal's `onDismiss` (react-native-web calls it after its focus trap has restored focus to the element focused when the sheet opened, which would otherwise override ours); on native it is set in an effect once the sheet is closed, as for the result line. A failed dismiss always returns focus to Dismiss (C17 names `why: 'failed'`; `too_late` cannot follow a dismiss). The "Figure looks wrong" report is still sent if the business changed while the tap was out (it was saved). The second reload is immediate, not after 1 s.
+- Open: the web focus path is not covered by a Jest test (Platform.OS is ios); proof belongs to step 3's browser tests.
+- Next: step 3 (browser tests, all commands, reviewer).
+
+#### orchestrator · step 3 · 2026-12-25
+- All 19 card browser tests pass on the web build (stubbed answers), one new: after Cancel, focus lands on that card's Dismiss button.
+- One new test corrected before merge: "a hidden card has no amount" looked for ₹ on the whole page and met the Cash tile's own figure; it now looks at the cards only.
+- Next: PR-C; then tester, step 4.

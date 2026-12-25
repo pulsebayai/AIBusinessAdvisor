@@ -249,6 +249,68 @@ export const copy = {
     },
   },
 
+  /** 06b spec "Today": the action cards. Hidden reasons use `health.why`. */
+  actions: {
+    heading: 'To do this week',
+    titles: {
+      supplier_bills: 'Decide which supplier bills to pay first',
+      overdue_collections: 'Collect overdue customer bills',
+      unsold_stock: "Decide what to do with stock that isn't selling",
+      margin_fall: 'Find out why your margin fell',
+      sales_fall: 'Find out who is buying less',
+    },
+    under: {
+      supplier_bills: 'overdue to suppliers',
+      overdue_collections: 'owed to you past the due date',
+      unsold_stock: 'of stock, at cost, had no sale in 90 days',
+    },
+    dueSoon: (amount: string) => `${amount} more is due in 7 days`,
+    perMonth: (amount: string) => `about ${amount} less profit a month`,
+    estimate: 'Estimate',
+    fromBooks: 'Added up from your Tally books',
+    /** {comparison} of the margin and sales cards. */
+    basis: { last_year: 'the same time last year', prev_3m: 'on average over your last 3 months' },
+    cash: (cash: string) => `Your books show ${cash} in cash and bank.`,
+    overdueShare: (percent: number) => `That is ${percent}% of open customer bills.`,
+    unsoldShare: (percent: number) => `That is ${percent}% of your stock value.`,
+    margin: (now: string, before: string, on: string) => `${now} now, ${before} ${on}.`,
+    sales: (now: string, before: string, on: string) => `Sales over 90 days: ${now}, against ${before} ${on}.`,
+    largest: (names: string) => `Largest: ${names}`,
+    due: (day: string) => `Due ${day}`,
+    overdue: (day: string) => `Overdue, was due ${day}`,
+    since: (day: string) => `On your list since ${day}`,
+    figuresTo: (day: string) => `Figures to ${day}`,
+    buttons: { why: 'Why?', done: 'Done', dismiss: 'Dismiss', undo: 'Undo' },
+    /** Spoken name of a card button: the word first (label in name), then the card. */
+    buttonFor: (word: string, title: string) => `${word}: ${title}`,
+    reasons: { already_handled: 'Already handled', not_relevant: 'Not relevant', figure_looks_wrong: 'Figure looks wrong' },
+    cancel: 'Cancel',
+    answered: {
+      done: (day: string) => `Marked done. We will check Tally until ${day}.`,
+      already_handled: (day: string) => `Noted. We will check Tally until ${day}.`,
+      not_relevant: (day: string) => `Hidden until ${day}.`,
+      figure_looks_wrong: 'Thank you. We will check this figure. The card stays away until then.',
+      other: 'Dismissed.',
+    },
+    /** The server gave no return day (not expected): the same answer without a date. */
+    answeredNoDate: {
+      done: 'Marked done. We will check Tally.',
+      already_handled: 'Noted. We will check Tally.',
+      not_relevant: 'Hidden for a while. It can return if the problem remains.',
+    },
+    closed: { confirmed: 'Confirmed by Tally', cleared: 'No longer needed' },
+    noAction: 'No action this week from the figures we could check.',
+    waiting: (n: number) => (n === 1 ? '1 more is waiting for a place' : `${n} more are waiting for a place`),
+    couldntSave: "We couldn't save that. Try again.",
+    tooLate: 'It is too late to undo. The card returns by itself if the problem remains.',
+    /** Week row, spoken: "Thu 24 Dec, today, 1 due". */
+    today: 'today',
+    dueCount: (n: number) => `${n} due`,
+    /** D4: the line on a vital's tile; {day} is the weekday. */
+    onList: (day: string) => `On your list, due ${day}`,
+    onListOverdue: 'On your list, overdue',
+  },
+
   noBusiness: {
     /** S8 */
     title: 'No business linked yet',

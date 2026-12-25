@@ -61,3 +61,17 @@ export {
   type SectorRange,
   type VitalDetail,
 } from './healthDetail';
+export {
+  ACTION_TYPES,
+  toActions,
+  weekDays,
+  type Action,
+  type ActionComparison,
+  type ActionKind,
+  type ActionReason,
+  type ActionRow,
+  type Actions,
+  type ActionStatus,
+  type ActionType,
+  type AnswerHow,
+} from './actions';

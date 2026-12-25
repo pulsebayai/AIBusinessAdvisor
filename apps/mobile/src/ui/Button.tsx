@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useState, type Ref } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 
 import { useReducedMotion } from './a11y';
 import { Text } from './Text';
@@ -18,6 +18,8 @@ export type ButtonProps = {
   selected?: boolean;
   /** Opens or closes something below it (`aria-expanded` on the web). */
   expanded?: boolean;
+  /** The pressable's host element, e.g. to move focus back to it. */
+  ref?: Ref<HostInstance>;
 };
 
 /** Full-width button, height ≥ 48 (ui-reference "Buttons"). */
@@ -30,6 +32,7 @@ export function Button({
   accessibilityLabel,
   selected,
   expanded,
+  ref,
 }: ButtonProps) {
   const [focused, setFocused] = useState(false);
   // A11Y-8: with reduce motion on, the label alone (e.g. "Sending…") shows progress; no spinner.
@@ -46,6 +49,7 @@ export function Button({
       : {};
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: inactive, busy: loading, selected, expanded }}

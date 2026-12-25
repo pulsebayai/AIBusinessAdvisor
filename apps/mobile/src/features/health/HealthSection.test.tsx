@@ -246,6 +246,13 @@ describe('HealthSection: the tiles (AC-1, 8, 17)', () => {
     expect(nav.replace).not.toHaveBeenCalled();
   });
 
+  it('a tile whose vital has an open card shows "On your list" and reads it out last (06b D4)', async () => {
+    await render(<HealthSection health={FAIR} listLines={{ cash: 'On your list, due Thu' }} />);
+    expect(screen.getByText('On your list, due Thu')).toBeOnTheScreen();
+    expect(label('Cash')).toMatch(/On your list, due Thu$/);
+    expect(label('Stock')).not.toMatch(/On your list/);
+  });
+
   it('a tile that is not rated is a button too, with its reason in the label, and opens its page', async () => {
     jest.clearAllMocks();
     const h = as({ ...FAIR, vitals: [CASH_OK, MARGIN_STEADY, COLL_OK, notRated('stock', 'being_checked')], score: { value: 100, band: 'healthy', previous: null }, rated: 3 });

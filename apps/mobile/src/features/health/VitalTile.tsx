@@ -20,20 +20,22 @@ export type VitalTileProps = {
   vital: Vital;
   /** Below this width the tiles go one per row; grows with the font scale. */
   minWidth: number;
+  /** 06b D4: the vital has an open card on Today ("On your list, due Thu"). */
+  listLine?: string;
 };
 
 /**
  * One vital on Today: name, rating chip, figure and the one-line reason, read out as one item. A button that opens the
  * vital's page, also when it is not rated (the page gives the reason).
  */
-export function VitalTile({ vital, minWidth }: VitalTileProps) {
+export function VitalTile({ vital, minWidth, listLine }: VitalTileProps) {
   const [focused, setFocused] = useState(false);
   const name = vitalName(vital.key);
   const reason = whyText(vital.why);
   const figure = figureText(vital.figure);
   const rating = vital.rating;
   const fromBooks = vital.key === 'cash' && figure ? text.fromBooks : null;
-  const spoken = [`${name}: ${rating ? text.ratings[rating] : reason}`, figure?.spoken, fromBooks, rating ? reason : null]
+  const spoken = [`${name}: ${rating ? text.ratings[rating] : reason}`, figure?.spoken, fromBooks, rating ? reason : null, listLine]
     .filter(Boolean)
     .join('. ');
   // Android reads the exact rupee amount. On the web no label is set: the browser names the button by its visible words,
@@ -72,6 +74,11 @@ export function VitalTile({ vital, minWidth }: VitalTileProps) {
           </Text>
         ) : null}
         <Text variant="secondary">{reason}</Text>
+        {listLine ? (
+          <Text variant="secondary" color="blue">
+            {listLine}
+          </Text>
+        ) : null}
       </Pressable>
     </Card>
   );
