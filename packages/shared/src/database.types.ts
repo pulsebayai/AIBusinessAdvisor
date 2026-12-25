@@ -206,6 +206,11 @@ isOneToOne: false
               "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
             }[]
                            },
+"classic_dashboard":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"comparison_basis": string,"comparison_value": number,"item": string,"part": string,"reason": string,"source_as_of": string,"status": string,"value": number
+            }[]
+                           },
 "current_run":
 { Args: { "p_business_id": string }; Returns: {
               "as_of_date": string,"is_current": boolean,"run_id": number
