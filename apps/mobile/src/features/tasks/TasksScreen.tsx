@@ -1,7 +1,7 @@
 import { toTasks, type Action, type TaskGroup } from '@aiba/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, View, type TextInstance } from 'react-native';
+import { Pressable, StyleSheet, View, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
 import { useBackToToday } from '../../navigation/useBackToToday';
@@ -54,12 +54,11 @@ function statusOf(a: Action, held: boolean, today: string): { words: string; ton
 
 const ICONS: Record<Tone, string> = { open: '○', overdue: '!', done: '✓', dismissed: '×', closed: '✓', held: '…' };
 
-/** The card's amount as on Today (shown) and read out with exact rupees; null when it has none to show. */
-function amountOf(a: Action): { shown: string; spoken: string } | null {
+/** The card's amount in exact rupees, shown and read out alike (as on the "Why?" rows); null when it has none to show. */
+function amountOf(a: Action): string | null {
   if (a.closed) return null;
   const lines = amountLines(a);
-  if (!lines) return null;
-  return lines.big ?? lines.lines[0] ?? null;
+  return lines ? (lines.big ?? lines.lines[0])?.spoken ?? null : null;
 }
 
 /** The card's own page; the address holds the card type only. */
@@ -166,27 +165,24 @@ function Group({ group, today }: { group: TaskGroup; today: string }) {
   );
 }
 
-/** Web only: the lines after the title are already in the button's name, so they are not read twice. */
-const webHidden = Platform.OS === 'web' ? ({ 'aria-hidden': true } as const) : {};
-
 function Row({ action, prefix, held, today }: { action: Action; prefix: string | null; held: boolean; today: string }) {
   const [focused, setFocused] = useState(false);
   const title = titleOf(action);
   const amount = amountOf(action);
   const hidden = action.closed || amount ? null : hiddenText(action);
   const status = statusOf(action, held, today);
-  const label = spoken([prefix, title, amount?.spoken ?? hidden, status.words]);
+  const label = spoken([prefix, title, amount ?? hidden, status.words]);
   const tappable = held || (!action.answer && !action.closed);
   const statusColor = status.tone === 'overdue' ? 'redInk' : status.tone === 'open' || status.tone === 'held' ? 'ink' : 'muted';
 
-  // The spaces keep the lines apart as words on web.
+  // The spaces keep the lines apart as words on web, so the visible text and the spoken label agree.
   const content = (
     <View style={styles.texts}>
       <Text variant="cardTitle" color={tappable ? 'blue' : 'ink'}>
         {title}{' '}
       </Text>
-      <View style={styles.texts} {...(tappable ? webHidden : {})}>
-        {amount ? <Text>{amount.shown} </Text> : null}
+      <View style={styles.texts}>
+        {amount ? <Text>{amount} </Text> : null}
         {hidden ? <Text>{hidden} </Text> : null}
         <View style={styles.status}>
           <Text variant="secondary" color={statusColor} aria-hidden importantForAccessibility="no">

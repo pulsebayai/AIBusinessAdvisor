@@ -126,7 +126,8 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
   - So the good-news cases are tested with made-up data, as 06b did.
 
 ## Deviations from plan
-(none yet)
+- All tasks shows exact rupees ("₹47,09,245"), not Today's short form: the visible and the spoken text of a row button must agree (WCAG 2.5.3), and the "Why?" rows do the same.
+- `useActions.ts` also reports "Figure looks wrong" for a held card.
 
 ## Session log
 #### planner · 2026-12-25
@@ -158,3 +159,7 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
   - A held card dismissed as "figure looks wrong" from its page is not reported to Sentry: `useActions.tap` reports only cards in `open` (file not in this step's list).
   - Status icons are text glyphs (aria-hidden); the words carry the state.
 - Next: orchestrator runs all 6 commands (incl. e2e and the a11y specs at 320 px / 200%), then the reviewer, then PR-E.
+
+#### orchestrator · PR-E · 2026-12-25
+- 16 new browser tests pass on the web build (stubbed). The accessibility check refused short amounts beside exact spoken ones; settled as above, and the builder's web-only workaround is removed.
+- Next: reviewer, then PR-E.
