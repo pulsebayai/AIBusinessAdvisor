@@ -54,6 +54,7 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 - [x] 9. Consent page and withdraw sheet. Proof: the button waits for the text; two taps send one request; old version reloads; "Keep my data" has first focus.
 - [x] 10. In the browser: agree, withdraw, agree again on a separate test business; axe and keyboard at two widths. On hosted dev these use fixed answers, so no made-up business reaches the replica job.
 - [ ] 11. Review, pull request, merge, regression run on dev, screenshots for Raja, one TalkBack check on a phone.
+- [ ] 12. Fresh emailed code before consent (spec A2), after the schema lock comes back: tests, then the migration replacing `give_consent`, the code step on the consent page, an architecture row. Proof: AC-A2-1 to AC-A2-5; the page is tried in a browser against the real local sign-in and the user stays the same.
 
 ## Risks
 - **Consent and deletion** are the parts that must not be wrong. Mitigation: they are tested through the real three jobs, not by setting rows by hand.
