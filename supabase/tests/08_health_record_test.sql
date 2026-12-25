@@ -15,7 +15,7 @@
 -- function's source, and the failure's effects (others recorded, nothing raised) on behaviour.
 -- Hosted dev (`app.test_target = 'hosted'`): the job and the function source are checked; everything that writes skips.
 begin;
-select plan(21);
+select plan(24);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -46,7 +46,7 @@ select is(has_schema_privilege('metrics_job', 'metrics', 'CREATE'), false, 'metr
 
 select pg_temp.hosted() as hosted \gset
 \if :hosted
-select skip('hosted: no rows are written', 17);
+select skip('hosted: no rows are written', 20);
 \else
 select pg_advisory_lock(hashtextextended('aiba.metrics.record_health', 0)), pg_advisory_lock(hashtextextended('aiba.metrics.run_refresh', 0));
 set local client_min_messages = error;   -- the planted failures below log WARNINGs by design
@@ -98,6 +98,11 @@ select is(pg_temp.q($$select string_agg(format('%s=%s/%s', k.key, k.value->>'val
   'AC-11: the stored inputs are 04a''s figures for M (debtor days 58.5813, overdue 22,700 of 114,180; stock days 185.0883, unsold 20,000 of 232,800)');
 select is(pg_temp.q($$select count(*) filter (where h::text ~ '\(M\)')::text from metrics.health_snapshot h$$),
   '0', 'privacy: no party or company name of M appears in any stored row');
+select is(pg_temp.q($$select string_agg(distinct k.key, ',') from metrics.health_snapshot h cross join jsonb_object_keys(h.figures) k(key)
+                      where k.key <> 'supplier_checks' and k.key not in (select code from metrics.metric_definition)$$),
+  'NULL', 'privacy: the stored inputs are named only by metric code or supplier_checks');
+select is(pg_temp.q($$update metrics.health_snapshot set status = 'unknown', reason = null where status <> 'rated' returning status$$),
+  'ERROR 23514', 'a status outside the seven of the spec cannot be stored');
 
 -- ============================================================================================================
 -- Business H (cases 1 and 2): the record of fully rated businesses
@@ -210,6 +215,28 @@ select is(concat_ws(' ', pg_temp.unplant(), pg_temp.record(),
                                 where h.business_id = 'b8a00000-0000-4000-8000-000000000002' and h.as_of_date = c.as_of_date
                                   and h.method_version = (select version from metrics.health_method where is_current)$$)),
   'removed 1 true', 'AC-17: the failed business is recorded at the next call (retried every minute)');
+
+-- ============================================================================================================
+-- New figures arrive while the record runs: nothing is stored under the old run or date
+-- ============================================================================================================
+-- When the first of H1 and H2 is written, the other one gets a new 04a run, after the job has listed what is due.
+create function public.t08_race() returns trigger language plpgsql security definer set search_path = '' as $b$ begin
+  if new.business_id::text like 'b8a00000%' and coalesce(current_setting('t08.race', true), '') = '' then
+    perform set_config('t08.race', new.business_id::text, true);
+    insert into metrics.metric_run (business_id, link_id, mapping_run_id, source_as_of, as_of_date, status, started_at)
+      select business_id, link_id, mapping_run_id, source_as_of, as_of_date, 'ok', now() from metrics.metric_run
+       where business_id::text like 'b8a00000%' and business_id <> new.business_id order by id desc limit 1;
+  end if;
+  return new; end $b$;
+do $$ begin create trigger t08_race before insert on metrics.health_snapshot for each row execute function public.t08_race();
+exception when undefined_table then null; end $$;
+create function pg_temp.current_recorded() returns text language sql as $$
+  select pg_temp.q(format($q$select string_agg(distinct (h.run_id = c.run_id)::text, ',' order by (h.run_id = c.run_id)::text)
+    from unnest(array[%L, %L]::uuid[]) b cross join lateral metrics.current_run(b) c join metrics.health_snapshot h
+      on h.business_id = b and h.as_of_date = c.as_of_date and h.method_version = 2$q$, pg_temp.h_biz(1), pg_temp.h_biz(2))) $$;
+select is(concat_ws(' ', pg_temp.new_runs(), pg_temp.record(), pg_temp.current_recorded(), pg_temp.record(), pg_temp.current_recorded()),
+  'runs 2 1 false,true 1 true', 'AC-11: a business whose figures change while the job runs is left for the next minute, then recorded with its new run');
+do $$ begin drop trigger t08_race on metrics.health_snapshot; exception when undefined_table then null; end $$;
 
 -- ============================================================================================================
 -- Kept 400 days

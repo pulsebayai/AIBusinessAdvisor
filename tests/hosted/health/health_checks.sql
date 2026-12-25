@@ -17,7 +17,8 @@
 --   lag       per ok metric_run of the live link that finished in the last 7 days and after the first health
 --             recording of the business (so the first deploy's late recording of an older run is not judged), and is
 --             still in the record (a re-recorded date keeps only its latest run): first recorded_at of its rows minus
---             the run's finished_at. Count, p95 and max
+--             the run's finished_at. Count, p95 and max. A new method version re-records the current run, so expect one
+--             long lag for up to a day after it
 --   cron      aiba-health-record: present, active, schedule, command
 with live as (
   select l.id, l.business_id, b.is_sample
