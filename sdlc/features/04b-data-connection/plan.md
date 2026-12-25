@@ -39,7 +39,7 @@ M1 changes no existing table, function or grant. Checked on a scratch database w
 Per step: the tester commits failing tests and logs why they fail; the builder makes them pass; the verifier checks. At most 3 fix attempts.
 
 **PR-A shared page parts**
-- [ ] 1. Page header, back to Today, Today's menu from the list, the one test line. Proof: new tests; every existing test passes; Today looks the same.
+- [x] 1. Page header, back to Today, Today's menu from the list, the one test line. Proof: new tests; every existing test passes; Today looks the same.
 
 **PR-B database**
 - [ ] 2. M1 tables, role and rights. Proof: `09_connection_access_test`: every role against every table and function; a published text cannot change or be deleted; `consent_writer` can change nothing but a withdrawal.
@@ -77,3 +77,9 @@ AC-1, 5, 6: step 3 · AC-2, 3, 4, 10: steps 2, 3, 4, 8 · AC-7, 8, 11: step 7 ·
 - Read: spec, Today, menu and navigation code, the merged migrations, the tests that list exact names.
 - Checked: M1 and its rollback on a scratch database, see Migrations.
 - State: draft. Next: Raja's approval, then step 1.
+
+#### tester, builder, verifier (main session) · step 1 · 2026-12-25
+- Tests first: 3 new files failed for the missing modules, then passed. No other test changed except the approved line in `e2e/a11y.spec.ts`.
+- Proof: lint, typecheck and build clean; Jest 1,900 of 1,900. Database and browser suites run in the pull request.
+- Raja, 2026-12-25 07:50 UTC: "please approve all your default recommendations", "don't wait for me". Later steps follow the recommended option and report it; anything irreversible, costly, on production or a change to an approved rule is still asked.
+- Next: PR-A merge; then PR-C logic (step 7) while PR-B waits for the locks.
