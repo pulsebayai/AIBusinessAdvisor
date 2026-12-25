@@ -82,7 +82,7 @@ begin
            sum(l.amount) filter (where l.line_class in ('sales','sales_return')) as ns,
            -sum(l.amount) filter (where l.line_class in ('purchase','purchase_return')) as np,
            -sum(l.amount) filter (where l.line_class in ('party','bank_cash')) as gross
-      from l join cdm.voucher v on v.id = l.voucher_id
+      from l join cdm.voucher v on v.id = l.voucher_id and v.link_id = p_link_id
      where l.date >= v_90
      group by v.party_ledger_id, v.base_type),
   pt as (
@@ -163,7 +163,7 @@ begin
 
   return query
   with al as materialized (
-    select x.bill_id, x.party_ledger_id, x.kind, x.date, x.amount
+    select x.id, x.bill_id, x.party_ledger_id, x.kind, x.date, x.amount, x.alloc_no
       from cdm.bill_allocation x where x.link_id = p_link_id and x.date <= p_at),
   pc as materialized (   -- the link's customer and supplier ledgers
     select g.id, g.account_class as cls from cdm.ledger g
@@ -171,7 +171,7 @@ begin
   ob as materialized (   -- bills open at D in the owed direction
     select b.id, b.party_ledger_id as pid, pc.cls, b.bill_date, b.due_date, o.owed
       from (select al.bill_id, sum(al.amount) as s from al where al.bill_id is not null group by al.bill_id) s
-      join cdm.bill b on b.id = s.bill_id
+      join cdm.bill b on b.id = s.bill_id and b.link_id = p_link_id
       join pc on pc.id = b.party_ledger_id
      cross join lateral (select case when pc.cls = 'customer' then -s.s else s.s end as owed) o
      where o.owed > 0),
@@ -188,11 +188,21 @@ begin
               join pc on pc.id = al.party_ledger_id and pc.cls = 'supplier'
              where al.kind = 'on_account' group by al.party_ledger_id) z),
   -- days_to_pay parts: (a) settlements in 90d on customer New Ref bills, (b) customer bills overdue at D.
+  -- A settlement counts only as far as it reduces the bill (A3): what the bill was charged up to D, less the credits
+  -- before it (by date, then allocation order). A receipt dated before its bill still counts, with 0 days.
+  st as (
+    select al.bill_id, al.kind, al.date, al.amount,
+           sum(case when al.amount < 0 then -al.amount else 0 end) over (partition by al.bill_id) as charged,
+           sum(case when al.amount > 0 then al.amount else 0 end)
+             over (partition by al.bill_id order by al.date, al.alloc_no, al.id rows unbounded preceding) as credited
+      from al where al.bill_id is not null),
   dp as (
-    select b.party_ledger_id as pid, al.amount as amt, greatest(al.date - b.bill_date, 0)::numeric as days
-      from al join cdm.bill b on b.id = al.bill_id
+    select b.party_ledger_id as pid, r.amt, greatest(st.date - b.bill_date, 0)::numeric as days
+      from st join cdm.bill b on b.id = st.bill_id and b.link_id = p_link_id
       join pc on pc.id = b.party_ledger_id and pc.cls = 'customer'
-     where al.kind = 'agst_ref' and al.amount > 0 and al.date >= v_90 and b.origin = 'new_ref' and b.bill_date is not null
+     cross join lateral (select least(st.amount, st.charged - (st.credited - st.amount)) as amt) r
+     where st.kind = 'agst_ref' and st.amount > 0 and r.amt > 0 and st.date >= v_90
+       and b.origin = 'new_ref' and b.bill_date is not null
     union all
     select ob.pid, ob.owed, (p_at - ob.bill_date)::numeric
       from ob where ob.cls = 'customer' and ob.due_date < p_at and ob.bill_date is not null),

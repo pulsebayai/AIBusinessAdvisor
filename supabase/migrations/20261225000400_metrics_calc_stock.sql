@@ -58,8 +58,9 @@ begin
   s as (
     select case when bool_or(it.val is null) then null else coalesce(sum(it.val), 0) end as s_d,
            count(*) filter (where it.val is null) as n_nocost,
-           case when bool_or(it.aged_amt is null) then null else coalesce(sum(it.aged_amt), 0) end as aged,
-           case when bool_or(it.unsold and it.val is null) then null
+           -- any item with stock but no cost blanks both, even one that is not itself aged or unsold (A1, A3)
+           case when bool_or(it.val is null) then null else coalesce(sum(it.aged_amt), 0) end as aged,
+           case when bool_or(it.val is null) then null
                 else coalesce(sum(it.val) filter (where it.unsold), 0) end as unsold
       from it),
   ln as (
@@ -148,7 +149,7 @@ declare
   v_as_of timestamptz;
   u_bills boolean; u_cash boolean; u_stock boolean;
   n_credit bigint; n_dated bigint; v_recv numeric; v_untracked numeric;
-  n_supp bigint; n_supp_nodue bigint;
+  n_supp bigint; n_supp_nodue bigint; v_pay numeric; v_pay_untracked numeric;
   n_items bigint; n_neg bigint; v_stock numeric; v_still numeric;
   n_sold bigint; n_sold_cost bigint; v_covered numeric; v_ns numeric;
   s1 metrics.gate_state; r1 text; s2 metrics.gate_state; r2 text;
@@ -167,29 +168,35 @@ begin
   select count(*), count(*) filter (where a.n > 0 and a.nodue = 0)
     into n_credit, n_dated
     from cdm.voucher v
-    join cdm.ledger g on g.id = v.party_ledger_id
+    join cdm.ledger g on g.id = v.party_ledger_id and g.link_id = p_link_id
     left join (select x.voucher_id, count(*) as n, count(*) filter (where b.due_date is null) as nodue
-                 from cdm.bill_allocation x join cdm.bill b on b.id = x.bill_id
+                 from cdm.bill_allocation x join cdm.bill b on b.id = x.bill_id and b.link_id = p_link_id
                 where x.link_id = p_link_id and x.kind = 'new_ref' and x.date > p_at - 180 and x.date <= p_at
                 group by x.voucher_id) a on a.voucher_id = v.id
    where v.link_id = p_link_id and v.posts_ledgers and v.base_type = 'Sales'
      and v.date > p_at - 180 and v.date <= p_at
      and g.account_class = 'customer' and g.is_bill_wise;
 
-  -- Customer balances at D (receivables) and the part owed by customers without bill-wise tracking.
-  select coalesce(-sum(z.b) filter (where z.b < 0), 0), coalesce(-sum(z.b) filter (where z.b < 0 and not z.bw), 0)
-    into v_recv, v_untracked
-    from (select g.is_bill_wise as bw, g.opening_balance + coalesce(m.mv, 0) as b
+  -- Balances at D owed by customers (receivables) and to suppliers (payables), and the part of each without bill-wise
+  -- tracking. A balance that could not be read makes the untracked part unknown (null), never 0 (A3).
+  select coalesce(-sum(z.b) filter (where z.cls = 'customer' and z.b < 0), 0),
+         case when not coalesce(bool_or(z.cls = 'customer' and z.b is null), false)
+              then coalesce(-sum(z.b) filter (where z.cls = 'customer' and z.b < 0 and not z.bw), 0) end,
+         coalesce(sum(z.b) filter (where z.cls = 'supplier' and z.b > 0), 0),
+         case when not coalesce(bool_or(z.cls = 'supplier' and z.b is null), false)
+              then coalesce(sum(z.b) filter (where z.cls = 'supplier' and z.b > 0 and not z.bw), 0) end
+    into v_recv, v_untracked, v_pay, v_pay_untracked
+    from (select g.account_class as cls, g.is_bill_wise as bw, g.opening_balance + coalesce(m.mv, 0) as b
             from cdm.ledger g
             left join (select x.ledger_id, sum(x.amount) as mv from cdm.voucher_line x
                         where x.link_id = p_link_id and x.line_class = 'party' and x.date <= p_at
                         group by x.ledger_id) m on m.ledger_id = g.id
-           where g.link_id = p_link_id and g.account_class = 'customer') z;
+           where g.link_id = p_link_id and g.account_class in ('customer','supplier')) z;
 
   -- G2: supplier bills = New Ref bills of suppliers dated in the 180 days to D.
   select count(*), count(*) filter (where b.due_date is null)
     into n_supp, n_supp_nodue
-    from cdm.bill b join cdm.ledger g on g.id = b.party_ledger_id
+    from cdm.bill b join cdm.ledger g on g.id = b.party_ledger_id and g.link_id = p_link_id
    where b.link_id = p_link_id and b.origin = 'new_ref' and g.account_class = 'supplier'
      and b.bill_date > p_at - 180 and b.bill_date <= p_at;
 
@@ -218,7 +225,7 @@ begin
 
   if n_credit = 0 then s1 := 'not_applicable'; r1 := 'no_credit_sales';
   elsif not u_bills then s1 := 'fail'; r1 := 'bills_not_usable';
-  elsif v_untracked * 10 > v_recv then s1 := 'fail'; r1 := 'untracked_customers';
+  elsif v_untracked is null or v_untracked * 10 > v_recv then s1 := 'fail'; r1 := 'untracked_customers';
   elsif n_dated * 10 < n_credit * 9 then s1 := 'fail'; r1 := 'too_few_due_dates';
   else s1 := 'pass'; r1 := 'ok';
   end if;
@@ -245,11 +252,14 @@ begin
     ('G1'::metrics.gate, s1, r1, jsonb_build_object(
        'credit_sales', n_credit, 'with_due_date', n_dated,
        'pct_with_due_date', case when n_credit > 0 then round(n_dated * 100.0 / n_credit, 4) end,
-       'pct_untracked', case when v_recv > 0 then round(v_untracked * 100 / v_recv, 4) else 0 end)),
+       'pct_untracked', case when v_untracked is null then null
+                             when v_recv > 0 then round(v_untracked * 100 / v_recv, 4) else 0 end)),
     ('G2'::metrics.gate, s2, r2, jsonb_build_object(
        'supplier_bills', n_supp, 'without_due_date', n_supp_nodue,
        'pct_without_due_date', case when n_supp > 0 then round(n_supp_nodue * 100.0 / n_supp, 4) else 0 end,
-       'g1_state', s1::text)),
+       'g1_state', s1::text,
+       'pct_untracked_suppliers', case when v_pay_untracked is null then null   -- a measure only (05's cash rating)
+                                       when v_pay > 0 then round(v_pay_untracked * 100 / v_pay, 4) else 0 end)),
     ('G3'::metrics.gate, s3, r3, jsonb_build_object(
        'items', n_items, 'negative_items', n_neg,
        'pct_no_movement', case when v_stock > 0 then round(v_still * 100 / v_stock, 4) end)),

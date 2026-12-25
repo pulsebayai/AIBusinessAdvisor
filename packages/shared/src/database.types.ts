@@ -105,9 +105,37 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "business_metrics":
+            "books_start":
+{ Args: { "p_link_id": string }; Returns: string
+                           },
+"business_metrics":
 { Args: { "p_business_id": string,"p_codes"?: (string)[] }; Returns: {
               "as_of_date": string,"certification": string,"code": string,"comparison_basis": string,"comparison_value": number,"label": string,"reason": string,"source_as_of": string,"status": string,"unit": string,"value": number,"version": number
+            }[]
+                           },
+"calc_bills":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"calc_gates":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "gate": Database["metrics"]['Enums']["gate"],"measures": Json,"reason": string,"state": Database["metrics"]['Enums']["gate_state"]
+            }[]
+                           },
+"calc_ledger":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"calc_stock":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"calc_values":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
             }[]
                            },
 "current_run":
