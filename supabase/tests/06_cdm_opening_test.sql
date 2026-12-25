@@ -310,7 +310,7 @@ do $$ begin
   end if;
 end $$;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
-  else is(pg_temp.get('v_set') || ' ' || pg_temp.get('v_status'), 'ok being_checked/not_yet_mapped 7',
+  else is(pg_temp.get('v_set') || ' ' || pg_temp.get('v_status'), 'ok no_data/not_yet_mapped 7',
           'AC-12: with the published version older than app.cdm_mapping_version(), every area of F reads not_yet_mapped') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is(pg_temp.get('v_map') || ' ' || pg_temp.get('v_runs'), 'ok|ok|mapped:version|mapped:version version 03c.1 0 0 0,version 03c.1 0 0 0',
@@ -608,7 +608,7 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
           || 'f-vch-027:L1:A0 on_account NULL nobill voucher_ok 2026-12-02 -800.0000 0 id_ok f-led-08',
           'AC-7 r1: a line with no allocations before Bharat''s first bill detail (6 Dec) is one on_account row …:A0 (line amount, voucher date, voucher set); B4 passes') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
-  else is(pg_temp.get('notes:r1') || ' | ' || pg_temp.get('detail:r1'), 'info f-led-08 | info f-led-08 true true',
+  else is(pg_temp.get('notes:r1') || ' | ' || pg_temp.get('detail:r1'), 'B4 info f-led-08 | info f-led-08 t t',
           'AC-7 r1: one info issue on_account_before_bill_detail on Bharat, its detail holding the count (1) and the total (−800)') end;
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(pg_temp.get('map:r2') || ' ' || pg_temp.get('ar:r2') || E'\n' || pg_temp.get('fails:r2') || E'\n' || pg_temp.get('allocs:r2'),
@@ -637,7 +637,7 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
   else is(pg_temp.get('map:o9') || ' ' || pg_temp.get('ar:o9') || E'\n' || pg_temp.get('fails:o9') || E'\n' || pg_temp.get('allocs:o9')
           || E'\n' || pg_temp.get('notes:o9'),
           'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.all_t() || E'\nnone\n' || pg_temp.o1_allocs() || E'\n'
-          || 'f-vch-027:L1:A0 on_account NULL nobill voucher_ok 2026-12-02 -800.0000 0 id_ok f-led-08' || E'\ninfo f-led-08',
+          || 'f-vch-027:L1:A0 on_account NULL nobill voucher_ok 2026-12-02 -800.0000 0 id_ok f-led-08' || E'\nB4 info f-led-08',
           'AC-3/AC-7 o9: Asha''s openings and Bharat''s on-account line before its first bill detail together: all 7 usable') end;
 
 -- ---- AC-8: the wrong-rupee case -------------------------------------------------------------------------------
