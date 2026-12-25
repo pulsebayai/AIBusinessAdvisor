@@ -204,8 +204,8 @@ select is(pg_temp.fn('app.cdm_mapping_version()'),
   ' -> text|i|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,metrics_job,postgres|rw false',
   'app.cdm_mapping_version(): immutable, invoker, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper + metrics_job (04a), no PUBLIC');
 select is(pg_temp.q($$select case when to_regclass('cdm.item') is null then (app.cdm_mapping_version() = '03a.1')::text
-                                  else (app.cdm_mapping_version() in ('03a.1', '03b.1'))::text end$$),
-  'true', 'mapping version: ''03a.1'' without M12 (with M12: 03a.1 until step 19, then 03b.1, pinned by 06_cdm_stock_test)');
+                                  else (app.cdm_mapping_version() in ('03a.1', '03b.1', '03c.1'))::text end$$),
+  'true', 'mapping version: ''03a.1'' without M12 (with M12: 03a.1 until step 19, then 03b.1; 03c.1 with M-03c-2; pinned by 06_cdm_stock_test)');
 
 -- Check constraints and member-only reads (local: rows in this rolled-back transaction)
 select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
@@ -307,11 +307,16 @@ select is(pg_temp.cols('cdm.bill'),
   'origin text NN, bill_date date, credit_days integer, due_date date, due_date_origin text NN, original_amount numeric(20,4) NN, '
   'open_amount numeric(20,4) NN',
   'cdm.bill columns as design/m9');
+-- 03c (spec §Test strategy 2, P4 keyed on the schema state): without bill_allocation_opening_check the m9 list; with it
+-- (M-03c-2) voucher_id and voucher_line_id lose NOT NULL. Both exact; the constraints are pinned in 06_cdm_opening_test.
 select is(pg_temp.cols('cdm.bill_allocation'),
   'id uuid NN, business_id uuid NN, link_id uuid NN, source_system app.source_system NN, source_record_id text NN, '
-  'ingested_at timestamp with time zone NN, source_updated_at timestamp with time zone NN, voucher_id uuid NN, voucher_line_id uuid NN, '
-  'party_ledger_id uuid NN, bill_id uuid, kind text NN, bill_name text, date date, amount numeric(20,4) NN, alloc_no integer NN',
-  'cdm.bill_allocation columns as design/m9');
+  'ingested_at timestamp with time zone NN, source_updated_at timestamp with time zone NN, '
+  || case when exists (select 1 from pg_constraint where conrelid = to_regclass('cdm.bill_allocation')
+                         and conname = 'bill_allocation_opening_check')
+          then 'voucher_id uuid, voucher_line_id uuid, ' else 'voucher_id uuid NN, voucher_line_id uuid NN, ' end
+  || 'party_ledger_id uuid NN, bill_id uuid, kind text NN, bill_name text, date date, amount numeric(20,4) NN, alloc_no integer NN',
+  'cdm.bill_allocation columns as design/m9 (03c: voucher_id, voucher_line_id nullable once M-03c-2 is applied)');
 select is(pg_temp.cols('cdm.mapping_run'),
   'id bigint NN, trigger text NN, started_at timestamp with time zone NN, finished_at timestamp with time zone, status text NN, '
   'error_sqlstate text',
