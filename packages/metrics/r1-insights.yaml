@@ -10,11 +10,13 @@ method:
   summary: >-
     An insight is one line about the business, quoting figures from its own Tally books with their comparison. It never
     gives a rupee gain, saving or loss of its own and asks for nothing to be done. A watch item points at something to
-    look at. Good news points at something that got better. "Up" and "down" compare with the same date last year when the
-    books cover it, otherwise with the average of the 3 previous months, as for the figures themselves. A test that needs
-    a comparison does not fire without one, or when the comparison is zero or below. Being exactly on a limit never shows
-    an item. No item shows while a figure, rating or card it needs is hidden; the page then says that some figures are
-    being checked.
+    look at. Good news points at something that got better. "Up" and "down" compare with the same date last year when
+    the books cover it, otherwise with the average of the 3 previous months, as for the figures themselves. A test that
+    needs a comparison does not fire without one. A change in per cent also needs a comparison above zero; a change in
+    points needs only a comparison. Being exactly on a limit never shows an item. No item shows while a figure, rating
+    or card it needs is hidden, or while a rating cannot be made because a data check fails or has not run; the page
+    then says that some figures are being checked. When there is nothing to judge (no credit sales, no stock items, no
+    recent sales, a figure without a value or a rating without a comparison), the item stays quiet.
   watch: >-
     Watch items never repeat a card. A watch item that uses a health limit uses the same limit as the rating.
   good_news: >-
