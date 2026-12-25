@@ -12,7 +12,7 @@ Spec: ./spec.md (approved 2026-12-25, D1–D4, A1) · Intent: ./intent.md (appro
 ## Files that change
 **T** = test path (tester only).
 - Migrations: `supabase/migrations/<ts>_replica_opening_bills.sql` (M-03c-1), `<ts+1>_cdm_opening_bills.sql` (M-03c-2); `supabase/rollbacks/<same>.down.sql` ×2.
-- **T** `fixtures/source/fixture-f.sql` (variants `o1`–`o9`, `r1`–`r4`, `p1`–`p9`, `p1a`–`p1c`, twin `pt`; `p10` only per step 7), `fixtures/metrics/company-m.variants.sql` and `supabase/tests/fixtures/metrics/company-m.variants.psql` (variant `opening_bills`), `supabase/tests/06_cdm_opening_test.sql` (new), `05_replica_perf_test.sql` (AC-13 case), spec §Test strategy edits 1–5 (`05_replica_pull_test`, `06_cdm_shape_test`, `06_cdm_stock_test`, `06_cdm_purge_test`, `06_cdm_job_test`, `07_cdm_concurrency_test`, `06_cdm_fixture_f_test`, `tests/hosted/perf/today_checks_p95.sql`, `tests/hosted/lib/cdm-report{,.test}.ts`), `tests/hosted/cdm/cdm_checks.sql` + `tests/hosted/cdm.hosted.ts` (AC-10 hosted).
+- **T** `fixtures/source/fixture-f.sql` (variants `o1`–`o9`, `r1`–`r4`, `p1`–`p9`, `p1a`–`p1c`, twin `pt`; `p10` only per step 7), `fixtures/metrics/company-m.variants.sql` and `supabase/tests/fixtures/metrics/company-m.variants.psql` (variant `opening_bills`), `supabase/tests/06_cdm_opening_test.sql` (new), `05_replica_perf_pull_cache_test.sql` (new, AC-13), `07_metrics_values_test`, `07_metrics_gates_test` (AC-9), spec §Test strategy edits 1–5 (`05_replica_pull_test`, `06_cdm_shape_test`, `06_cdm_stock_test`, `06_cdm_purge_test`, `06_cdm_job_test`, `07_cdm_concurrency_test`, `06_cdm_fixture_f_test`, `tests/hosted/perf/today_checks_p95.sql`, `tests/hosted/lib/cdm-report{,.test}.ts`), `tests/hosted/cdm/cdm_checks.sql` + `tests/hosted/cdm.hosted.ts` (AC-10 hosted).
 - Docs: `sdlc/features/03c-opening-bills/{intent,spec,plan}.md`.
 - Not changed: app, `database.types.ts`, any `calc_*`, `tally-reader.sql`.
 
@@ -43,6 +43,7 @@ Loop per step: tester commits tests, logs the red (assertion, reason); builder m
 | 10 | `06_cdm_opening_test`; hosted `cdm.hosted.ts` | 3, 6, 9 |
 | 11, 14 (cdm) | `06_cdm_opening_test`, `06_cdm_shape_test`, `06_cdm_purge_test` | 3, 5 |
 | 15(a)–(i) | `06_cdm_opening_test` | 3, 5 |
+| 16 | `06_cdm_opening_test` | 3, 6 |
 | 15(j) | `06_cdm_opening_test` `p10` (only for the profit form) | 7 |
 
 ## Risks
