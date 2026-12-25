@@ -187,6 +187,7 @@ select is(pg_temp.q($$select string_agg(f, '; ' order by f collate "C") from (se
   'metrics.health_feedback(method_version)>metrics.health_method:a; metrics.health_feedback(user_id)>auth.users:c; '
   'metrics.health_snapshot(business_id)>app.business:c; metrics.health_snapshot(link_id)>app.mapping_state:c; '
   'metrics.health_snapshot(method_version)>metrics.health_method:a; '
+  'metrics.insight_certification(version)>metrics.insight_method:a; '   -- 06c's one
   'metrics.metric_certification(code,version)>metrics.metric_definition:a; '
   'metrics.metric_run(business_id)>app.business:c; metrics.metric_run(link_id)>app.mapping_state:c; '
   'metrics.metric_snapshot(business_id)>app.business:c; metrics.metric_snapshot(code,version)>metrics.metric_definition:a; '

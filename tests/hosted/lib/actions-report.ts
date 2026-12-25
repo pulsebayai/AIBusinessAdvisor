@@ -26,6 +26,8 @@ export type ActionsReport = {
   answers: Record<string, string[]>;
   live_actions: Record<string, number>;
   rejudge: { checked: number; mismatched: number; live_mismatched: number };
+  /** 06c; optional so that a report from before 06c still parses, but insightsFindings fails without it. */
+  insights?: { methods_current: number; rows: number; not_certified: number; states: Record<string, number> };
   cron: { job: string; present: boolean; active: boolean; schedule: string | null }[];
 };
 
@@ -109,5 +111,35 @@ export function cronFindings(r: ActionsReport): string[] {
       if (j.schedule !== schedule) out.push(`cron job ${job} schedule ${j.schedule ?? 'null'}, expected ${schedule}`);
     }
   }
+  return out;
+}
+
+/** 06c (spec-insights.md): one insight row per item of the rules file, in R1 nine. */
+export const INSIGHT_ITEMS = 9;
+
+/**
+ * The sample's insights can be judged whenever exactly one live link exists (a hidden company still gets its rows),
+ * unless the business is not marked as a sample: then the provisional method rightly gives every row not_certified
+ * (as the metrics and health checks, which skip or relax for the same flag). Only an explicit false skips.
+ */
+export function insightsSkipReason(r: ActionsReport): string | null {
+  const live = liveSkipReason(r);
+  if (live) return live;
+  if (r.is_sample === false) return 'the live sample business is not marked as a sample, so provisional insight rules do not apply to it';
+  return null;
+}
+
+/** 06c: the live sample gets its nine insight rows from one current method that is certified or provisional for it. */
+export function insightsFindings(r: ActionsReport): string[] {
+  const i = r.insights;
+  if (!i) return ['the report has no insights (06c checks missing from actions_checks.sql)'];
+  const out: string[] = [];
+  if (i.methods_current !== 1) out.push(`${i.methods_current} current insight methods, expected 1`);
+  if (i.rows !== INSIGHT_ITEMS) out.push(`${i.rows} insight rows for the sample, expected ${INSIGHT_ITEMS}`);
+  if (i.not_certified !== 0) out.push(`${i.not_certified} insight rows not_certified: the insight method is neither certified nor provisional for the sample`);
+  const counted = Object.values(i.states).reduce((a, b) => a + b, 0);
+  if (counted !== i.rows) out.push(`insight states count ${counted} rows, expected ${i.rows}`);
+  const odd = Object.keys(i.states).filter((s) => !['shows', 'quiet', 'unknown'].includes(s));
+  if (odd.length) out.push(`unexpected insight states: ${odd.join(', ')}`);
   return out;
 }

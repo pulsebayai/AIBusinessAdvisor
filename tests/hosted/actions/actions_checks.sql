@@ -13,6 +13,8 @@
 --              by metrics.rate_vitals from the stored figures (rating method version stored with them), then judged
 --              again by metrics.judge_actions with the record's card method version, and compared with the stored
 --              state, rating, amount and due-soon amount; and the live answer compared with the same record
+--   insights   (06c) metrics.insight_answer now: the number of current insight methods, rows, rows hidden because the
+--              insight method is not certified for the business, and rows per state (codes and figures are not printed)
 with live as (
   select l.id, l.business_id, b.is_sample
     from app.source_link l
@@ -44,6 +46,7 @@ again as (
                          where h.version = (rec.figures ->> 'rating_method')::int) hv
     cross join lateral metrics.judge_actions(m.definition, hv.vit, rec.figures - 'rating_method') j
    where j.rule = rec.rule),
+ins as materialized (select a.state, a.hidden_reason from live cross join lateral metrics.insight_answer(live.business_id) a),
 jobs as (
   select j.name, cj.jobid, cj.active, cj.schedule
     from unnest(array['aiba-action-plan']) as j(name)
@@ -69,6 +72,11 @@ select 'ACTIONS_JSON ' || json_build_object(
                                                    or j_soon is distinct from amount_soon),
     'live_mismatched', (select count(*) from rec where now_rating is distinct from rating or now_amount is distinct from amount
                                                    or now_soon is distinct from amount_soon)),
+  'insights', json_build_object(
+    'methods_current', (select count(*) from metrics.insight_method m where m.is_current),
+    'rows', (select count(*) from ins),
+    'not_certified', (select count(*) from ins where hidden_reason = 'not_certified'),
+    'states', coalesce((select json_object_agg(x.state, x.n) from (select state, count(*) as n from ins group by state) x), '{}'::json)),
   'cron', (select json_agg(json_build_object('job', name, 'present', jobid is not null, 'active', coalesce(active, false),
                                              'schedule', schedule) order by name) from jobs)
 )::text;

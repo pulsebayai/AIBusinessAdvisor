@@ -488,13 +488,14 @@ describe('AC-12: nothing private in the console or the address (K9)', () => {
 // ---------------------------------------------------------------- AC-13: menu
 
 describe('AC-13: one tap from Today\'s menu (K8)', () => {
-  it('All tasks is in the menu, after the Classic dashboard and before Data connection', () => {
+  it('All tasks is in the menu, after the Classic dashboard and All insights, before Data connection', () => {
     expect(MENU_PAGES.find((p) => p.key === 'tasks')).toEqual({
       key: 'tasks',
       label: 'All tasks',
       helper: 'Every action this week, by day',
       href: '/tasks',
     });
-    expect(MENU_PAGES.map((p) => p.key)).toEqual(['dashboard', 'tasks', 'data-connection']);
+    // 06c PR-G: + 'insights' (plan order: Classic dashboard, All insights, All tasks, Data connection)
+    expect(MENU_PAGES.map((p) => p.key)).toEqual(['dashboard', 'insights', 'tasks', 'data-connection']);
   });
 });

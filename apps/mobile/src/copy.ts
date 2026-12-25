@@ -404,6 +404,52 @@ export const copy = {
     },
   },
 
+  /** 06c All insights (plan-06c "Screens / All insights" and "PR-G texts settled"). No figure is written here. */
+  insights: {
+    title: 'All insights',
+    menuHelper: 'What to watch, and what went well',
+    onYourList: 'On your list',
+    watch: 'Watch',
+    good: 'Good news',
+    waiting: 'Waiting for a place.',
+    figuresTo: (day: string) => `Figures to ${day}`,
+    loading: 'Loading your figures',
+    loadFailed: "We couldn't load your figures. Try again.",
+    insightsFailed: "We couldn't load your insights. Try again.",
+    actionsFailed: "We couldn't load your actions. Try again.",
+    emptyWatch: 'Nothing to watch from the figures we could check.',
+    emptyGood: 'No good news to report from the figures we could check.',
+    provisional: "Rules awaiting an accountant's review",
+    notCertified: 'Insights appear once an accountant has reviewed the rules.',
+    someReview: 'Some insights appear once an accountant has reviewed the rules.',
+    someChecking: 'Some figures are being checked, so this list may be incomplete.',
+    /** {comparison}. */
+    basis: { last_year: 'the same time last year', prev_3m: 'your average over the last 3 months' },
+    /** A share's comparison: after the level, before the full stop. */
+    shareUp: (before: string) => `, up from ${before}%`,
+    shareDown: (before: string) => `, down from ${before}%`,
+    supplierShare: (share: string, rest: string) => `${share}% of your purchases over 90 days came from one supplier${rest}.`,
+    customerShare: (share: string, rest: string) => `Your 3 biggest customers made ${share}% of sales over 90 days${rest}.`,
+    /** Buying ahead: purchases against {comparison}, then sales, then stock days. */
+    purchasesUp: (pct: string, comparison: string) => `are up ${pct}% on ${comparison}`,
+    purchasesDown: (pct: string, comparison: string) => `are down ${pct}% on ${comparison}`,
+    purchasesLevel: (comparison: string) => `are level with ${comparison}`,
+    salesAlsoUp: (pct: string) => `sales ${pct}%`,
+    salesUpBy: (pct: string) => `sales are up ${pct}%`,
+    salesDownBy: (pct: string) => `sales are down ${pct}%`,
+    salesLevel: 'sales are level',
+    buyingAhead: (purchases: string, sales: string, stockPct: string) =>
+      `Purchases over 90 days ${purchases}, ${sales}. Your stock now lasts ${stockPct}% longer. Check whether you are buying ahead of sales.`,
+    expensesUp: (amount: string, pct: string, comparison: string) =>
+      `Running costs this month so far are ${amount}, ${pct}% more than ${comparison}.`,
+    unsoldStock: (amount: string) => `${amount} of stock, at cost, has had no sale in 90 days.`,
+    salesUp: (pct: string, comparison: string) => `Sales over 90 days are up ${pct}% on ${comparison}.`,
+    marginUp: (margin: string, points: string, one: boolean, comparison: string) =>
+      `Gross margin is ${margin}%, up ${points} ${one ? 'point' : 'points'} on ${comparison}.`,
+    collectionsFaster: (pct: string, comparison: string) => `Customers take ${pct}% less time to pay than ${comparison}.`,
+    stockFaster: (pct: string, comparison: string) => `Stock lasts ${pct}% fewer days than ${comparison}, so it is selling faster.`,
+  },
+
   menu: {
     signOutHelper: "You'll need a new code to sign in again",
     signOutEverywhereHelper: 'Use this if a phone or computer is lost. Other devices sign out within an hour',
