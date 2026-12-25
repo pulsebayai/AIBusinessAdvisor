@@ -18,16 +18,18 @@ export type VitalTileProps = {
   vital: Vital;
   /** Below this width the tiles go one per row; grows with the font scale. */
   minWidth: number;
+  /** 06b D4: the vital has an open card on Today ("On your list, due Thu"). */
+  listLine?: string;
 };
 
 /** One vital on Today: name, rating chip, figure and the one-line reason, read out as one item. Not a button in PR-A. */
-export function VitalTile({ vital, minWidth }: VitalTileProps) {
+export function VitalTile({ vital, minWidth, listLine }: VitalTileProps) {
   const name = vitalName(vital.key);
   const reason = whyText(vital.why);
   const figure = figureText(vital.figure);
   const rating = vital.rating;
   const fromBooks = vital.key === 'cash' && figure ? text.fromBooks : null;
-  const spoken = [`${name}: ${rating ? text.ratings[rating] : reason}`, figure?.spoken, fromBooks, rating ? reason : null]
+  const spoken = [`${name}: ${rating ? text.ratings[rating] : reason}`, figure?.spoken, fromBooks, rating ? reason : null, listLine]
     .filter(Boolean)
     .join('. ');
 
@@ -56,6 +58,11 @@ export function VitalTile({ vital, minWidth }: VitalTileProps) {
           </Text>
         ) : null}
         <Text variant="secondary">{reason}</Text>
+        {listLine ? (
+          <Text variant="secondary" color="blue">
+            {listLine}
+          </Text>
+        ) : null}
       </View>
     </Card>
   );

@@ -15,6 +15,9 @@ import {
   Text,
   space,
 } from '../../ui';
+import { ActionsSection } from '../actions/ActionsSection';
+import { weekdayText } from '../actions/actionText';
+import { useActions } from '../actions/useActions';
 import { HealthSection } from '../health/HealthSection';
 import { useHealth } from '../health/useHealth';
 import { NoBusinessScreen } from './NoBusinessScreen';
@@ -41,6 +44,8 @@ export function TodayScreen() {
   const asksHealth =
     (ready?.freshnessStatus === 'fresh' || ready?.freshnessStatus === 'stale') && ready.role !== 'sales_staff';
   const { health } = useHealth(asksHealth && ready ? ready.businessId : null, lastSuccessAt);
+  // 06b: the action cards are asked for exactly when the health section is, after it.
+  const cards = useActions(asksHealth && ready ? ready.businessId : null, lastSuccessAt);
 
   if (state === 'none') return <NoBusinessScreen />;
 
@@ -65,6 +70,29 @@ export function TodayScreen() {
       setEverywhereFailed(true);
     }
   };
+
+  // 06b: with an open card the cards come first (D1); otherwise their lines follow the health section. The no-action
+  // line needs the health section beside it (AC-3), so without health only open or answered cards are shown.
+  const actions = ready ? cards.actions : null;
+  const openCards = actions?.open ?? [];
+  const showsActions = !!actions && (!!health || openCards.length > 0 || actions.answered.length > 0);
+  const actionsSection =
+    showsActions && actions ? (
+      <ActionsSection
+        actions={actions}
+        largest={cards.largest}
+        today={cards.today}
+        canAct={ready?.role === 'owner'}
+        onTap={(id, tap, reason) => void cards.tap(id, tap, reason)}
+        saving={cards.saving}
+        failed={cards.failed}
+      />
+    ) : null;
+  const cardsFirst = showsActions && openCards.length > 0;
+  // D4: a vital with an open card says so on its tile.
+  const listLines = Object.fromEntries(
+    openCards.filter((a) => a.vital && a.due).map((a) => [a.vital, copy.actions.onList(weekdayText(a.due as string))]),
+  );
 
   const openPage = (href: Href) => {
     setMenuOpen(false);
@@ -101,8 +129,10 @@ export function TodayScreen() {
             </Text>
           </View>
         ) : null}
-        {ready && health ? <HealthSection health={health} /> : null}
-        {ready && !health ? (
+        {cardsFirst ? actionsSection : null}
+        {ready && health ? <HealthSection health={health} listLines={listLines} /> : null}
+        {!cardsFirst ? actionsSection : null}
+        {ready && !health && !showsActions ? (
           <EmptyState
             title={copy.today.emptyTitle}
             body={
