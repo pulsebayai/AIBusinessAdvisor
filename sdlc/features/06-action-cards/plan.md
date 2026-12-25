@@ -8,7 +8,7 @@ Spec: ./spec.md · Status: approved (Raja, 2026-12-25, standing approval: "pleas
 
 ## Files that change
 **T** = tester-owned; the builder never edits these.
-- **PR-A:** this feature's `sdlc/` folder; `packages/metrics/{r1-actions.yaml,actions.lock.json}`; `scripts/metrics/build-actions.mjs`. **T** `tests/scripts/action-definitions.test.ts`. `sdlc/product/roadmap.md` row 06 in its own commit.
+- **PR-A:** this feature's `sdlc/` folder; `packages/metrics/{r1-actions.yaml,actions.lock.json}`; `scripts/metrics/build-actions.mjs`. **T** `tests/scripts/action-definitions.test.ts`. Roadmap row 06 follows in a docs-only pull request.
 - **PR-B:** migrations M1 and M2 with rollbacks; `packages/shared/src/database.types.ts` (generated); `architecture.md`. **T** `supabase/tests/09_action_{rules,plan,access,why,perf}_test.sql`; `supabase/tests/fixtures/actions/`; `tests/hosted/actions.hosted.ts` with its SQL and report helper; `tests/scripts/action-definitions.test.ts` (seed check); one added name each in the two tests that list allowed names.
 
 ## Migrations
@@ -38,7 +38,7 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 - [ ] 2. **Recheck the contract** (architect). Apply M1 on main with 05a merged. Compare `vital_answer`'s columns and statuses with `action_answer`. Proof: apply, roll back, re-apply gives an identical schema.
 - [ ] 3. **Rules** (AC-1 to 5). `09_action_rules_test.sql`: each limit on and just past; each vital status; nulls; zero margin; hidden sales; order and ties; a method with a missing number is refused; one seed file equal to the rules file. Build: M1 and M2.
 - [ ] 4. **Weekly plan** (AC-8 to 13, 20). `09_action_plan_test.sql` calls `plan_actions` with fixed dates over at least five weeks: five firing rules; done early; overdue into the next week; displaced; returned after 14 days; reopened within 14; hidden on a Monday; first run on a Friday and a Saturday; 26 January.
-- [ ] 5. **Reading, tapping and hiding** (AC-6, 7, 14, 18, 19). Each needed figure hidden in turn; every role; privileges on all new objects; every tap from every state. The tester proves that each hiding test can fail with a planted, uncommitted fault.
+- [ ] 5. **Reading, tapping and hiding** (AC-6, 7, 14, 18, 19). Each needed figure hidden in turn; every role; privileges on all new objects; every tap from every state; a tap while the job holds the business. The tester proves that each hiding test can fail with a planted, uncommitted fault.
 - [ ] 6. **"Why?" and trace** (AC-15 to 17, 23). A fixture with a real margin fall and a real sales fall, both comparison kinds, a freight remainder, a split bill and a bill without a voucher. One failing business leaves the others planned.
 - [ ] 7. **Speed and hosted checks** (AC-22, 24), then the 6 commands. **Reviewer, then open PR-B.**
 - [ ] 8. **Live on dev.** Nexa's planned cards match a hand calculation from its figures; one green regression run on dev; architecture rows; locks released.
@@ -87,3 +87,10 @@ All 24 ACs map to tests in spec §Test strategy and are green; the full suite is
 - Proof: `npx jest tests/scripts/action-definitions` 126/126 on the first attempt; eslint clean. The generated seed ran twice on a scratch Postgres 16 with M1.
 - Built by the orchestrator, not by a builder agent; tests were written separately by the tester. Test paths untouched.
 - Next: the commands, reviewer, open PR-A.
+
+#### reviewer + orchestrator · PR-A and the M1 design · 2026-12-25
+- Reviewer: nothing blocking in the generator. In M1: 8 Important, 6 Nits. Fixed in the design and rechecked on the scratch database: the owner's answer now survives a card closing and coming back; idle passes write nothing; a loss-making margin always has a card; closed cards hide their amount when uncertified; "Why?" always adds up; the job runs in short passes; spacing and hold events after a reopen.
+- Accepted, not changed: a rule hidden on Monday can wait a week (spec Risks), because the alternative breaks the limit of three. Items received on a receipt note count towards margin as they do in 04a's own figure.
+- The rules text was clarified in four places before any version was merged, so it stays version 1.
+- Roadmap edit taken out of this branch; it follows as a docs-only pull request.
+- Next: open PR-A; then step 2 once 05a is live.

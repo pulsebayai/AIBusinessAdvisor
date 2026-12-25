@@ -37,8 +37,9 @@ create table metrics.action (
   quiet_until date,                                -- done or dismissed: may return from this day; null = not before a check
   closed_on date, close_reason text check (close_reason in ('cleared','confirmed')),
   check ((state = 'open') <= (due_on is not null and week_start is not null)),
-  check ((state in ('done','dismissed')) = (acted_at is not null)),
-  check ((state = 'dismissed') = (dismiss_reason is not null)),
+  -- A closed action keeps the owner's answer, so that it still counts if the problem comes back.
+  check (case when state in ('done','dismissed') then acted_at is not null when state in ('open','held') then acted_at is null else true end),
+  check (case state when 'dismissed' then dismiss_reason is not null when 'closed' then true else dismiss_reason is null end),
   check ((state = 'closed') = (closed_on is not null)), check ((closed_on is null) = (close_reason is null)));
 create unique index action_one_live on metrics.action (link_id, rule) where state <> 'closed';
 create index action_business_idx on metrics.action (business_id, state);
@@ -70,7 +71,8 @@ create table metrics.action_driver (
 create table metrics.action_plan_state (
   link_id uuid primary key references app.mapping_state(link_id) on delete cascade,
   run_id bigint not null, planned_on date not null, method_version int not null, week_planned date,
-  some_hidden boolean not null, planned_at timestamptz not null);
+  some_hidden boolean not null, seen text not null,   -- which rules were firing, quiet or hidden
+  planned_at timestamptz not null);
 
 do $$ declare t text; begin
   foreach t in array array['action_method','action_certification','action','action_event','action_record','action_driver','action_plan_state'] loop
@@ -99,8 +101,8 @@ language sql immutable security invoker set search_path = '' as $$
       ('supplier_bills'::metrics.action_rule, 'cash'::metrics.health_vital, f.sup, f.soon, 'to_pay', 'high', f.sup is not null and f.soon is not null),
       ('overdue_collections', 'collections', f.cust, null::numeric, 'to_collect', 'high', f.cust is not null),
       ('unsold_stock', 'stock', f.unsold, null, 'in_stock', 'high', f.unsold is not null),
-      -- Without a comparison margin is rated only when it is zero or below; the loss is then counted from zero.
-      ('margin_fall', 'margin', round((coalesce(f.gm_cmp, 0) - f.gm) / 100 * f.sales / 3, 2), null, 'profit_month', 'medium', f.gm is not null and f.sales is not null),
+      -- A margin at zero or below is Act now with or without a comparison: the loss is counted from zero, or from a higher comparison.
+      ('margin_fall', 'margin', round((case when f.gm <= 0 then greatest(f.gm_cmp, 0) else coalesce(f.gm_cmp, f.gm) end - f.gm) / 100 * f.sales / 3, 2), null, 'profit_month', 'medium', f.gm is not null and f.sales is not null),
       -- No vital: a fall in sales is always at the level of Watch. No comparison, or no margin to lose: nothing to show.
       ('sales_fall', null, case when f.gm > 0 and f.sales < f.sales_cmp * (1 - (select l.fall_pct from l) / 100)
                                 then round((f.sales_cmp - f.sales) / 3 * f.gm / 100, 2) else 0 end, null, 'profit_month', 'medium',
@@ -134,7 +136,7 @@ language sql stable security definer set jit = off set search_path = '' as $$
     ('unsold_stock', 'stock_value'), ('unsold_stock', 'stock_days'), ('margin_fall', 'gross_margin_pct_90d'), ('margin_fall', 'net_sales_90d'),
     ('sales_fall', 'net_sales_90d'), ('sales_fall', 'gross_margin_pct_90d')),
   a as materialized (select m.* from metrics.metric_answer(p_business_id) m where m.code in (select n.code from need n)),
-  v as materialized (select x.vital, x.status, x.reason, x.rating from metrics.vital_answer(p_business_id) x),
+  v as materialized (select x.vital, x.status, x.reason, x.rating, x.method_version from metrics.vital_answer(p_business_id) x),
   vj as (select coalesce(jsonb_object_agg(v.vital, jsonb_build_object('status', v.status, 'rating', v.rating)), '{}'::jsonb) as j from v),
   aj as (select coalesce(jsonb_object_agg(a.code, jsonb_build_object('value', a.value, 'cmp', a.comparison_value, 'basis', a.comparison_basis,
            'version', a.version)) filter (where a.status = 'ok'), '{}'::jsonb) as j, max(a.as_of_date) as as_of, min(a.source_as_of) as src from a),
@@ -146,7 +148,7 @@ language sql stable security definer set jit = off set search_path = '' as $$
          case when o.ok then j.rating end, case when o.ok then j.amount end, case when o.ok then j.amount_soon end, j.kind, j.confidence,
          case when o.ok then j.rank_value end,
          case when o.ok and j.state = 'fires' then (select jsonb_object_agg(n.code, aj.j -> n.code) from need n
-              where n.rule = j.rule or (n.code = 'net_sales_90d' and j.kind <> 'profit_month')) end,
+              where n.rule = j.rule or (n.code = 'net_sales_90d' and j.kind <> 'profit_month')) || jsonb_build_object('rating_method', v.method_version) end,
          d.version, aj.as_of, aj.src
     from j cross join d cross join aj
     cross join lateral (select d.cert is not null and (d.cert <> 'provisional' or d.is_sample) as ok) o
@@ -225,13 +227,16 @@ end $$;
 create function metrics.is_working_day(p_def jsonb, p_day date) returns boolean language sql immutable security invoker set search_path = '' as $$
   select extract(isodow from p_day) <> 7 and not (p_def -> 'holidays') ? to_char(p_day, 'MM-DD') $$;
 
+create function metrics.states_seen(p_states text[]) returns text language sql immutable security invoker set search_path = '' as $$
+  select string_agg(x, ',' order by x) from unnest(p_states) x $$;
+
 -- One business on one IST day: close what Tally shows as gone, choose this week's actions, set due days, store the figures.
 create function metrics.plan_actions(p_link_id uuid, p_run_id bigint, p_today date) returns void
 language plpgsql security definer set jit = off set search_path = '' as $$
 declare
   v_business uuid; v_def jsonb; v_ver int; v_week date := date_trunc('week', p_today)::date; v_done_week date;
   v_max int; v_gap int; v_fresh boolean; v_used int; v_new int := 0; v_cand jsonb; v_as_of date; v_due date; v_known boolean;
-  c record; a metrics.action;
+  c record; a metrics.action; v_seen text;
 begin
   select l.business_id into v_business from app.source_link l where l.id = p_link_id;
   perform pg_advisory_xact_lock(hashtextextended('aiba.action.' || v_business, 0));   -- the owner's taps wait for the same lock
@@ -239,24 +244,31 @@ begin
   v_max := (v_def #>> '{limits,max_per_week}')::int; v_gap := (v_def #>> '{limits,day_gap}')::int;
   select s.week_planned into v_done_week from metrics.action_plan_state s where s.link_id = p_link_id;
   -- One reading for the whole pass.
-  select jsonb_agg(to_jsonb(x) order by (x.rating = 'act_now') desc nulls last, x.rank_value desc nulls last, x.rule), max(x.as_of_date), bool_or(x.state <> 'unknown')
-    into v_cand, v_as_of, v_known from metrics.action_answer(v_business) x;
+  select jsonb_agg(to_jsonb(x) order by (x.rating = 'act_now') desc nulls last, x.rank_value desc nulls last, x.rule), max(x.as_of_date), bool_or(x.state <> 'unknown'), metrics.states_seen(array_agg(x.rule || ':' || x.state))
+    into v_cand, v_as_of, v_known, v_seen from metrics.action_answer(v_business) x;
 
   -- 1. A rule that no longer fires closes its action. A hidden figure proves nothing, so 'unknown' changes nothing.
   for a in select z.* from metrics.action z where z.link_id = p_link_id and z.state <> 'closed'
               and exists (select from jsonb_array_elements(v_cand) e where e ->> 'rule' = z.rule::text and e ->> 'state' = 'quiet') loop
-    update metrics.action z set state = 'closed', closed_on = p_today, close_reason = case a.state when 'done' then 'confirmed' else 'cleared' end,
-      acted_at = null, dismiss_reason = null, quiet_until = null where z.id = a.id;
+    update metrics.action z set state = 'closed', closed_on = p_today, close_reason = case a.state when 'done' then 'confirmed' else 'cleared' end where z.id = a.id;
     insert into metrics.action_event (action_id, kind, on_day, cycle, due_on) values (a.id, case a.state when 'done' then 'confirmed' else 'cleared' end, p_today, a.cycle, a.due_on);
   end loop;
 
-  -- 2. Every firing rule has a live row. One that closed lately is the same problem coming back.
+  -- 2. Every firing rule has a live row. One that closed lately, or that the owner answered and is still quiet, is the
+  --    same problem coming back. While it is quiet it goes back to the owner's answer, not to Today.
   for c in select * from jsonb_to_recordset(v_cand) as x(rule metrics.action_rule, state text, amount numeric, amount_soon numeric) where x.state = 'fires' loop
     continue when exists (select from metrics.action z where z.link_id = p_link_id and z.rule = c.rule and z.state <> 'closed');
     select z.* into a from metrics.action z where z.link_id = p_link_id and z.rule = c.rule
-       and z.closed_on >= p_today - (v_def #>> '{limits,reopen_days}')::int order by z.closed_on desc, z.first_on desc limit 1;
+       and (z.closed_on >= p_today - (v_def #>> '{limits,reopen_days}')::int or z.quiet_until > p_today or (z.dismiss_reason = 'figure_looks_wrong' and z.quiet_until is null))
+     order by z.closed_on desc, z.first_on desc limit 1;
     if found then
-      update metrics.action z set state = 'held', closed_on = null, close_reason = null, method_version = v_ver where z.id = a.id;
+      if a.acted_at is not null and (a.quiet_until is null or a.quiet_until > p_today) then
+        update metrics.action z set state = case when a.dismiss_reason is null then 'done' else 'dismissed' end::metrics.action_state, due_on = null,
+          closed_on = null, close_reason = null, method_version = v_ver where z.id = a.id;
+      else
+        update metrics.action z set state = 'held', due_on = null, acted_at = null, dismiss_reason = null, quiet_until = null,
+          closed_on = null, close_reason = null, method_version = v_ver where z.id = a.id;
+      end if;
     else
       insert into metrics.action (business_id, link_id, rule, state, method_version, first_on)
         values (v_business, p_link_id, c.rule, 'held', v_ver, p_today) returning * into a;
@@ -268,6 +280,8 @@ begin
   --    hidden keeps its place. Later in the week only places never used are filled, so finishing early brings nothing new.
   if v_known and metrics.is_working_day(v_def, p_today) then
     v_fresh := v_done_week is distinct from v_week;
+    select count(*) into v_new from metrics.action_event e join metrics.action z on z.id = e.action_id
+      where z.link_id = p_link_id and e.kind = 'shown' and e.on_day = p_today;   -- an earlier pass today
     if v_fresh then
       select count(*) into v_used from metrics.action z where z.link_id = p_link_id and z.state = 'open'
         and exists (select from jsonb_array_elements(v_cand) e where e ->> 'rule' = z.rule::text and e ->> 'state' = 'unknown');
@@ -295,7 +309,9 @@ begin
       end if;
       -- Due today, then every second day, on a working day of this week with nothing else newly due. None left: next week.
       select g.d into v_due from (select t.d::date as d from generate_series(p_today::timestamp, (v_week + 5)::timestamp, interval '1 day') t(d)) g
-       where metrics.is_working_day(v_def, g.d) and not exists (select from metrics.action z where z.link_id = p_link_id and z.due_on = g.d and z.state <> 'closed')
+       where metrics.is_working_day(v_def, g.d) and not exists (select from metrics.action z where z.link_id = p_link_id and z.due_on = g.d and z.state = 'open')
+         and not exists (select from metrics.action_event e join metrics.action z on z.id = e.action_id
+                          where z.link_id = p_link_id and e.kind = 'shown' and e.on_day >= v_week and e.due_on = g.d)
        order by (g.d < p_today + v_new * v_gap), case when g.d < p_today + v_new * v_gap then p_today - g.d else g.d - p_today end limit 1;
       continue when v_due is null;
       if a.week_start is distinct from v_week then v_used := v_used + 1; end if;
@@ -307,6 +323,9 @@ begin
     end loop;
     v_done_week := v_week;
   end if;
+  insert into metrics.action_event (action_id, kind, on_day, cycle)   -- found, but no place for it
+    select z.id, 'held', p_today, z.cycle from metrics.action z where z.link_id = p_link_id and z.state = 'held'
+       and (select e.kind from metrics.action_event e where e.action_id = z.id order by e.id desc limit 1) = 'found';
 
   -- 4. The figures behind each live card, for tracing and for "Why?".
   insert into metrics.action_record as r (action_id, as_of_date, method_version, rating, amount, amount_soon, figures, run_id)
@@ -314,23 +333,28 @@ begin
       from jsonb_to_recordset(v_cand) as x(rule metrics.action_rule, state text, rating metrics.health_rating, amount numeric, amount_soon numeric, figures jsonb)
       join metrics.action z on z.link_id = p_link_id and z.rule = x.rule and z.state <> 'closed' where x.state = 'fires'
     on conflict (action_id, as_of_date) do update set method_version = excluded.method_version, rating = excluded.rating, amount = excluded.amount,
-      amount_soon = excluded.amount_soon, figures = excluded.figures, run_id = excluded.run_id;
+      amount_soon = excluded.amount_soon, figures = excluded.figures, run_id = excluded.run_id
+      where (r.method_version, r.rating, r.amount, r.amount_soon, r.figures, r.run_id)
+        is distinct from (excluded.method_version, excluded.rating, excluded.amount, excluded.amount_soon, excluded.figures, excluded.run_id);
   delete from metrics.action_driver d using metrics.action z where z.id = d.action_id and z.link_id = p_link_id and d.run_id <> p_run_id;
   insert into metrics.action_driver (action_id, run_id, subject_kind, subject_id, amount, details)
     select z.id, p_run_id, k.subject_kind, k.subject_id, k.amount, k.details
       from metrics.action z join metrics.action_record r on r.action_id = z.id and r.as_of_date = v_as_of and r.run_id = p_run_id
       cross join lateral metrics.calc_drivers(p_link_id, v_as_of, z.rule, r.figures) k
-     where z.link_id = p_link_id and z.state <> 'closed'
+     where z.link_id = p_link_id and z.state <> 'closed' and not exists (select from metrics.action_driver o where o.action_id = z.id)
     on conflict do nothing;
 
-  insert into metrics.action_plan_state as s (link_id, run_id, planned_on, method_version, week_planned, some_hidden, planned_at)
+  insert into metrics.action_plan_state as s (link_id, run_id, planned_on, method_version, week_planned, some_hidden, seen, planned_at)
     values (p_link_id, p_run_id, p_today, v_ver, v_done_week,
-      coalesce((select bool_or(e ->> 'state' = 'unknown') from jsonb_array_elements(v_cand) e), true), clock_timestamp())
+      coalesce((select bool_or(e ->> 'state' = 'unknown') from jsonb_array_elements(v_cand) e), true), coalesce(v_seen, ''), clock_timestamp())
     on conflict (link_id) do update set run_id = excluded.run_id, planned_on = excluded.planned_on, method_version = excluded.method_version,
-      week_planned = excluded.week_planned, some_hidden = excluded.some_hidden, planned_at = excluded.planned_at;
+      week_planned = excluded.week_planned, some_hidden = excluded.some_hidden, seen = excluded.seen, planned_at = excluded.planned_at
+      where (s.run_id, s.planned_on, s.method_version, s.week_planned, s.some_hidden, s.seen)
+        is distinct from (excluded.run_id, excluded.planned_on, excluded.method_version, excluded.week_planned, excluded.some_hidden, excluded.seen);
 end $$;
 
--- Every minute: each business with a new calculation, a new day or a new method; again every 10 minutes while something is hidden.
+-- Every minute: each business with a new calculation, a new day or a new method. While something is hidden it is looked at
+-- again every 10 minutes, and planned only if that changed. Short, because the owner's taps wait until the whole run ends.
 create function metrics.run_actions() returns int language plpgsql security definer set search_path = '' set lock_timeout = '5s' as $$
 declare v record; v_n int := 0; v_today date := (clock_timestamp() at time zone 'Asia/Kolkata')::date; v_start timestamptz := clock_timestamp();
 begin
@@ -339,9 +363,10 @@ begin
              cross join metrics.action_method m left join metrics.action_plan_state s on s.link_id = l.id
             where l.unlinked_at is null and l.source_system = 'tally' and c.is_current and m.is_current and coalesce(app.consent_open(l.business_id), false)
               and (s.link_id is null or (s.run_id, s.planned_on, s.method_version) is distinct from (c.run_id, v_today, m.version)
-                   or (s.some_hidden and s.planned_at < clock_timestamp() - interval '10 minutes'))
+                   or (s.some_hidden and extract(minute from clock_timestamp())::int % 10 = 0
+                       and s.seen is distinct from (select metrics.states_seen(array_agg(x.rule || ':' || x.state)) from metrics.action_answer(l.business_id) x)))
             order by s.planned_at nulls first loop
-    exit when clock_timestamp() - v_start > interval '30 seconds';
+    exit when clock_timestamp() - v_start > interval '5 seconds';
     begin
       perform metrics.plan_actions(v.link_id, v.run_id, v_today);
       v_n := v_n + 1;
@@ -371,7 +396,7 @@ language sql stable security definer set jit = off set search_path = '' as $$
   select r.id, r.rule::text, r.vital::text, r.state::text, case when r.state = 'closed' then 'none' when r.good then 'ok' when r.cs = 'unknown' then 'hidden' else 'updating' end,
          case when r.state <> 'closed' and r.cs = 'unknown' then r.hidden_reason end, case when r.good then r.rating::text end,
          case when r.good then r.amount end, case when r.good then r.amount_soon end, r.kind, r.confidence, r.due_on, r.late, r.first_on, r.cycle, r.acted_at,
-         case when r.good or r.state = 'closed' then r.acted_amount end, r.dismiss_reason::text, r.quiet_until, r.closed_on, r.close_reason,
+         case when r.good or (r.state = 'closed' and r.cs <> 'unknown') then r.acted_amount end, r.dismiss_reason::text, r.quiet_until, r.closed_on, r.close_reason,
          (row_number() over (order by (r.state = 'open') desc, r.late desc, (r.good and r.rating = 'act_now') desc, r.rank_value desc nulls last, r.rule))::int,
          case when r.good then r.figures end, r.ver, case when r.good then r.as_of_date end, case when r.good then r.source_as_of end
     from r order by 22 $$;
@@ -403,7 +428,8 @@ language sql stable security definer set jit = off set search_path = '' as $$
     select 1000, 'other', null, null, r.amount - coalesce((select sum(top.amount) from top), 0),
            jsonb_build_object('count', (select count(*) from d) - (select count(*) from top))
              || case when r.rule = 'supplier_bills' then jsonb_build_object('due_soon', r.amount_soon - coalesce((select sum((top.details ->> 'due_soon')::numeric) from top), 0)) else '{}'::jsonb end
-      from r where exists (select from d) and (r.amount <> coalesce((select sum(top.amount) from top), 0) or exists (select from d where d.n > least(greatest(p_limit, 1), 100)))) z
+      from r where exists (select from metrics.action_record o where o.action_id = r.id and o.as_of_date = r.as_of_date
+                        and o.run_id = (select c.run_id from metrics.current_run(r.business_id) c where c.is_current)) and (r.amount <> coalesce((select sum(top.amount) from top), 0) or exists (select from d where d.n > least(greatest(p_limit, 1), 100)))) z
    order by z.n $$;
 
 -- The Tally entries behind one row of "Why?": bills for the bill cards, stock movements for items, sales for customers.
@@ -432,8 +458,9 @@ language sql stable security definer set jit = off set search_path = '' as $$
    order by e.k, e.entry_date desc, e.id limit least(greatest(p_limit, 1), 100) offset greatest(p_offset, 0) $$;
 
 -- The owner's taps. p_tap: done | dismiss | undo. A repeated tap changes nothing. Returns the new state.
+-- 55P03 = the plan is being made right now: the app tries again.
 create function metrics.tap_action(p_action_id uuid, p_tap text, p_reason text default null) returns text
-language plpgsql volatile security definer set search_path = '' as $$
+language plpgsql volatile security definer set search_path = '' set lock_timeout = '3s' as $$
 declare a metrics.action; v_def jsonb; v_today date; v_amount numeric; v_reason metrics.dismiss_reason; v_to metrics.action_state;
 begin
   select z.* into a from metrics.action z where z.id = p_action_id;
@@ -483,12 +510,12 @@ begin
 end $$;
 
 revoke execute on function metrics.judge_actions(jsonb, jsonb, jsonb), metrics.action_answer(uuid), metrics.calc_drivers(uuid, date, metrics.action_rule, jsonb),
-  metrics.is_working_day(jsonb, date), metrics.plan_actions(uuid, bigint, date), metrics.run_actions(), metrics.actions(uuid), metrics.readable_action(uuid),
+  metrics.is_working_day(jsonb, date), metrics.states_seen(text[]), metrics.plan_actions(uuid, bigint, date), metrics.run_actions(), metrics.actions(uuid), metrics.readable_action(uuid),
   metrics.action_why(uuid, int), metrics.action_entries(uuid, uuid, int, int), metrics.tap_action(uuid, text, text), metrics.record_figure_check(uuid, boolean, text)
   from public, anon, authenticated, service_role;
 grant execute on function metrics.actions(uuid), metrics.action_why(uuid, int), metrics.action_entries(uuid, uuid, int, int),
   metrics.tap_action(uuid, text, text) to authenticated;
-grant execute on function metrics.action_answer(uuid), metrics.is_working_day(jsonb, date) to metrics_job;
+grant execute on function metrics.action_answer(uuid), metrics.is_working_day(jsonb, date), metrics.states_seen(text[]) to metrics_job;
 grant create on schema metrics to metrics_job;
 alter function metrics.calc_drivers(uuid, date, metrics.action_rule, jsonb) owner to metrics_job;
 alter function metrics.plan_actions(uuid, bigint, date) owner to metrics_job;
