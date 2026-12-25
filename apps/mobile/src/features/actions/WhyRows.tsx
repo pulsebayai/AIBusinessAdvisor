@@ -81,20 +81,22 @@ function Row({ row, action, open, onPress }: { row: WhyRow; action: Action; open
       accessibilityRole="button"
       accessibilityLabel={spoken([name, amount, soon, share])}
       accessibilityState={{ expanded: open }}
+      aria-expanded={open}
       onPress={onPress}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       style={[styles.row, open && styles.rowOpen, focused && focusRing]}
     >
+      {/* The spaces keep the lines apart as words on web, so the visible text and the spoken label agree. */}
       <View style={styles.texts}>
         <Text variant="cardTitle" color="blue">
-          {name}
+          {name}{' '}
         </Text>
-        <Text>{amount}</Text>
-        {soon ? <Text variant="secondary">{soon}</Text> : null}
+        <Text>{amount} </Text>
+        {soon ? <Text variant="secondary">{soon} </Text> : null}
         {share ? (
           <Text variant="secondary" color="muted">
-            {share}
+            {share}{' '}
           </Text>
         ) : null}
       </View>

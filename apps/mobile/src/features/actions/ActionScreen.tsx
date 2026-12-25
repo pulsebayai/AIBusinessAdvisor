@@ -303,6 +303,7 @@ function How({ type, open, onToggle }: { type: ActionType; open: boolean; onTogg
         accessibilityRole="button"
         accessibilityLabel={text.why.how}
         accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         onPress={onToggle}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
