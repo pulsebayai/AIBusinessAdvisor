@@ -4,10 +4,11 @@
 // Usage: node tests/scripts/helpers/run-with-exec.mjs <module path> <scenario.json>
 // scenario: { fn: 'check' | 'run', env, argv, isTTY, answers: { url, ref, confirm }, world, out }
 // world (the fake machine): dirty, fetchStatus, onMain, marker ('t' | 'f' | 'error' | <other text>),
-//   dryRunStatus, pushStatus, missing (a version left out of the target's history), versions, url, password,
+//   kind ('fresh' | 'advisor' | 'other' | 'error' | <other text>; default: fresh), dryRunStatus, pushStatus, missing (a version left out of the target's history), versions, url, password,
 //   throwOn (a command word whose exec throws).
 // exec(cmd, args): git (status/diff/fetch/merge-base/branch --contains/other), psql (marker query when the args
-//   mention aiba_env_staging, history when they mention schema_migrations), `npx --no-install supabase` (db push
+//   mention aiba_env_staging, history when they mention schema_migrations, project kind when they hold the text of
+//   scripts/release/project-kind.sql), `npx --no-install supabase` (db push
 //   [--dry-run], migration list). Child output deliberately holds the URL and the password (redaction proof).
 // io.ask(question, { hidden }): hidden → the URL; a question naming "apply to" → the confirmation; else the ref.
 // Writes { result, prints, asks, calls, stray } to `out`; `stray` is anything written to stdout/stderr directly.
@@ -41,6 +42,10 @@ function respond(cmd, a) {
     if (/aiba_env_staging/.test(line)) {
       if (w.marker === 'error') return fail(2, `psql: error: connection to ${leak} failed`);
       return ok(`${w.marker ?? 'f'}\n`, `NOTICE: connected to ${leak}\n`);
+    }
+    if (/'fresh'/.test(line)) {
+      if (w.kind === 'error') return fail(2, `psql: error: connection to ${leak} failed`);
+      return ok(`${w.kind ?? 'fresh'}\n`);
     }
     if (/schema_migrations/.test(line)) return ok(`${(w.versions ?? []).filter((v) => v !== w.missing).join('\n')}\n`);
     return ok();

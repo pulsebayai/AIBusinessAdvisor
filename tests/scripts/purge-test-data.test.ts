@@ -223,12 +223,13 @@ describe('purge selection and deletion (AC-34)', () => {
 
 /**
  * 01c AC-10: `--target staging` runs only when `E2E_TARGET=staging` and the `SUPABASE_URL` host ref equals
- * `SUPABASE_REF` and is not a dev ref; otherwise exit 2 before any request. dev is unchanged; prod is always
+ * `SUPABASE_REF` and is not a dev ref, inside GitHub Actions; otherwise exit 2 before any request. dev is unchanged; prod is always
  * refused. Synthetic staging ref s…s.
  */
 describe('01c AC-10: purge --target staging', () => {
   const STG = 's'.repeat(20);
   const stgEnv = (over: Record<string, string> = {}) => ({
+    GITHUB_ACTIONS: 'true',
     E2E_TARGET: 'staging',
     SUPABASE_REF: STG,
     SUPABASE_URL: `https://${STG}.supabase.co`,
@@ -248,6 +249,7 @@ describe('01c AC-10: purge --target staging', () => {
   });
 
   test.each([
+    ['a terminal, not GitHub Actions', { GITHUB_ACTIONS: '' }],
     ['E2E_TARGET unset', { E2E_TARGET: '' }],
     ['E2E_TARGET=dev', { E2E_TARGET: 'dev' }],
     ['E2E_TARGET=prod', { E2E_TARGET: 'prod' }],

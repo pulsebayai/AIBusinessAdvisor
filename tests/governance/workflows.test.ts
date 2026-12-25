@@ -1774,6 +1774,15 @@ describe('01c AC-12: regression.yml runs the full suite against staging', () => 
     ]);
   });
 
+  test('hosted-checks: the hosted tests still run after a failed drift check, never after a failed guard or marker', () => {
+    const steps = stepsOf(wf().jobs?.['hosted-checks']);
+    const idOf = (re: RegExp) => String((steps.find((s) => re.test(s.run ?? '')) as { id?: string } | undefined)?.id ?? 'no id');
+    const cond = String(steps.find((s) => /npm run test:hosted/.test(s.run ?? ''))?.if ?? '');
+    expect(cond).toMatch(/always\(\)|!cancelled\(\)/);
+    for (const re of [/db-guard\.mjs/, /staging-marker\.mjs/]) expect(cond).toContain(`steps.${idOf(re)}.outcome == 'success'`);
+    expect(cond).not.toContain('||');
+  });
+
   test('every job that uses the DB URL is guarded (no new unguarded DB job)', () => {
     const jobs = Object.entries(wf().jobs ?? {}).filter(([n, j]) => n !== 'preflight' && /secrets\.SUPABASE_DB_URL/.test(JSON.stringify(j)));
     expect(jobs.map(([n]) => n).sort()).toEqual(['db', 'hosted-checks', 'prepare']);

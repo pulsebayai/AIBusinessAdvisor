@@ -165,6 +165,38 @@ describe('AC-16: the staging marker decides', () => {
   });
 });
 
+describe('AC-16: only a new, empty project or an existing advisor database', () => {
+  const targets: [string, string][] = [
+    ['staging', 't'],
+    ['prod', 'f'],
+  ];
+  const isKind = (c: { cmd: string; args: string[] }) => c.cmd === 'psql' && c.args.join(' ').includes("'fresh'");
+
+  test.each(targets.flatMap(([t, m]) => ['other', 'error', 'maybe', ''].map((k) => [t, m, k])))(
+    '%s (marker %s), project kind %j → refused before the dry run',
+    (target, marker, kind) => {
+      const r = migrate({ target, world: { marker, kind } });
+      expectRefused(r);
+      expect(pushes(r)).toEqual([]);
+      expect(r.calls.some(isKind)).toBe(true);
+    },
+  );
+
+  test.each(targets.flatMap(([t, m]) => ['fresh', 'advisor'].map((k) => [t, m, k])))('%s (marker %s), project kind %s → goes on, and says which', (target, marker, kind) => {
+    const r = migrate({ target, world: { marker, kind } });
+    expect(r.result).toBe(0);
+    expect(r.calls.findIndex(isKind)).toBeLessThan(r.calls.indexOf(pushes(r)[0]));
+    expect(r.text).toMatch(kind === 'fresh' ? /new, empty project/ : /existing advisor database/);
+  });
+
+  test('mark-staging.sql decides with the same query as project-kind.sql', () => {
+    const norm = (f: string) => readFileSync(path.join(repoRoot, 'scripts', f), 'utf8').replace(/^\s*--.*$/gm, '').replace(/\s+/g, ' ').trim();
+    const query = norm('release/project-kind.sql').replace(/;$/, '').trim();
+    expect(query).toMatch(/^select /);
+    expect(norm('admin/mark-staging.sql')).toContain(query);
+  });
+});
+
 describe('AC-17: dry run, exact confirmation, push, history check', () => {
   test.each([
     ['staging', 't'],

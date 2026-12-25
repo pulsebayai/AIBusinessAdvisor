@@ -8,12 +8,13 @@
 -- Readers are exercised with `set role` in the admin session (the admin created both roles, so it may grant
 -- itself membership inside the rolled-back transaction); never with a login.
 -- AC-5 runs `link-business.sql` on the advisor DB inside this file's transaction (rolled back).
--- AC-6 runs `mark-staging.sql` on the stub (no `app`/`src_tally` there) and asserts its refusal on the advisor DB.
+-- AC-6 runs `mark-staging.sql` on the stub (refused while it holds the Tally tables, accepted once emptied in a
+-- rolled-back transaction) and asserts its refusal on the advisor DB. AC-16 runs `project-kind.sql` in the same states.
 -- Hosted (`app.test_target = 'hosted'`): everything is skipped (never touches Vault, the stub or tenancy rows).
 -- Stub companies A/B/C/X/Y = 5c000000-0000-4000-8000-00000000000{1..5}; dev's list is A, C, F, X, Y (B is not on
 -- it), so the production reader gets B. 5c…a7 is a synthetic id on no list. Voucher ids of company N start 5e00000N.
 begin;
-select plan(70);
+select plan(81);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -217,12 +218,13 @@ select set_config('t08.prod', coalesce(pg_temp.src('admin', $$select body from s
        set_config('t08.dev', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'tally-reader.sql'$$), ''), true),
        set_config('t08.link', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'link-business.sql'$$), ''), true),
        set_config('t08.mark', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'mark-staging.sql'$$), ''), true),
+       set_config('t08.kind', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'project-kind.sql'$$), ''), true),
        set_config('t08.base_all', pg_temp.src('admin', pg_temp.snap('true')), true),
        set_config('t08.base_notprod', pg_temp.src('admin', pg_temp.snap(current_setting('t08.not_prod'))), true),
        set_config('t08.base_dev_role', pg_temp.src('admin', pg_temp.role_sql('aiba_tally_reader')), true)
  where not pg_temp.hosted();
 
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 5)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 7)
   else collect_tap(
     ok(current_setting('t08.prod') ~ '__COMPANY_IDS__' and current_setting('t08.prod') ~* '^\s*(--[^\n]*\n\s*)*begin;'
          and current_setting('t08.prod') ~* '\mcommit;\s*$' and current_setting('t08.prod') ~* 'lock_timeout\s*=\s*''5s''',
@@ -234,6 +236,12 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
          and current_setting('t08.link') ~ '__STATE_CODE__' and current_setting('t08.link') ~ '__CONSENT_TEXT_VERSION__',
        'AC-5 link-business.sql is stored with its 6 placeholders'),
     ok(current_setting('t08.mark') ~ 'aiba_env_staging', 'AC-6 mark-staging.sql is stored and names aiba_env_staging'),
+    ok(current_setting('t08.kind') ~* '^\s*(--[^\n]*\n\s*)*select\M' and current_setting('t08.kind') !~ ';\s*\S',
+       'AC-16 project-kind.sql is stored and is one select'),
+    is((select count(*) from unnest(array['t08.prod', 't08.dev']) k
+         where current_setting(k) ~* 'lock table public\.tally_companies in share row exclusive mode;'
+           and position('lock table public.tally_companies' in current_setting(k)) < position('from pg_policies' in current_setting(k)))::int,
+       2, 'AC-3 both reader scripts lock tally_companies before reading the other list (two concurrent runs cannot miss each other)'),
     ok(current_setting('t08.base_all') ~ '^[0-9a-f]{32}$' and current_setting('t08.base_notprod') ~ '^[0-9a-f]{32}$'
          and current_setting('t08.base_dev_role') ~ '^t \| ', 'baselines read (dev reader installed, snapshots readable)')
   ) end;
@@ -354,13 +362,20 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
   ) end;
 
 -- ============================================================================================================
--- AC-6: mark-staging.sql on the stub (no app, no src_tally), rolled back; refused on the advisor DB
+-- AC-6, AC-16: mark-staging.sql and project-kind.sql on the stub: with the Tally tables, emptied (as a new project),
+-- with one table, with an account, with app or src_tally; all rolled back. Then on the advisor DB.
 -- ============================================================================================================
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 4)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 9)
   else collect_tap(
     is(pg_temp.open('t08_adm') || pg_temp.src('t08_adm', 'begin', true), 'OKBEGIN', 'admin: new remote transaction'),
+    is(pg_temp.src('t08_adm', current_setting('t08.kind')), 'other', 'AC-16 the Tally sync database is "other"'),
+    is(pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'ERROR 55000', 'AC-6 refused (55000) on the Tally sync database'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public', true), 'CREATE SCHEMA',
+       'setup: the stub emptied, like a new project'),
+    is(pg_temp.src('t08_adm', current_setting('t08.kind')), 'fresh', 'AC-16 an empty project is "fresh"'),
     ok(coalesce(pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'ERROR null') !~ '^ERROR',
-       'AC-6 mark-staging.sql runs on a project without app and src_tally'),
+       'AC-6 mark-staging.sql runs on an empty project'),
+    is(pg_temp.src('t08_adm', current_setting('t08.kind')), 'fresh', 'AC-16 a marked, still empty project is "fresh"'),
     is(pg_temp.src('t08_adm', $$select concat_ws('|', to_regnamespace('aiba_env_staging') is not null,
          (select count(*) from pg_namespace n cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
            where n.nspname = 'aiba_env_staging'
@@ -386,19 +401,29 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
        'AC-6 the second run changed nothing (same schema, same ACL, no new schema)')
   ) end;
 
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 6)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 9)
   else collect_tap(
-    is(pg_temp.src('t08_adm', 'rollback; begin; create schema src_tally', true), 'CREATE SCHEMA', 'setup: a project with src_tally only'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create table public.t (id int)', true) || '|' || pg_temp.src('t08_adm', current_setting('t08.kind'))
+       || '|' || pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'CREATE TABLE|other|ERROR 55000',
+       'AC-6, AC-16 one table in public: "other", marking refused'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema shop; create table shop.t (id int)', true) || '|' || pg_temp.src('t08_adm', current_setting('t08.kind'))
+       || '|' || pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'CREATE TABLE|other|ERROR 55000',
+       'AC-6, AC-16 one table in an unknown schema: "other", marking refused'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema if not exists auth; create table if not exists auth.users (id uuid); insert into auth.users (id) values (gen_random_uuid())', true)
+       || '|' || pg_temp.src('t08_adm', current_setting('t08.kind')) || '|' || pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'INSERT 0 1|other|ERROR 55000',
+       'AC-6, AC-16 an account in auth.users: "other", marking refused'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema src_tally', true), 'CREATE SCHEMA', 'setup: a project with src_tally only'),
     is(pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'ERROR 55000', 'AC-6 refused (55000) when src_tally exists'),
-    is(pg_temp.src('t08_adm', 'rollback; begin; create schema app', true), 'CREATE SCHEMA', 'setup: a project with app only'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema app', true), 'CREATE SCHEMA', 'setup: a project with app only'),
     is(pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'ERROR 55000', 'AC-6 refused (55000) when app exists'),
     is(pg_temp.close('t08_adm'), 'closed', 'admin: rolled back, session closed'),
     is(pg_temp.src('admin', $$select (to_regnamespace('aiba_env_staging') is null)::text$$), 'true', 'the stub has no marker afterwards')
   ) end;
 
-select case when pg_temp.hosted() then skip('hosted: never runs a release script', 1)
-  else is(pg_temp.q(pg_temp.body('mark')) || '|' || (to_regnamespace('aiba_env_staging') is null)::text, 'ERROR 55000|true',
-          'AC-6 refused (55000) on the advisor DB (app and src_tally exist); no marker created') end;
+select case when pg_temp.hosted() then skip('hosted: never runs a release script', 2)
+  else collect_tap(is(pg_temp.q(current_setting('t08.kind')), 'advisor', 'AC-16 the advisor database is "advisor"'),
+       is(pg_temp.q(pg_temp.body('mark')) || '|' || (to_regnamespace('aiba_env_staging') is null)::text, 'ERROR 55000|true',
+          'AC-6 refused (55000) on the advisor DB (app and src_tally exist); no marker created')) end;
 
 -- ============================================================================================================
 -- AC-5: link-business.sql on the advisor DB (this file's transaction is rolled back)
