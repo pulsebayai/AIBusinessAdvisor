@@ -161,6 +161,20 @@ let actionsAnswer: Answer;
 
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1] as Record<string, unknown>);
 
+/** Cold-start warm-up, as in TodayScreen.test.tsx (loads RN's lazy modules outside any test). */
+beforeAll(async () => {
+  jest.useFakeTimers({ now: NOW });
+  rpc.mockReturnValue(new Promise(() => {}));
+  store.get.mockResolvedValue(null);
+  (useSession as jest.Mock).mockReturnValue({ session: { user: { id: 'u1', email: 'owner@nexa.test' } }, status: 'signedIn', signOut: jest.fn() });
+  await render(<TasksScreen />);
+  await act(async () => {
+    screen.unmount();
+  });
+  jest.clearAllTimers();
+  jest.useRealTimers();
+}, 60_000);
+
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
   jest.clearAllMocks();
