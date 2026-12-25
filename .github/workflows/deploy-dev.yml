@@ -11,6 +11,16 @@ name: Deploy dev
 on:
   push:
     branches: [main]
+    # A docs-only push starts no run: queued behind a deploy, it would cancel a waiting code deploy (GitHub keeps one
+    # pending run per concurrency group) and then deploy nothing. Same list as the two filters in `changes`; the last
+    # matching pattern wins, so the governance files come after the exclusions.
+    paths:
+      - '**'
+      - '!sdlc/**'
+      - '!**/*.md'
+      - '.claude/**'
+      - 'CLAUDE.md'
+      - 'REVIEW.md'
   workflow_dispatch:
 
 # Shared with regression.yml on dev: a migration never interleaves with a test run.
