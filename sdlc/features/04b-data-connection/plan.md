@@ -49,10 +49,10 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 - [ ] 6. Review, pull request, merge, check on dev: Nexa still reads "given" and all its figures are unchanged. Architecture rows, then pass the locks on.
 
 **PR-C screens**
-- [ ] 7. Row and problem logic. Proof: codes are read from the migrations and `r1-metrics.yaml`; a missing one fails (AC-7, AC-8, AC-11).
-- [ ] 8. Data connection screen, menu entry, link or button on Today. Proof: a test per state (AC-12); no name in logs, address or error reports (AC-10).
-- [ ] 9. Consent page and withdraw sheet. Proof: the button waits for the text; two taps send one request; old version reloads; "Keep my data" has first focus.
-- [ ] 10. In the browser: agree, withdraw, agree again on a separate test business; axe and keyboard at two widths. On hosted dev these use fixed answers, so no made-up business reaches the replica job.
+- [x] 7. Row and problem logic. Proof: codes are read from the migrations and `r1-metrics.yaml`; a missing one fails (AC-7, AC-8, AC-11).
+- [x] 8. Data connection screen, menu entry, link or button on Today. Proof: a test per state (AC-12); no name in logs, address or error reports (AC-10).
+- [x] 9. Consent page and withdraw sheet. Proof: the button waits for the text; two taps send one request; old version reloads; "Keep my data" has first focus.
+- [x] 10. In the browser: agree, withdraw, agree again on a separate test business; axe and keyboard at two widths. On hosted dev these use fixed answers, so no made-up business reaches the replica job.
 - [ ] 11. Review, pull request, merge, regression run on dev, screenshots for Raja, one TalkBack check on a phone.
 
 ## Risks
@@ -71,6 +71,11 @@ AC-1, 5, 6: step 3 · AC-2, 3, 4, 10: steps 2, 3, 4, 8 · AC-7, 8, 11: step 7 ·
 3. Roles: as in 04a, the main session plays each role in separate `test:`, `build:` and `plan:` commits, and the reviewer is a separate read-only agent.
 
 ## Deviations from plan
+- `scripts/admin/consent-text-sql.mjs` (new) generates M2 from `consent-text.md`; a test fails when they differ.
+- `09_connection_perf_test.sql` is part of `09_data_problems_test.sql`. The admin scripts are tested in `09_admin_scripts_test.sql` and `tests/scripts/admin-scripts.test.ts` (instead of `setup-business.test.ts`), because pgTAP runs in a container that sees only its own folder.
+- The screens take the business from the first row of `today_header`, as Today does, instead of a stored last business.
+- `e2e/helpers/connection.ts` (new) and one line in `playwright.config.ts` (a `.test` contact address for the test build).
+- `data_problems` was first written with a subquery per voucher and ran into the time limit; it now joins as `calc_gates` does. Worst case on a clean database 35 ms p95 (limit 50). Tables full of deleted rows slow it down: watch this number in CI.
 
 ## Session log
 #### planner + architect · plan drafted · 2026-12-25
@@ -83,3 +88,8 @@ AC-1, 5, 6: step 3 · AC-2, 3, 4, 10: steps 2, 3, 4, 8 · AC-7, 8, 11: step 7 ·
 - Proof: lint, typecheck and build clean; Jest 1,900 of 1,900. Database and browser suites run in the pull request.
 - Raja, 2026-12-25 07:50 UTC: "please approve all your default recommendations", "don't wait for me". Later steps follow the recommended option and report it; anything irreversible, costly, on production or a change to an approved rule is still asked.
 - Next: PR-A merge; then PR-C logic (step 7) while PR-B waits for the locks.
+
+#### tester, builder, verifier (main session) · steps 2 to 5 and 7 to 10, not merged · 2026-12-25
+- Database (local, M1 and M2 applied by hand): access 18, consent 27, lists and speed 19, admin scripts 13, all pass. Consent runs through the real copy, mapping and metrics jobs. Migration files stay out of the branch until 04b holds the schema lock.
+- Screens: lint and typecheck clean, Jest 2,063 of 2,063, browser 15 of 15 plus sign-in, including agree, withdraw and agree again on a separate company in the real local database.
+- Next: independent review; then PR-B when the lock is free (order: 05, 07, 04b), then PR-C.
