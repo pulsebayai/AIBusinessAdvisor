@@ -542,6 +542,13 @@ Architect, on `feat/01b-regression-kit`, answering the tester's steps 1–5 entr
   - **Tests.** `tests/governance/workflows.test.ts`: `DEPLOY_JOBS` gains `web` (the job list changed by this amendment, no assertion loosened); new `describe('A19')`.
   - **Phase 2.** The merge's `web` job is green; sign-in works at the address and Today loads for the Nexa sample.
 
+- **A20 (2026-12-25, Raja's request "can we expose web itself PWA"; dev only): the dev web address can be installed.**
+  - **R1** `apps/mobile/public/`: `manifest.json` (standalone, name ends "(dev)"), icons 192/512/maskable plus an iPhone icon (placeholder mark, not a brand decision), and `index.html` = Expo's own template plus the manifest, icon and theme-colour lines. On an Expo SDK upgrade, compare it with the new template.
+  - **R2** No service worker and no Cache Storage: offline, the app does not open rather than show old figures as current. Chrome installs from its menu without one; its automatic install prompt may not appear [Likely].
+  - **R3** The native fingerprint is unchanged (checked before and after), so no Android build is needed.
+  - **Tests.** `tests/governance/web-install.test.ts`. Local proof: Chromium reports no installability errors, no service worker, no caches. **Phase 2:** the same at the live address.
+  - **Out of scope.** Offering the web app to real businesses is Raja's separate decision; it needs its own spec (session storage, security headers, own domain, hosted tests).
+
 ## Open questions
 [Uncertain] items not blocking the plan: exact Management API field names (AC-15/16); `SENTRY_DISABLE_AUTO_UPLOAD` and `sentry-expo-upload-sourcemaps` names in `@sentry/react-native` 8.28; `eas update --environment` and `expo-updates fingerprint:generate` syntax in eas-cli 28.5.0 / expo-updates 58; Maestro version; whether `generate_link` is rate-limited after a real send (fallback: wait 61 s between flows 01 and 02).
 
