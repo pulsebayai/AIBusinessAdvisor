@@ -42,7 +42,8 @@ function focus(el: HostInstance | TextInstance | null | undefined) {
 /**
  * The "Why?" page of one card (06b): what makes up its amount, the Tally entries of each row, how the amount is worked
  * out, and the card's own Done and Dismiss. The address holds the card type only (AC-18). An unknown address, sales
- * staff, or a type without an open card goes back to Today; a card answered on this page stays, with its result line.
+ * staff, or a type without an open or held card goes back to Today; a card answered on this page stays, with its result
+ * line. A held card (06c) says "Waiting for a place".
  */
 export function ActionScreen({ slug }: { slug: string }) {
   const type = typeOf(slug);
@@ -68,8 +69,13 @@ export function ActionScreen({ slug }: { slug: string }) {
 
   const list = cards.actions;
   const card = type && list
-    ? (list.open.find((a) => a.type === type) ?? list.answered.find((a) => a.type === type && tapped.has(a.id)) ?? null)
+    ? (list.open.find((a) => a.type === type) ??
+      list.held.find((a) => a.type === type) ??
+      list.answered.find((a) => a.type === type && tapped.has(a.id)) ??
+      null)
     : null;
+  // 06c: a card waiting for a place has a page too (All tasks opens it); the owner may still answer it.
+  const held = !!card && !!list && list.held.includes(card);
   const shown = card?.status === 'ok' ? card : null;
   const why = useWhy(shown?.id ?? null, shown?.amount ?? null, shown?.amountSoon ?? null, today.lastSuccessAt, cards.reload);
 
@@ -147,6 +153,7 @@ export function ActionScreen({ slug }: { slug: string }) {
     body = (
       <View accessibilityLiveRegion="polite">
         <Text>{hiddenText(card) ?? ''}</Text>
+        {held ? <Text>{copy.tasks.status.held}</Text> : null}
       </View>
     );
   } else {
@@ -155,6 +162,7 @@ export function ActionScreen({ slug }: { slug: string }) {
     body = (
       <>
         <Amount action={shown} />
+        {held ? <Text>{copy.tasks.status.held}</Text> : null}
         {answered ? (
           <ResultLine
             action={shown}

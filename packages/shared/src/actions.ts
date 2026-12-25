@@ -47,7 +47,8 @@ export type Action = {
   asOf: string | null;
 };
 
-export type Actions = { open: Action[]; answered: Action[]; closed: Action[]; waiting: number };
+/** `held`: the cards waiting for a place, in the server's order (06c); `waiting` is their number. */
+export type Actions = { open: Action[]; answered: Action[]; closed: Action[]; held: Action[]; waiting: number };
 
 /** One row of `metrics.actions()`. */
 export type ActionRow = {
@@ -257,12 +258,14 @@ function toAction(row: unknown, monday: string): { place: Place; action: Action 
 export function toActions(rows: ActionRow[] | null, today: string): Actions | null {
   if (!Array.isArray(rows)) return null;
   const monday = weekDays(today)[0];
-  const out: Actions = { open: [], answered: [], closed: [], waiting: 0 };
+  const out: Actions = { open: [], answered: [], closed: [], held: [], waiting: 0 };
   for (const row of rows as unknown[]) {
     const one = toAction(row, monday);
     if (!one) return null;
-    if (one.place === 'waiting') out.waiting += 1;
-    else if (one.place !== 'none' && one.action) out[one.place].push(one.action);
+    if (one.place === 'waiting') {
+      if (one.action) out.held.push(one.action);
+      out.waiting += 1;
+    } else if (one.place !== 'none' && one.action) out[one.place].push(one.action);
   }
   return out;
 }

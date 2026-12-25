@@ -85,8 +85,8 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - **AC-13 Menu** Both pages are reachable from Today's menu in one tap, with back to Today.
 
 ## Steps (tests first; per PR all 6 commands on its last code commit; at most 3 builder attempts)
-- [ ] 1. **PR-E shared** `tasks.ts` + `index.ts`. **T** `packages/shared/src/tasks.test.ts` (AC-1, 3). Proof: `npx jest packages/shared`.
-- [ ] 2. **PR-E screen:**
+- [x] 1. **PR-E shared** `tasks.ts` + `index.ts`. **T** `packages/shared/src/tasks.test.ts` (AC-1, 3). Proof: `npx jest packages/shared`.
+- [x] 2. **PR-E screen:**
   - **Files:** route `tasks.tsx`, `features/tasks/TasksScreen.tsx`, `copy.ts` (`tasks` block), `menuItems.ts`, `ActionScreen.tsx` (accept `held`), `ActionsSection.tsx` (the waiting line links to `/tasks`).
   - **T:** `TasksScreen.test.tsx`; the held cases in `ActionScreen.test.tsx`; `e2e/tasks.spec.ts`; `e2e/a11y-tasks.spec.ts`; the exact menu list in `e2e/a11y.spec.ts` line 374 gains "All tasks" (AC-1–3, 12, 13).
   - **Proof:** jest on the features, then `npm run lint && npm run typecheck && npm run test && npm run test:db && npm run test:e2e && npm run build`. Then the reviewer, then PR-E.
@@ -143,3 +143,18 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - Builder must match: route `/tasks`; MENU_PAGES order `dashboard, tasks, data-connection`, entry `{ key: 'tasks', label: 'All tasks', helper: 'Every action this week, by day', href: '/tasks' }`; headings "Overdue", "Thursday 24 December", "Waiting for a place", "Earlier"; subtitle "This week, Monday to Saturday"; status words and row labels as K4/K5; only open and held rows are buttons; answered/closed with no due day (an answered held card) go under Earlier (T5); within a group open → answered → closed (T7); ActionScreen shows "Waiting for a place" on a held card with Done/Dismiss for the owner and no due line; Today's waiting line becomes a button pushing `/tasks`.
 - Open: T5 and K6 (answered/closed rows not tappable, because ActionScreen sends them to Today) are tester choices beyond the plan; report to Raja. Spoken amounts are exact rupees (06b), not the sketch's "₹43.7 lakh".
 - Next: builder, steps 1 and 2.
+
+#### builder · PR-E steps 1 and 2, All tasks · 2026-12-25
+- Read: plan-06c (decisions 4, 5; Interfaces "App"; Screens "All tasks"), the tester's handoff, choices T1–T8, K1–K9, H1–H3, W1, e2e/tasks.spec.ts, e2e/a11y-tasks.spec.ts; 06b's actions code, the dashboard page.
+- Produced (commit "build: 06c PR-E All tasks", branch wip/06c, local):
+  - `packages/shared/src/tasks.ts` (`toTasks`, types `Task`, `TaskGroup`, `Tasks`), index export; `actions.ts`: `Actions.held` (held cards in server order; `waiting` stays their number).
+  - `apps/mobile/app/(app)/tasks.tsx`, `features/tasks/TasksScreen.tsx` (header, period line, freshness line, groups, rows; loading, error with Try again, empty; sales staff empty without a request; no business / access removed → Today).
+  - `copy.ts` block `tasks`; `menuItems.ts` gains All tasks between the dashboard and Data connection.
+  - `ActionScreen.tsx`: a held card stays, with "Waiting for a place" (also when hidden), Done/Dismiss for the owner. `ActionsSection.tsx`: the waiting line is a 44 px button to `/tasks`.
+- State: `npx jest apps/mobile packages/shared` 1614 passed; `npm run typecheck` 0 errors; eslint on touched files 0. Not run: lint (whole repo), test:db, test:e2e, build (no servers in this session).
+- Assumptions / open issues:
+  - Browser label-in-name: a row's spoken label (fixed by K5) reads exact rupees, the row shows short rupees ("₹47.1L"), so the visible text cannot be a contiguous part of the label. On web only, the lines after the title (amount or reason, status) are `aria-hidden` inside the button (the button's name already carries them), so axe's `label-content-name-mismatch` (experimental, not run by the specs) sees only the title. Native is unchanged. Answered and closed rows are an `accessible` view with a label, as Today's cards.
+  - During a refresh the rows stay on screen (no return to the loading line).
+  - A held card dismissed as "figure looks wrong" from its page is not reported to Sentry: `useActions.tap` reports only cards in `open` (file not in this step's list).
+  - Status icons are text glyphs (aria-hidden); the words carry the state.
+- Next: orchestrator runs all 6 commands (incl. e2e and the a11y specs at 320 px / 200%), then the reviewer, then PR-E.
