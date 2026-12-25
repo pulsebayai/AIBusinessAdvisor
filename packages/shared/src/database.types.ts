@@ -153,10 +153,19 @@ isOneToOne: false
               "area": string,"as_of": string,"business_id": string,"reason": string,"status": string
             }[]
                            },
+"maintain":
+{ Args: Record<PropertyKey, never>; Returns: undefined
+                           },
 "metric_answer":
 { Args: { "p_business_id": string }; Returns: {
               "as_of_date": string,"certification": string,"code": string,"comparison_basis": string,"comparison_value": number,"label": string,"reason": string,"source_as_of": string,"status": string,"unit": string,"value": number,"version": number
             }[]
+                           },
+"refresh_link":
+{ Args: { "p_link_id": string }; Returns: string
+                           },
+"run_refresh":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "today_checks":
 { Args: { "p_business_id"?: string }; Returns: {
