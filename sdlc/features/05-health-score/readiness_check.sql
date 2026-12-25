@@ -35,7 +35,7 @@ led as materialized (
   select t.company_id, t.name, g.reserved, lower(coalesce(t.billwise, '')) = 'yes' as billwise,
          t.credit ~* '^[0-9]{1,4}\s*(days?)?$' as has_credit,
          case when t.opening ~ '^-?[0-9]+(\.[0-9]+)?$' then t.opening::numeric when t.opening is null then 0 end as opening,
-         case when t.closing ~ '^-?[0-9]+(\.[0-9]+)?$' then t.closing::numeric end as closing, coalesce(mv.amt, 0) as moved
+         case when t.closing ~ '^-?[0-9]+(\.[0-9]+)?$' then t.closing::numeric when t.closing is null then 0 end as closing, coalesce(mv.amt, 0) as moved
     from txt t left join grp g on g.company_id = t.company_id and g.start = t.parent
     left join moved mv on mv.company_id = t.company_id and mv.ledger_name = t.name
    where t.master_type = 'ledger'),
@@ -69,7 +69,7 @@ c_all as (select company_id, round(100.0 * count(*) filter (where bill is null) 
 c_led as (
   select company_id,
          count(*) filter (where reserved is null) as ledgers_without_group,
-         count(*) filter (where opening is null or closing is null or abs(opening + moved - closing) >= 0.01) as ledgers_not_matching_tally,
+         count(*) filter (where opening is null or closing is null or opening + moved <> closing) as ledgers_not_matching_tally,
          count(*) filter (where billwise and reserved in ('Sundry Debtors','Sundry Creditors') and opening is distinct from 0) as opening_party_balances,
          round(100.0 * sum(-(opening + moved)) filter (where reserved = 'Sundry Debtors' and opening + moved < 0 and not billwise)
                / nullif(sum(-(opening + moved)) filter (where reserved = 'Sundry Debtors' and opening + moved < 0), 0), 1) as pct_owed_by_untracked_customers,

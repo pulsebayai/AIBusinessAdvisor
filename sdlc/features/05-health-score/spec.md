@@ -83,7 +83,7 @@ Exact SQL: [design/m1-health_rules.sql](design/m1-health_rules.sql), rollback [d
 | Collections | 38–53 days | 0–9 days | likely | Published 45–63 and 0–11, converted to include 18% GST. The distribution range is for IT distributors; mobile distributors collect faster |
 | Stock | 22–62 days | 65–135 days | likely | Wide spread between companies |
 
-Sources and periods are in `benchmarks/sector_benchmarks_v1.md`. All are rated `likely` at best, even where that file says certain, because the sources are certain about large companies, not about small traders. Cash has no sector range.
+Sources and periods are in `benchmarks/sector_benchmarks_v1.md`, kept in the project files, not in this repository. All are rated `likely` at best, even where that file says certain, because the sources are certain about large companies, not about small traders. Cash has no sector range.
 
 ## Scratch test (2026-12-25)
 Run on Postgres 16 with all merged migrations and 04a's M1; the figures were entered by hand, because 04a's calculations are not merged. [Certain]
@@ -112,7 +112,7 @@ New: 2 migrations and rollbacks, `r1-health.yaml`, an extension of the definitio
 Prod smoke: unchanged.
 
 ## Proposed architecture changes (applied when 05a holds the lock)
-Ratings are read only through `vital_answer`; the method follows the same certification rule as metrics; sector ranges never affect a rating in R1.
+Ratings are read only through `vital_answer`; the one read of `metric_snapshot` outside `metric_answer` is last month-end's score, given only while today's figures are shown; the method follows the same certification rule as metrics; sector ranges never affect a rating in R1.
 
 ## Risks
 - **Few real businesses may get a score** (see Blocker). Measured by the count before the build starts.

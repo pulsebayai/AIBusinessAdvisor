@@ -8,7 +8,14 @@ create table metrics.health_method (
   version int primary key check (version > 0),
   definition jsonb not null,                       -- points, bands, min_rated, limits and the reviewed plain-language text
   definition_sha text not null check (definition_sha ~ '^[0-9a-f]{64}$'),
-  is_current boolean not null default true);
+  is_current boolean not null default true,
+  -- A missing number would make its test never fire, so a vital would read as healthy. Refuse such a method.
+  check (definition @? '$ ? (@.min_rated > 0 && @.points.healthy > 0 && @.points.watch > 0 && @.points.act_now > 0
+    && @.bands.healthy > 0 && @.bands.fair > 0)'),
+  check (definition @? '$.limits ? (@.cash_watch_ratio > 0 && @.no_due_date_max_pct > 0 && @.untracked_suppliers_max_pct > 0
+    && @.margin_watch_points > 0 && @.margin_act_points > 0 && @.debtor_days_watch_pct > 0 && @.debtor_days_act_pct > 0
+    && @.overdue_watch_pct > 0 && @.overdue_act_pct > 0 && @.stock_days_watch_pct > 0 && @.stock_days_act_pct > 0
+    && @.unsold_watch_pct > 0 && @.unsold_act_pct > 0)'));
 create unique index health_method_one_current on metrics.health_method (is_current) where is_current;
 
 create table metrics.health_certification (
@@ -207,7 +214,7 @@ begin
         reason = excluded.reason, rating = excluded.rating, points = excluded.points, test = excluded.test, figures = excluded.figures,
         run_id = excluded.run_id, recorded_at = clock_timestamp();
       v_n := v_n + 1;
-    exception when others then raise warning 'health record failed: %', sqlstate;   -- SQLSTATE only; retried next minute
+    exception when query_canceled or others then raise warning 'health record failed: %', sqlstate;   -- SQLSTATE only; retried next minute
     end;
   end loop;
   delete from metrics.health_snapshot h where h.as_of_date < current_date - 400;
