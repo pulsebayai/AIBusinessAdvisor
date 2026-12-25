@@ -118,7 +118,7 @@ A zero or negative divisor gives a null value with a reason, never 0. Rounding h
 | G4 item cost | sales movements of items with a unit cost cover ≥ 80% of 90-day net sales | – | below 80% | no stock items, or 90-day net sales ≤ 0 (`no_recent_sales`) |
 
 **Exact gate inputs (A1).** "6 months" = the 180 days ending at D. A credit-sale bill = a posting Sales voucher whose party is a customer with bill tracking on; it passes when at least one `new_ref` allocation exists and every such bill has a due date. If `receivables` is 0, the untracked-customer test passes. In G2, G1 `not_applicable` does not count as a failure. A supplier bill = a bill of origin `new_ref` on a supplier, dated in the window.
-Measures are counts and percentages only, never rupees or ids: **G1** `credit_sales, with_due_date, pct_with_due_date, pct_untracked`; **G2** `supplier_bills, without_due_date, pct_without_due_date, g1_state`; **G3** `items, negative_items, pct_no_movement`; **G4** `items_sold, items_with_cost, pct_sales_covered`.
+Measures are counts and percentages only, never rupees or ids: **G1** `credit_sales, with_due_date, pct_with_due_date, pct_untracked`; **G2** `supplier_bills, without_due_date, pct_without_due_date, g1_state, pct_untracked_suppliers` (A3); **G3** `items, negative_items, pct_no_movement`; **G4** `items_sold, items_with_cost, pct_sales_covered`.
 
 **Why G4 now hides figures (A1).** The approved table gave G4 no dependent metric, so AC-8 could not be met and a business with half its costs missing would still see a margin. Cost of goods sold, gross profit, margin and stock days now need G4 as well as G3. Nexa covers 99.8%, so nothing changes for it.
 
@@ -134,6 +134,14 @@ Measures are counts and percentages only, never rupees or ids: **G1** `credit_sa
 - **Usability inside `calc_gates`** comes from `app.area_status(business, mapped_as_of)`. Age is judged when a figure is read, so a gate result never records "too old".
 - **AC-6** holds for purchases at the current average cost or of a new item. Tally's average-cost method revalues stock already held when a purchase price differs, and that does move the margin.
 - **`is_sample`:** `service_role` had table-wide write access to `app.business`. M1 narrows it to the other columns; a new column on that table needs its own grant.
+
+### Clarifications (A3, 2026-12-25, from the PR-B review; the certified wording is unchanged)
+- **Unreadable balance in G1.** If any customer's opening balance could not be read, what untracked customers owe is unknown, so G1 fails with `untracked_customers` and `pct_untracked` is null. Before, that customer was skipped and G1 could pass.
+- **`days_to_pay`** counts a settlement only as far as it reduces the bill: what the bill was charged, less the credits before it. The excess on an overpaid bill has no weight.
+- **`stock_over_90d` and `stock_unsold_90d`** have no value if any item with stock has no cost, even one that is not itself aged or unsold.
+- **`pending`** also covers a current definition that has no stored row yet, for example after a new version.
+- **New G2 measure `pct_untracked_suppliers`:** the share of `payables` owed to suppliers without bill tracking; 0 when nothing is owed, null when a supplier balance could not be read. It changes no state and hides nothing. Step 5's cash rating uses it.
+- **Kept as worded, for the accountant to judge:** stock ageing does not take purchase returns off the quantity received; the top 3 customers can include one whose returns exceed its sales when there are fewer than 3 others; a sale to a bill-wise customer that was paid in cash on the same voucher counts as a credit sale without a due date, which can only make G1 stricter.
 
 ## Definitions file
 `packages/metrics/r1-metrics.yaml`, Apache Ossie **0.1.1**, the only released version on 24 Dec 2026. The 0.3.0 draft renames keys and says not to use it in production. Ossie expressions describe aggregates and cannot fully express running average cost or first-in-first-out ageing. The YAML therefore holds the reviewed plain-language formula plus an expression where one is possible, and SQL is what runs. AC-1 and AC-2 tie the two together. [Certain on versions; Likely on expressiveness]
@@ -160,7 +168,7 @@ New: 5 migrations and rollbacks, `packages/metrics`, `scripts/metrics`, an admin
 | 16 | pgTAP `07_metrics_perf_test.sql`; hosted lag check |
 | 19 | `tests/hosted/metrics.hosted.ts` (read-only) |
 
-Existing tests: none edited. Step 3's cron test accepts names starting `aiba-metrics-`; `07_metrics_run_test` asserts exactly two with that prefix, `aiba-metrics-refresh` and `aiba-metrics-maintain`, with their commands. Prod smoke: unchanged.
+Existing tests: eight pinned access lists edited in `06_cdm_shape_test` and `06_cdm_stock_test`, each to add exactly the access step 3's spec gives `metrics_job` (approved by Raja, 2026-12-25). Step 3's cron test accepts names starting `aiba-metrics-`; `07_metrics_run_test` asserts exactly two with that prefix, `aiba-metrics-refresh` and `aiba-metrics-maintain`, with their commands. Prod smoke: unchanged.
 
 ## Proposed architecture changes (applied when 04 holds the lock, after step 3)
 `metrics_job` role; figures are read only through `metric_answer`; the certification rule; Ossie pinned at 0.1.1; `packages/metrics`; job order pull → mapping → metrics.

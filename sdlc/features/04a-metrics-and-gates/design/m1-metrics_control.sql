@@ -115,7 +115,7 @@ language sql stable security definer set search_path = '' as $$
   a as materialized (select s.* from app.area_status(p_business_id) s),
   r as materialized (select c.* from metrics.current_run(p_business_id) c),
   j as (
-    select d.code, d.version, d.label, d.unit, s.value, s.comparison_value, s.comparison_basis, r.as_of_date, r.is_current, b.is_sample,
+    select d.code, d.version, d.label, d.unit, s.code is not null as stored, s.value, s.comparison_value, s.comparison_basis, r.as_of_date, r.is_current, b.is_sample,
       (select max(c.level) from metrics.metric_certification c
         where c.code = d.code and c.version = d.version and c.revoked_on is null) as cert,
       bad.status as area_status, bad.reason as area_reason,
@@ -138,7 +138,7 @@ language sql stable security definer set search_path = '' as $$
   k as (select j.*, case
       when j.cert is null or (j.cert = 'provisional' and not j.is_sample) then 'not_certified'
       when j.area_status is not null then j.area_status
-      when j.is_current is not true then 'pending'
+      when j.is_current is not true or not j.stored then 'pending'   -- also a new version not calculated yet
       when j.gate_reason is not null then 'off'
       when j.value is null then 'no_value'
       else 'ok' end as st from j)
