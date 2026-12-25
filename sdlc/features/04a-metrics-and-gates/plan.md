@@ -14,7 +14,7 @@ Size: PR-A ≈ 1.5 days, PR-B ≈ 5, PR-C ≈ 2.5. [Uncertain] About 9 working d
 **T** = tester-owned; the builder never edits these.
 - **PR-A:** `packages/metrics/{r1-metrics.yaml,definitions.lock.json}`; `scripts/metrics/build-definitions.mjs`. **T** `tests/scripts/metric-definitions.test.ts`, `tests/fixtures/metrics/{ossie-0.1.1.schema.json,*.yaml}`.
 - **PR-B:** migrations M1, M3, M2a, M2b and their files in `supabase/rollbacks/`; `scripts/admin/set-sample-business.sql`; `packages/shared/src/database.types.ts` (generated). **T** `fixtures/metrics/company-m.sql`, `fixtures/metrics/company-m.answers.sql`, `supabase/tests/07_metrics_{access,values,gates}_test.sql`; eight pinned access lists in `supabase/tests/06_cdm_shape_test.sql` (15, 16, 19, 55, 82, 83) and `06_cdm_stock_test.sql` (11, 15) (approved by Raja 2026-12-25, two decision cards); new cases in `tests/scripts/metric-definitions.test.ts`.
-- **PR-C:** migration M4 and its rollback. **T** `supabase/tests/07_metrics_{run,perf}_test.sql`, `fixtures/perf/metrics-scale.sql`, `tests/hosted/metrics.hosted.ts`.
+- **PR-C:** migration M4 and its rollback. **T** `supabase/tests/07_metrics_{run,perf}_test.sql`, `fixtures/perf/metrics-scale.sql` (symlink to `supabase/tests/fixtures/metrics/metrics-scale.psql`), `tests/hosted/metrics.hosted.ts`, `tests/hosted/metrics/metrics_checks.sql`, `tests/hosted/lib/metrics-report{,.test}.ts`.
 - **Architect, once 04 holds the lock:** `architecture.md` (spec §Proposed architecture changes).
 
 ## Migrations
@@ -76,8 +76,8 @@ Per step: the tester commits failing tests and logs the reason they fail; the bu
 - [x] 8. **M2b stock, margin, gates** (1.5 d). Tests: stock and margin values (AC-2, AC-6); `07_metrics_gates_test.sql` with a company on each side of every threshold (AC-8). *Fails first:* `calc_stock` missing. Build: `calc_stock`, `calc_values`, `calc_gates`. Stock is valued only through `cdm.item_valuation`; a test searches the function text for any other cost calculation. Proof: the 6 commands. **Reviewer, then open PR-B.**
 
 ### PR-C: running it
-- [ ] 9. **M4 job** (1.25 d). Tests: `07_metrics_run_test.sql` for AC-7 and AC-13 to AC-18; both jobs by name and exactly two with the `aiba-metrics-` prefix; a failure in one company leaves the other complete; a rightly empty metric does not make a company due again; a definition with no calculation fails the run instead of looping; after the 30-second limit no new company starts, and the next run takes the ones left out first; retry after 5 minutes; `maintain()` never deletes a run that a value or gate points to. One end-to-end case runs step 3's own fixture through pull, mapping and metrics. *Fails first:* `run_refresh` missing. Build: M4, following Decisions 2 and 3.
-- [ ] 10. **Speed and hosted checks** (1 d). Tests: `07_metrics_perf_test.sql` at Nexa ×20 (≤ 10 s calculation, < 50 ms reads); `metrics.hosted.ts` for AC-16 lag and AC-19. Both are expected to pass first time, so the tester proves each can fail with a planted, uncommitted fault. Proof: the 6 commands; `test:hosted` runs after the merge. **Reviewer, then open PR-C.**
+- [x] 9. **M4 job** (1.25 d). Tests: `07_metrics_run_test.sql` for AC-7 and AC-13 to AC-18; both jobs by name and exactly two with the `aiba-metrics-` prefix; a failure in one company leaves the other complete; a rightly empty metric does not make a company due again; a definition with no calculation fails the run instead of looping; after the 30-second limit no new company starts, and the next run takes the ones left out first; retry after 5 minutes; `maintain()` never deletes a run that a value or gate points to. One end-to-end case runs step 3's own fixture through pull, mapping and metrics. *Fails first:* `run_refresh` missing. Build: M4, following Decisions 2 and 3.
+- [x] 10. **Speed and hosted checks** (1 d). Tests: `07_metrics_perf_test.sql` at Nexa ×20 (≤ 10 s calculation, < 50 ms reads); `metrics.hosted.ts` for AC-16 lag and AC-19. Both are expected to pass first time, so the tester proves each can fail with a planted, uncommitted fault. Proof: the 6 commands; `test:hosted` runs after the merge. **Reviewer, then open PR-C.**
 - [ ] 11. **Live on dev** (0.25 d). After the merge and deploy, Raja runs `set-sample-business.sql`. Then: every Nexa metric is `ok` except those behind G2; values are compared with the catalogue; a full regression run on dev is green. Architecture rows are written, the locks released, and 04a is marked shipped.
 
 ## Decisions (approving this plan accepts them)
@@ -179,3 +179,12 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - The orchestrator wrote these fixes itself in separate `test:` and `build:` commits, so tester and builder were not separate contexts for them. CI and the PR carry the proof.
 - For step 10 (tester): the ×20 speed test must also hold several other large companies, and check that no query reads a whole table across companies.
 - Next: the 6 commands, then PR-B.
+#### orchestrator · steps 9-10 (M4, speed, hosted checks) · 2026-12-25
+- PR-B merged (#33) on green CI; its migrations are on dev.
+- M4: `refresh_link`, `run_refresh`, `maintain`, 2 cron jobs; tests red first, now 38 of 38. Tests and code were written in one context, in separate commits; the reviewer checks both.
+- Speed, 24,000 vouchers with 48,000 rows of others beside it: 5 to 6 s (limit 10 s); owner reads p95 6 ms (limit 50 ms). A planted join without its link filter read 6.8 million rows instead of 6 thousand, and the test caught it.
+- Dev, read-only: Nexa at 15 Dec matches the audit except the supplier share (spec A4). At 24 Dec all 35 figures have a value; G1, G3 and G4 pass, G2 needs confirmation. One calculation takes 38 ms.
+- Deviations: `plan_cache_mode` is set on `refresh_link` itself, so it ends with the function, instead of for the transaction. "Meanwhile" cases use a test trigger instead of a second session: it fires in the same window and commits nothing.
+- Note for 04b: `pct_sales_covered` can exceed 100, because item sales are counted before returns and net sales after them.
+- A change to a `calc_*` function does not by itself make a company due again; such a migration must also delete its `metric_run` rows (comment in M4).
+- Next: reviewer, the 6 commands, PR-C; then step 11.
