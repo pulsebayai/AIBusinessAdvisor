@@ -89,6 +89,8 @@ const config: PlaywrightTestConfig = {
     env: {
       EXPO_PUBLIC_SUPABASE_URL: supabaseUrl,
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: publishableKey,
+      // 04b: without a contact address nobody can agree (spec A1-5).
+      EXPO_PUBLIC_SUPPORT_CONTACT: 'support@nexa.test',
       // 01b: Sentry only when the run provides it (hosted e2e on dev); unset locally and in PR CI.
       ...(process.env.EXPO_PUBLIC_APP_ENV ? { EXPO_PUBLIC_APP_ENV: process.env.EXPO_PUBLIC_APP_ENV } : {}),
       ...(process.env.EXPO_PUBLIC_SENTRY_DSN ? { EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN } : {}),
