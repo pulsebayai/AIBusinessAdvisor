@@ -18,6 +18,8 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 
 8. **Possible duplicate entries stay on Data connection only,** where step 4b shows them. *Reason:* one place per message.
 
+**Superseded where they differ by [spec-insights.md](spec-insights.md)** (limits are "more than", an input that does not apply makes an item quiet, output columns).
+
 ## Items (method version 1; limits [Uncertain], no source, Nexa cannot calibrate them)
 | Code | Kind | Metric(s) via `metric_answer` | Shows when | Text (sketch) |
 |---|---|---|---|---|
@@ -193,3 +195,9 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - Produced (commit "build: 06c All tasks: earlier answers, answered day, days after this week", branch wip/06c, local): `actions.ts`: `Actions.earlier` (answers before Monday 00:00 IST, server order, `canUndo` false), every answer gains `on` (India day of `acted_at`); `tasks.ts`: day groups are every day with a card in date order (open cards outside this week get their own day), a no-due-day answered/closed card goes under `answer.on`/`closed.on` when Monday to Saturday of this week, Earlier = this week's answers, `earlier`, closed. TasksScreen.tsx unchanged (first attempt green).
 - State: `npx jest apps/mobile packages/shared` 1626 passed; `npm run typecheck` 0; eslint on the 2 files 0. Not run: whole-repo lint, test:db, test:e2e, build.
 - Next: orchestrator runs the full suite, then the reviewer.
+
+#### architect · PR-F design · 2026-12-25
+- Produced: `spec-insights.md`, `design/m3-insight_rules{,.down}.sql` (copied word for word to 20261226000601), the rules text `r1-insights.yaml`. Tried on a scratch Postgres 16: 46 hand-worked cases, the 06a fixture end to end, access, rollback and re-apply.
+- Changed from this plan: strictly "more than"; inputs without a value are quiet; `rank`, `hidden_reason` and `figures.shown` in the answer.
+- Open: speed at x20 (34 ms on the fixture), decided by AC-10. For PR-G: "take 18% less time to pay" instead of "pay 18% faster"; a share may show while falling, so "up from" follows the sign; own wording for "not certified" reasons.
+- Both locks are held by 06c since 11:39 UTC. Next: tester, steps 3 and 4.
