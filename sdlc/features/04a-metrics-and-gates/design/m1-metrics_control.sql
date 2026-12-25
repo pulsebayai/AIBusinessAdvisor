@@ -16,8 +16,12 @@ grant select on cdm.party, cdm.cash_account to metrics_job;
 grant execute on function app.area_status(uuid, timestamptz), app.consent_open(uuid), app.cdm_mapping_version(),
   cdm.item_valuation(uuid, date) to metrics_job;
 
--- Only a sample business may show provisional metrics. API roles hold no write grant on app.business.
+-- Only a sample business may show provisional metrics. authenticated and anon hold no write grant on app.business.
+-- service_role held a table-wide one (01a), so it is narrowed to every column except is_sample (AC-10).
 alter table app.business add column is_sample boolean not null default false;
+revoke insert, update on app.business from service_role;
+grant insert (id, name, sector, business_type, state_code, created_at, updated_at),
+      update (id, name, sector, business_type, state_code, created_at, updated_at) on app.business to service_role;
 
 create type metrics.gate as enum ('G1','G2','G3','G4');
 create type metrics.gate_state as enum ('pass','partial','fail','needs_confirmation','not_applicable');
@@ -111,7 +115,7 @@ language sql stable security definer set search_path = '' as $$
   a as materialized (select s.* from app.area_status(p_business_id) s),
   r as materialized (select c.* from metrics.current_run(p_business_id) c),
   j as (
-    select d.code, d.version, d.label, d.unit, s.value, s.comparison_value, s.comparison_basis, r.as_of_date, r.is_current, b.is_sample,
+    select d.code, d.version, d.label, d.unit, s.code is not null as stored, s.value, s.comparison_value, s.comparison_basis, r.as_of_date, r.is_current, b.is_sample,
       (select max(c.level) from metrics.metric_certification c
         where c.code = d.code and c.version = d.version and c.revoked_on is null) as cert,
       bad.status as area_status, bad.reason as area_reason,
@@ -134,7 +138,7 @@ language sql stable security definer set search_path = '' as $$
   k as (select j.*, case
       when j.cert is null or (j.cert = 'provisional' and not j.is_sample) then 'not_certified'
       when j.area_status is not null then j.area_status
-      when j.is_current is not true then 'pending'
+      when j.is_current is not true or not j.stored then 'pending'   -- also a new version not calculated yet
       when j.gate_reason is not null then 'off'
       when j.value is null then 'no_value'
       else 'ok' end as st from j)

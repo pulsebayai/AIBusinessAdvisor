@@ -277,8 +277,9 @@ select is(pg_temp.q($$select string_agg(t || ':' || coalesce((select relrowsecur
                        || coalesce((select string_agg(format('%s %s %s %s %s', policyname, cmd, roles::text, qual, with_check), ';' order by policyname)
                                       from pg_policies where schemaname = 'cdm' and tablename = t), 'none'), ' | ' order by t)
                      from unnest(array['item', 'stock_movement']) t$$),
-  'item:true:cdm_mapper_all ALL {cdm_mapper} true true | stock_movement:true:cdm_mapper_all ALL {cdm_mapper} true true',
-  'AC-4: RLS on item and stock_movement with exactly one policy, cdm_mapper_all (ALL, to cdm_mapper, using/check true)');
+  'item:true:cdm_mapper_all ALL {cdm_mapper} true true;metrics_job_read SELECT {metrics_job} true  | '
+  'stock_movement:true:cdm_mapper_all ALL {cdm_mapper} true true;metrics_job_read SELECT {metrics_job} true ',
+  'AC-4: RLS on item and stock_movement with exactly two policies, cdm_mapper_all (ALL, to cdm_mapper, using/check true) and 04a''s metrics_job_read (SELECT to metrics_job, true)');
 select is(pg_temp.q($$select string_agg(t || ' ' || r || ':' || pg_temp.privs(r, 'cdm.' || t), ', ' order by t, o)
                      from unnest(array['item', 'stock_movement']) t
                     cross join unnest(array['anon', 'authenticated', 'service_role', 'replica_writer', 'cdm_mapper']) with ordinality u(r, o)$$),
@@ -297,8 +298,8 @@ select is(pg_temp.q($$select string_agg(f, '; ' order by f collate "C") from (se
 select has_function('cdm', 'item_valuation', array['uuid', 'date'], 'Function cdm.item_valuation(uuid, date) should exist');
 select is(pg_temp.fn('cdm.item_valuation(uuid,date)'),
   'p_link_id uuid, p_at date -> TABLE(item_id uuid, qty numeric, unit_cost numeric, value numeric)'
-  '|s|invoker|sp ok|postgres|no PUBLIC|api none|acl cdm_mapper,postgres|rw false',
-  'cdm.item_valuation: returns (item_id, qty, unit_cost, value), stable, invoker, search_path '''', owner postgres, EXECUTE cdm_mapper only, no PUBLIC');
+  '|s|invoker|sp ok|postgres|no PUBLIC|api none|acl cdm_mapper,metrics_job,postgres|rw false',
+  'cdm.item_valuation: returns (item_id, qty, unit_cost, value), stable, invoker, search_path '''', owner postgres, EXECUTE cdm_mapper and metrics_job (04a) only, no PUBLIC');
 
 -- Seeded rows (no mapping): link A = Fixture F's two items with the oracle's 10 movements (same dates, kinds, signed
 -- quantities and values) plus 4 edge items; link B = one item and a movement that names link A's Widget id.

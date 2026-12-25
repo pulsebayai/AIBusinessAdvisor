@@ -19,7 +19,7 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -367,5 +367,20 @@ describe('build-definitions.mjs (step 2)', () => {
     const sha2 = shaOf(m, rulesOf(bumpedDoc));
     expect(next).toEqual({ ...lock, net_sales_mtd: { '1': lock.net_sales_mtd['1'], '2': sha2 } });
     expect(() => call('checkLock', [entries, next])).not.toThrow();
+  });
+});
+
+// ---- Step 5: the M3 seed migration equals the generator output --------------------------------
+describe('M3 seed migration (step 5)', () => {
+  it('exactly one supabase/migrations/*_metrics_seed.sql exists and --check finds it equal to the generated SQL', () => {
+    const migrations = path.join(repoRoot, 'supabase', 'migrations');
+    const seeds = readdirSync(migrations).filter((f) => /^\d{14}_metrics_seed\.sql$/.test(f));
+    expect(seeds).toHaveLength(1);
+    const run = spawnSync(process.execPath, [script, '--check', path.join(migrations, seeds[0])], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' });
   });
 });
