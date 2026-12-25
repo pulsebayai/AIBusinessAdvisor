@@ -60,8 +60,8 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - [x] 1. Shared logic (AC-3 to AC-8). Tests first; codes read from the merged migrations. Proof: `npx jest packages/shared tests/scripts/health-codes`.
 - [x] 2. Section and Today (AC-1, 2, 16, 17, 19). Tests first. Proof: jest on the feature and Today; every earlier Today test passes with only the two added names.
 - [x] 3. Browser tests, all commands, reviewer, PR-A.
-- [ ] 4. PR-B: tests first (AC-10, 13 to 15, 18), then the migration.
-- [ ] 5. PR-C: page, feedback, business type (AC-9 to AC-14, 17).
+- [x] 4. PR-B: tests first (AC-10, 13 to 15, 18), then the migration.
+- [x] 5. PR-C: page, feedback, business type (AC-9 to AC-14, 17).
 - [ ] 6. Live on dev with the sample company; TalkBack check with Raja; then close 05.
 
 ## Risks
