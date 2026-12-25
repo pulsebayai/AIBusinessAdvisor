@@ -177,8 +177,9 @@ select is(pg_temp.dash(:M, $$select string_agg(item, ' ' order by item) || ', bl
 -- ============================================================================================================
 -- AC-4: the payables split
 -- ============================================================================================================
-select is(pg_temp.dash_if(pg_temp.g2(m), :L, 'select pg_temp.split()'),
-  format('payables:ok valued, payables_due_7d:off/%1$s blank, payables_no_due_date:off/%1$s blank, payables_overdue:off/%1$s blank', w),
+-- The health score's cash rating must give the same reason, so the two screens never disagree.
+select is(pg_temp.dash_if(pg_temp.g2(m), :L, $$select pg_temp.split() || ' | health score ' || (select reason from metrics.vital_answer('b4c00000-0000-4000-8000-000000000002') where vital = 'cash')$$),
+  format('payables:ok valued, payables_due_7d:off/%1$s blank, payables_no_due_date:off/%1$s blank, payables_overdue:off/%1$s blank | health score %1$s', w),
   'AC-4: total payables shows, its split does not: ' || n)
   from (values (1, '{"pct_without_due_date": 10.0001}'::jsonb, 'supplier_due_dates', 'just over 10% of supplier bills without a due date'),
                (2, '{"pct_untracked_suppliers": 10.0001}', 'untracked_suppliers', 'just over 10% owed to untracked suppliers'),
