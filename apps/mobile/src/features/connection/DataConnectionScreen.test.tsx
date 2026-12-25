@@ -36,8 +36,10 @@ const GATES = [['G1', 'ok'], ['G3', 'ok'], ['G4', 'ok']].map(([gate, reason]) =>
 
 let answers: Record<string, Answer>;
 const header = (role = 'owner') => ok([{ business_id: ID, business_name: NAME, sector: 'electronics', role, as_of: null, freshness_status: 'fresh' }]);
+const contact = process.env.EXPO_PUBLIC_SUPPORT_CONTACT;
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
+  process.env.EXPO_PUBLIC_SUPPORT_CONTACT = 'help@advisor.test';
   jest.clearAllMocks();
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
   (useSession as jest.Mock).mockReturnValue({ status: 'signedIn', session: { user: { id: 'u1' } } });
@@ -54,6 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllTimers();
   jest.useRealTimers();
+  process.env.EXPO_PUBLIC_SUPPORT_CONTACT = contact ?? '';
 });
 
 const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(0)));
@@ -159,6 +162,12 @@ describe('without consent: no figure is asked for', () => {
   });
   it('owner, but the wording is not reviewed yet', async () => {
     await show({ can_give: false });
+    expect(screen.getByText('We are still preparing this step. We will contact you.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Read and decide' })).not.toBeOnTheScreen();
+  });
+  it('no contact address in this build: nobody is sent to a page where they cannot agree (A1-5)', async () => {
+    process.env.EXPO_PUBLIC_SUPPORT_CONTACT = '';
+    await show({ can_give: true });
     expect(screen.getByText('We are still preparing this step. We will contact you.')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Read and decide' })).not.toBeOnTheScreen();
   });

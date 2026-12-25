@@ -36,13 +36,26 @@ export async function localBusiness(email: string, name: string): Promise<void> 
 
 export type Answers = {
   connection: Record<string, unknown>;
-  metrics: { code: string; state: string }[];
+  metrics: { code: string; status: string; reason: string | null; value: number | null }[];
   gates: Record<string, unknown>[];
   checks: Record<string, unknown>;
   problems: Record<string, unknown>[];
   /** RPC names that answer 500 while listed. */
   failing: string[];
 };
+
+// Codes of packages/metrics/r1-metrics.yaml, as `business_metrics` answers them.
+const ON = [
+  ...['net_sales_mtd', 'net_sales_90d', 'net_purchases_mtd', 'net_purchases_90d', 'top3_customer_share_pct'],
+  ...['top_supplier_share_pct', 'money_in_mtd', 'money_in_30d', 'money_out_mtd', 'money_out_30d', 'cash_bank_balance'],
+  ...['receivables', 'customer_advances', 'payables', 'supplier_advances', 'debtor_days', 'stock_value', 'stock_days'],
+  ...['stock_over_90d', 'stock_unsold_90d', 'cogs_90d', 'cogs_mtd', 'gross_profit_90d', 'gross_profit_mtd'],
+  ...['gross_margin_pct_90d', 'gross_margin_pct_mtd', 'expenses_mtd', 'possible_duplicates'],
+];
+const OVERDUE = [
+  ...['overdue_receivables', 'receivables_ageing', 'payables_overdue', 'payables_due_7d', 'payables_no_due_date'],
+  ...['payables_unmatched', 'days_to_pay'],
+];
 
 export const CUSTOMERS = ['Bharat Traders', 'Chandra Stores'];
 
@@ -61,12 +74,17 @@ export function withProblem(): Answers {
       last_tally_sync: new Date(Date.now() - 3_600_000).toISOString(),
     },
     metrics: [
-      { code: 'net_sales_month', state: 'provisional' },
-      { code: 'overdue_receivables', state: 'gated' },
+      ...ON.map((code) => ({ code, status: 'ok', reason: null, value: 1 })),
+      ...OVERDUE.map((code) => ({ code, status: 'off', reason: 'G1_too_few_due_dates', value: null })),
     ],
-    gates: [
-      { gate: 'G1', state: 'failed', reason: 'due_dates', measures: { pct_with_due_date: 40 }, as_of_date: '2026-12-24', is_current: true },
-    ],
+    gates: ['G1', 'G2', 'G3', 'G4'].map((gate) => ({
+      gate,
+      state: gate === 'G1' ? 'fail' : 'pass',
+      reason: gate === 'G1' ? 'too_few_due_dates' : 'ok',
+      measures: gate === 'G1' ? { pct_with_due_date: 40 } : {},
+      as_of_date: '2026-12-24',
+      is_current: true,
+    })),
     checks: { business_id: NEXA_ID, checks_status: 'passed', reason: null, areas_checking: [], as_of: '2026-12-24T03:12:00Z' },
     problems: CUSTOMERS.map((subject_name, i) => ({ problem: 'no_credit_period', subject_name, affected: 9 - i, total: 12 })),
     failing: [],

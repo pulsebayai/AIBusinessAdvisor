@@ -68,6 +68,9 @@ test.describe('with fixed answers', () => {
     await expect(page.getByRole('heading', { name: '12 customers have no credit period' })).toBeVisible();
     for (const customer of CUSTOMERS) await expect(page.getByText(customer).first()).toBeVisible();
     await expect(page.getByText('and 10 more')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Some figures are not ready' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: /^Overdue money: Off\./ })).toBeVisible();
+    await expect(page.getByRole('group', { name: /: On\. Checked against Tally\.$/ })).toHaveCount(6);
     expect(new URL(page.url()).pathname).toBe('/data-connection');
     expect([page.url(), ...consoleLines].join('\n')).not.toMatch(/Bharat|Chandra/);
     const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));

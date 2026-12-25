@@ -1,7 +1,7 @@
 -- 04b plan step 5: the two admin scripts, run as they are. Each block below is the script with its placeholders filled in;
 -- tests/scripts/admin-scripts.test.ts fails when a block and its script differ.
 begin;
-select plan(13);
+select plan(14);
 create function pg_temp.setup() returns void language plpgsql as $f$ begin execute $script$
 do $$
 declare
@@ -123,6 +123,9 @@ begin
   if v_email like '\_\_%\_\_' or v_company like '\_\_%\_\_' or v_version like '\_\_%\_\_' then
     raise exception 'link-tally-company: replace every __PLACEHOLDER__ before running' using errcode = '22023';
   end if;
+  if not exists (select from auth.users u where u.email = 'owner@nexa.test') then   -- fixtures are never loaded on prod
+    raise exception 'link-tally-company: not a dev database; use setup-business.sql' using errcode = '42501';
+  end if;
   if exists (select from app.source_consent c join app.consent_text t on t.version = c.consent_text_version
               where t.reviewed_on is not null) then
     raise exception 'link-tally-company: real owners have agreed here; use setup-business.sql' using errcode = '42501';
@@ -171,6 +174,9 @@ select throws_ok('select pg_temp.setup()', '23505', null, 'setup: a second run s
 select is((select count(*) from pg_temp.made()), 1::bigint, 'setup: and creates nothing');
 
 -- The sample script records a consent nobody gave in the app, so it stops once an owner agreed to a reviewed wording.
+update auth.users set email = 'moved-owner@nexa.test' where email = 'owner@nexa.test';
+select throws_ok('select pg_temp.link_sample()', '42501', null, 'sample link: refuses on a database without the test users (production)');
+update auth.users set email = 'owner@nexa.test' where email = 'moved-owner@nexa.test';
 select lives_ok('select pg_temp.link_sample()', 'sample link: runs where nobody has agreed to a reviewed wording');
 insert into app.consent_text (version, source_system, body, is_current, reviewed_by_ref, reviewed_on)
   values ('test-reviewed', 'tally', '{"title": "t", "sections": []}', false, 'TEST-1', '2026-12-01');
