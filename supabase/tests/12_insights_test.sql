@@ -9,12 +9,13 @@
 --   B. The pure rules (metrics.judge_insights with the seeded definition and health v1's limits), also on hosted: every
 --      item on, just past and exactly on its limit; comparisons 0, null and negative; the decision order; the hidden
 --      reasons and their ranking; limits read from the current health method by name; the exact figures; rounding;
---      no contradiction with 05a's rate_vitals and 06a's judge_actions (sweeps).
+--      no contradiction with 05a's rate_vitals and 06a's judge_actions (sweeps); review fix R1, cases N1-N16: which
+--      "not enough data" rating is quiet (nothing to judge) and which is hidden (a failing or unrun check).
 --   C. End to end through metrics.insight_answer / metrics.insights on the 06a fixture (fixtures/actions/plan_seed.psql
 --      plus the four figures only insights read), with ratings from vital_answer and card states from action_answer:
 --      F1, F2 of the spec; certification step by step for a business that is not a sample; revocation at the next read;
 --      a failed area, a Tally sync over 48 h, a gate that does not apply; AC-5 with real ratings and cards; a new health
---      method version changes the rating and the insight together.
+--      method version changes the rating and the insight together; R1 end to end: G4 failing while unsold stock is readable.
 -- Expected values are hand-worked from the inputs (arithmetic in the comments), never read from function output.
 -- Output of a pure case: 'quiet' | 'unknown <reason>' | 'shows {k=v ...}' where {k=v} is figures.shown with keys sorted
 -- and numbers without trailing zeros (the spec rounds to 1 decimal and lets the app drop ".0"); null keys are left out.
@@ -23,7 +24,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): parts A and B run (B only reads the seed); C writes rows and skips.
 -- Ids: fixture businesses b9a0…NNN (cases 1-12), links d9a0…NNN; users from the Nexa fixture.
 begin;
-select plan(188);
+select plan(205);
 -- Bodies are checked when called, so before the migration each assertion fails on its own missing object.
 set local check_function_bodies = off;
 
@@ -496,12 +497,71 @@ select is(pg_temp.q($q$
   '0 500 1001',
   'AC-5: buying_ahead shows exactly where the stock rating is Watch or worse: 500 of 1,001 stock-days values (60.01 to 65), no disagreement');
 
+-- Review fix R1 (spec-insights.md, cases N1-N16): a vital `not_enough_data` is quiet only when its reason means there is
+-- nothing to judge (G1_no_credit_sales, G3_no_stock_items, G4_no_stock_items, G4_no_recent_sales, no_value,
+-- no_comparison); any other reason (a failing check, a check not run yet, no reason at all) hides the item at the vital's
+-- rank: after the figures' reasons, before the card's, whatever the text. The decision order is unchanged: a firing card
+-- or an input that does not apply still wins.
+select is(pg_temp.ij(c.code, c.fig::jsonb, c.vit::jsonb, c.cards::jsonb), c.expected, c.n || ' ' || c.code || ': ' || c.label)
+  from (values
+  ('N01', 'unsold_stock', '{"stock_unsold_90d": {"value": 330000}, "stock_days": {"status": "off", "reason": "G4_cost_coverage_low", "value": null, "cmp": null}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G4_cost_coverage_low", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "G4_cost_coverage_low"}}',
+   'unknown G4_cost_coverage_low', 'G4 failing (item costs), unsold 3,30,000 readable: the stock rating cannot be made for a failing check, so hidden, not quiet'),
+  ('N02', 'stock_faster', '{"stock_days": {"status": "off", "reason": "G4_cost_coverage_low", "value": null, "cmp": null}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G4_cost_coverage_low", "rating": null}}', '{}',
+   'unknown G4_cost_coverage_low', 'G4 failing: stock days off and the stock rating not made: hidden'),
+  ('N03', 'margin_up', '{"gross_margin_pct_90d": {"status": "off", "reason": "G4_cost_coverage_low", "value": null, "cmp": null}}',
+   '{"margin": {"status": "not_enough_data", "reason": "G4_cost_coverage_low", "rating": null}}', '{}',
+   'unknown G4_cost_coverage_low', 'G4 failing: margin off and the margin rating not made: hidden'),
+  ('N04', 'unsold_stock', '{"stock_unsold_90d": {"status": "off", "reason": "G3_negative_stock", "value": null, "cmp": null}, '
+          '"stock_days": {"status": "off", "reason": "G3_negative_stock", "value": null, "cmp": null}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G3_negative_stock", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "G3_negative_stock"}}',
+   'unknown G3_negative_stock', 'G3 failing (negative stock): figure, rating and card all hidden for it'),
+  ('N05', 'unsold_stock', '{"stock_unsold_90d": {"value": 330000}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G4_not_checked", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "G4_not_checked"}}',
+   'unknown G4_not_checked', 'a gate not run yet is not "nothing to judge": hidden'),
+  ('N06', 'unsold_stock', '{"stock_unsold_90d": {"value": 330000}, "stock_days": {"status": "off", "reason": "G4_no_recent_sales", "value": null, "cmp": null}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G4_no_recent_sales", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "G4_no_recent_sales"}}',
+   'quiet', 'no recent sales: the gate does not apply, nothing to judge (the known dormant-business edge)'),
+  ('N07', 'stock_faster', '{"stock_days": {"status": "off", "reason": "G4_no_recent_sales", "value": null, "cmp": null}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G4_no_recent_sales", "rating": null}}', '{}',
+   'quiet', 'no recent sales: stock days off for a gate that does not apply: quiet'),
+  ('N08', 'unsold_stock', '{"stock_unsold_90d": {"value": 330000}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G3_no_stock_items", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "G3_no_stock_items"}}',
+   'quiet', 'stock rating not made because there are no stock items: quiet'),
+  ('N09', 'unsold_stock', '{"stock_unsold_90d": {"value": 330000}, "stock_days": {"status": "no_value", "reason": null, "value": null, "cmp": null}}',
+   '{"stock": {"status": "not_enough_data", "reason": "no_value", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "no_value"}}',
+   'quiet', 'stock rating not made because an input has no value: quiet'),
+  ('N10', 'margin_up', '{"gross_margin_pct_90d": {"value": 20.8, "cmp": null, "basis": "none"}}',
+   '{"margin": {"status": "not_enough_data", "reason": "no_comparison", "rating": null}}', '{}',
+   'quiet', 'margin 20.8 without a comparison, rating not made for no_comparison: quiet'),
+  ('N11', 'collections_faster', '{"debtor_days": {"value": 40}}',
+   '{"collections": {"status": "not_enough_data", "reason": "G1_bills_not_usable", "rating": null}}', '{}',
+   'unknown G1_bills_not_usable', 'debtor days 40 against 60 (down 33 %) but the bills check fails: hidden, never good news'),
+  ('N12', 'stock_faster', '{"stock_days": {"value": 39}}',
+   '{"stock": {"status": "not_enough_data", "reason": null, "rating": null}}', '{}',
+   'unknown not_enough_data', 'stock days 39 against 50 with a rating not made for no stated reason: fails closed, the status as reason'),
+  ('N13', 'unsold_stock', '{"stock_unsold_90d": {"value": 330000}}',
+   '{"stock": {"status": "not_enough_data", "reason": "zz_gate", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "aa_card"}}',
+   'unknown zz_gate', 'reasons: the rating''s not-enough-data reason before the card''s, whatever the text'),
+  ('N14', 'unsold_stock', '{"stock_unsold_90d": {"status": "being_checked", "reason": "stale", "value": null, "cmp": null}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G4_cost_coverage_low", "rating": null}}', '{"unsold_stock": {"state": "unknown", "reason": "stale"}}',
+   'unknown stale', 'reasons: the figure''s own reason before the rating''s not-enough-data reason'),
+  ('N15', 'unsold_stock', '{"stock_unsold_90d": {"value": 330000}}',
+   '{"stock": {"status": "not_enough_data", "reason": "G4_cost_coverage_low", "rating": null}}', '{"unsold_stock": {"state": "fires"}}',
+   'quiet', 'decision order (2): a firing card wins over a rating hidden by a failing check'),
+  ('N16', 'sales_up', '{"net_sales_90d": {"value": 1100001}, "gross_margin_pct_90d": {"status": "off", "reason": "G4_cost_coverage_low", "value": null, "cmp": null}}',
+   '{"margin": {"status": "not_enough_data", "reason": "G4_cost_coverage_low", "rating": null}}', '{}',
+   'shows {change_pct=10}', 'sales 11,00,001 against 10,00,000 (10.0001 % -> 10.0) with G4 failing: sales_up reads no rating and no G4 figure, so it shows')
+  ) c(n, code, fig, vit, cards, expected, label)
+ order by c.n;
+
 -- ============================================================================================================
 -- C. End to end: insight_answer and insights on the 06a fixture
 -- ============================================================================================================
 select pg_temp.hosted() as hosted \gset
 \if :hosted
-select skip('hosted: part C writes rows (rolled back); parts A and B run on hosted', 40);
+select skip('hosted: part C writes rows (rolled back); parts A and B run on hosted', 41);
 \else
 set local client_min_messages = warning;
 \ir fixtures/actions/plan_seed.psql
@@ -654,6 +714,24 @@ select is(pg_temp.fig(7, 'stock_unsold_90d', 128000) || ' ' || pg_temp.vit(7) ||
   'stock_unsold_90d cash:act_now collections:act_now margin:watch stock:healthy | 1 supplier_share shows; 2 customer_share quiet; 3 buying_ahead quiet; '
   || '4 expenses_up quiet; 5 unsold_stock shows; 6 sales_up quiet; 7 margin_up quiet; 8 collections_faster quiet; 9 stock_faster shows | {down_pct=24}',
   'AC-5: stock Healthy: stock_faster (down 24.0 %) and unsold_stock show');
+-- R1 end to end, case 7 as just left (stock Healthy, stock_faster and unsold_stock shown): gate G4 now fails for low
+-- item-cost coverage. 04a hides margin and stock days (gates G3, G4) as off G4_cost_coverage_low; unsold stock (gate G3
+-- only) stays readable. 05a cannot rate margin or stock (not_enough_data, the gate reason); 06a's unsold card is
+-- unknown. Insights: buying_ahead (stock days off), unsold_stock (stock rating), margin_up and stock_faster are hidden
+-- with G4_cost_coverage_low, not quiet; supplier_share still shows; the rest are judged as before (collections Act
+-- now, sales down, customer share and expenses flat: quiet).
+select is(pg_temp.q(format($f$update metrics.data_gate_status set state = 'fail', reason = 'cost_coverage_low' where business_id = %L and gate = 'G4' returning gate::text$f$, pg_temp.ab(7)))
+          || ' ' || pg_temp.q(format($f$select string_agg(x.code || ':' || x.status || coalesce('/' || x.reason, ''), ' ' order by x.code) from metrics.metric_answer(%L) x
+               where x.code in ('gross_margin_pct_90d', 'stock_days', 'stock_unsold_90d')$f$, pg_temp.ab(7)))
+          || ' ' || pg_temp.vit(7)
+          || ' | ' || pg_temp.q(format($f$select x.rule || ':' || x.state || coalesce('/' || x.hidden_reason, '') from metrics.action_answer(%L) x where x.rule = 'unsold_stock'$f$, pg_temp.ab(7)))
+          || ' | ' || pg_temp.ia(7),
+  'G4 gross_margin_pct_90d:off/G4_cost_coverage_low stock_days:off/G4_cost_coverage_low stock_unsold_90d:ok '
+  || 'cash:act_now collections:act_now margin:not_enough_data stock:not_enough_data | unsold_stock:unknown/G4_cost_coverage_low | '
+  || '1 supplier_share shows; 2 customer_share quiet; 3 buying_ahead unknown/G4_cost_coverage_low; 4 expenses_up quiet; '
+  || '5 unsold_stock unknown/G4_cost_coverage_low; 6 sales_up quiet; 7 margin_up unknown/G4_cost_coverage_low; 8 collections_faster quiet; '
+  || '9 stock_faster unknown/G4_cost_coverage_low',
+  'R1 end to end: G4 failing while unsold stock is readable: unsold_stock, margin_up and stock_faster are hidden (being checked), never silently quiet');
 -- Case 8: purchases 1,20,00,000 against 1,00,00,000 (+20 %), sales 1,05,00,000 against 1,00,00,000 (+5 %): gap 15;
 -- unsold 1,00,000 (2.5 %, and under the unsold card's smallest amount, 1 % x 1,05,00,000 = 1,05,000), stock days 62.5
 -- against 50 (+25 % > 20): stock Watch by stock days, so buying_ahead shows {20.0, 5.0, 25.0}. Then stock days 60 (+20 % exactly): stock Healthy and buying_ahead quiet: they change together.

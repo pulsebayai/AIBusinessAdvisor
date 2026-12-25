@@ -117,9 +117,16 @@ export function cronFindings(r: ActionsReport): string[] {
 /** 06c (spec-insights.md): one insight row per item of the rules file, in R1 nine. */
 export const INSIGHT_ITEMS = 9;
 
-/** The sample's insights can be judged whenever exactly one live link exists (a hidden company still gets its rows). */
+/**
+ * The sample's insights can be judged whenever exactly one live link exists (a hidden company still gets its rows),
+ * unless the business is not marked as a sample: then the provisional method rightly gives every row not_certified
+ * (as the metrics and health checks, which skip or relax for the same flag). Only an explicit false skips.
+ */
 export function insightsSkipReason(r: ActionsReport): string | null {
-  return liveSkipReason(r);
+  const live = liveSkipReason(r);
+  if (live) return live;
+  if (r.is_sample === false) return 'the live sample business is not marked as a sample, so provisional insight rules do not apply to it';
+  return null;
 }
 
 /** 06c: the live sample gets its nine insight rows from one current method that is certified or provisional for it. */

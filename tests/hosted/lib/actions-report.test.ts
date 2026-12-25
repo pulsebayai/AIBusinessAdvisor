@@ -130,3 +130,15 @@ test('06c insights: healthy passes; no insights block, two methods, missing rows
   const id = ['5c000000', '0000', '4000', '8000', '000000000001'].join('-');
   expect(() => parseActionsReport(line({ ...ok, insights: { ...ok.insights!, states: { [id]: 1 } } }))).toThrow('id-shaped');
 });
+
+test('06c insights skip, as the metrics and health checks do, when the live sample is not marked as a sample (the provisional method is not for it)', () => {
+  const ok: ActionsReport = { ...healthy(), insights: { methods_current: 1, rows: 9, not_certified: 0, states: { shows: 1, quiet: 8 } } };
+  const notSample: ActionsReport = { ...ok, is_sample: false, insights: { methods_current: 1, rows: 9, not_certified: 9, states: { unknown: 9 } } };
+  expect(insightsSkipReason(notSample)).toContain('not marked as a sample');
+  // No live link still wins, and more than one still fails closed.
+  expect(insightsSkipReason({ ...notSample, live_links: 0 })).toContain('no active Tally link');
+  expect(() => insightsSkipReason({ ...notSample, live_links: 2 })).toThrow('found 2');
+  // Only an explicit false skips: an unknown flag is judged (fail closed), and a sample is judged as before.
+  expect(insightsSkipReason({ ...ok, is_sample: null })).toBeNull();
+  expect(insightsSkipReason(ok)).toBeNull();
+});
