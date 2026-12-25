@@ -1,4 +1,15 @@
-import { formatFigureDate, formatRupees, type Health, type HealthBasis, type Vital, type VitalKey, type Why } from '@aiba/shared';
+import {
+  formatFigureDate,
+  formatRupees,
+  type Health,
+  type HealthBasis,
+  type Limit,
+  type SectorRange,
+  type Vital,
+  type VitalDetail,
+  type VitalKey,
+  type Why,
+} from '@aiba/shared';
 
 import { copy } from '../../copy';
 
@@ -6,6 +17,12 @@ const text = copy.health;
 const MINUS = '\u2212';
 
 const rupees = (value: number) => formatRupees(value).short;
+/** Two amounts that read the same short form would look equal (e.g. enough cash): then both are written exactly. */
+function twoRupees(a: number, b: number): [string, string] {
+  const [x, y] = [formatRupees(a), formatRupees(b)];
+  return x.short === y.short ? [x.exact, y.exact] : [x.short, y.short];
+}
+
 const whole = (percent: number) => Math.round(percent);
 const oneDecimal = (points: number) => points.toFixed(1).replace('-', MINUS);
 const on = (basis: HealthBasis) => (basis === 'none' ? null : text.basis[basis]);
@@ -34,13 +51,8 @@ export function whyText(why: Why): string {
   switch (why.code) {
     case 'no_cash':
       return text.why.noCash;
-    case 'short_of_bills': {
-      // Two amounts that read the same short form would look like enough cash: then both are written exactly.
-      const [cash, due] = [formatRupees(why.cash), formatRupees(why.due)];
-      return cash.short === due.short
-        ? text.why.shortOfBills(cash.exact, due.exact)
-        : text.why.shortOfBills(cash.short, due.short);
-    }
+    case 'short_of_bills':
+      return text.why.shortOfBills(...twoRupees(why.cash, why.due));
     case 'close_to_bills':
       return text.why.closeToBills(rupees(why.due));
     case 'cash_ok':
@@ -117,4 +129,73 @@ export function scoreLine(health: Health): string | null {
   if (change > 0) return text.up(change, date);
   if (change < 0) return text.down(-change, date);
   return text.same(date);
+}
+
+// ------------------------------------------------------------------ vital page (PR-C)
+
+const page = text.page;
+
+/** A number as written in a sentence: at most 2 places, no trailing zeros. */
+const plain = (x: number) => String(Math.round(x * 100) / 100).replace('-', MINUS);
+
+/**
+ * Where the business stands, to `places` decimals; more (up to 2 extra) when rounding would show the limit itself,
+ * so 30.3% is never written as the 30% limit it is above.
+ */
+function near(you: number, limit: number, places: number): string {
+  const size = Math.abs(you);
+  let p = places;
+  while (p < places + 2 && size !== limit && Number(size.toFixed(p)) === limit) p += 1;
+  return size.toFixed(p);
+}
+
+/** "up 8%", "down 10%", "no change"; `unit` follows the number. `rise` = +1 when a positive `you` is a rise, −1 a fall. */
+function change(you: number, limit: number, places: number, unit: string, rise: 1 | -1): string {
+  const shown = near(you, limit, places);
+  if (Number(shown) === 0) return page.noChange;
+  return you * rise > 0 ? page.up(`${shown}${unit}`) : page.down(`${shown}${unit}`);
+}
+
+/** One "What would change it" line, e.g. "Watch: more than 25% overdue. You: 37%." */
+export function limitText(l: Limit): string {
+  const rating = text.ratings[l.rating];
+  const w = page.limits;
+  switch (l.test) {
+    case 'short_of_bills': {
+      const [limit, you] = twoRupees(l.limit, l.you);
+      return page.limit(rating, w.shortOfBills(limit), you);
+    }
+    case 'close_to_bills': {
+      const [limit, you] = twoRupees(l.limit, l.you);
+      return page.limit(rating, w.closeToBills(limit, plain(l.ratio ?? 0)), you);
+    }
+    case 'margin_down':
+      return page.limit(rating, w.marginDown(oneDecimal(l.limit)), change(l.you, l.limit, 1, '', -1));
+    case 'overdue_share':
+      return page.limit(rating, w.overdueShare(plain(l.limit)), `${near(l.you, l.limit, 0)}%`);
+    case 'unsold_share':
+      return page.limit(rating, w.unsoldShare(plain(l.limit)), `${near(l.you, l.limit, 0)}%`);
+    default:
+      return page.limit(rating, w.up(plain(l.limit)), change(l.you, l.limit, 0, '%', 1));
+  }
+}
+
+/** "Distributors: 38 to 53 days", "Retailers: 14 to 17%". */
+export function rangeText(range: SectorRange, type: 'distributor' | 'retailer'): string {
+  const high = range.unit === 'days' ? text.days(range.high) : `${plain(range.high)}%`;
+  return page.rangeLine(page.rangeWho[type], plain(range.low), high);
+}
+
+export type HistoryItem = { key: string; label: string; value: number; shown: string; spoken: string; latest: boolean };
+
+/** One item per history value, labelled by its date; the as-of date reads "latest". */
+export function historyItems(detail: VitalDetail): HistoryItem[] {
+  const kind = detail.vital.figure?.kind ?? 'days';
+  return detail.history.flatMap(({ date, value }) => {
+    const day = formatFigureDate(date)?.day;
+    const figure = figureText({ kind, value });
+    if (!day || !figure) return [];
+    const latest = date === detail.asOf;
+    return [{ key: date, label: latest ? page.latest(day) : day, value, shown: figure.shown, spoken: figure.spoken, latest }];
+  });
 }

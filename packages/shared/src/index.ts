@@ -50,3 +50,14 @@ export {
   type VitalRating,
   type Why,
 } from './health';
+export {
+  BUSINESS_TYPES,
+  FEEDBACK_ANSWERS,
+  toVitalDetail,
+  type BusinessType,
+  type FeedbackAnswer,
+  type Limit,
+  type LimitTest,
+  type SectorRange,
+  type VitalDetail,
+} from './healthDetail';
