@@ -30,6 +30,13 @@ begin
     execute format('update cdm.%I set %s where business_id = $1', r.t, r.sets) using b;
     execute format('analyze cdm.%I', r.t);
   end loop;
+  -- The books' last sale was 9 days before their last day, so early in a month there would be no sales yet and so no margin.
+  -- One sale moves to today: every figure has a value on any day of the month.
+  with last_sale as (select distinct on (business_id) id from cdm.voucher where business_id = b and base_type = 'Sales' and posts_ledgers
+                      order by business_id, date desc, id),
+       v as (update cdm.voucher set date = (now() at time zone 'Asia/Kolkata')::date where id in (select id from last_sale)),
+       l as (update cdm.voucher_line set date = (now() at time zone 'Asia/Kolkata')::date where voucher_id in (select id from last_sale))
+  update cdm.stock_movement set date = (now() at time zone 'Asia/Kolkata')::date where voucher_id in (select id from last_sale);
   update app.mapping_state set mapped_as_of = now() where business_id = b;
   update app.replica_state set source_last_sync_at = now(), trusted_as_of = now() where business_id = b;
   update app.business set is_sample = true where id = b;

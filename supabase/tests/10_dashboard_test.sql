@@ -9,7 +9,7 @@
 -- Users (fixture): owner a…01, accountant a…02, sales_staff a…03, no member a…04.
 -- Hosted dev (`app.test_target = 'hosted'`): the function's shape and the API-role denials run; the rest writes rows and skips.
 begin;
-select plan(23);
+select plan(24);
 
 create function pg_temp.q(p_sql text) returns text language plpgsql as $$
 declare r text;
@@ -53,7 +53,7 @@ select is(concat_ws(' ', pg_temp.as_api('anon', null, $$select count(*)::text fr
 
 select coalesce(current_setting('app.test_target', true), '') = 'hosted' as hosted \gset
 \if :hosted
-select skip('hosted: the companies are written rows (rolled back)', 21);
+select skip('hosted: the companies are written rows (rolled back)', 22);
 \else
 set local client_min_messages = warning;
 -- As 07_metrics_run_test: the minute job must not calculate these companies meanwhile.
@@ -72,6 +72,13 @@ begin
                             'cdm.stock_movement'::regclass) and a.atttypid = 'date'::regtype and a.attnum > 0 and not a.attisdropped loop
     execute format('update cdm.%I set %I = %I + %s where business_id = any ($1)', r.t, r.col, r.col, n) using ids;
   end loop;
+  -- The books' last sale was 9 days before their last day, so early in a month there would be no sales yet and so no margin.
+  -- One sale moves to today: every figure has a value on any day of the month.
+  with last_sale as (select distinct on (business_id) id from cdm.voucher where business_id = any (ids) and base_type = 'Sales' and posts_ledgers
+                      order by business_id, date desc, id),
+       v as (update cdm.voucher set date = (now() at time zone 'Asia/Kolkata')::date where id in (select id from last_sale)),
+       l as (update cdm.voucher_line set date = (now() at time zone 'Asia/Kolkata')::date where voucher_id in (select id from last_sale))
+  update cdm.stock_movement set date = (now() at time zone 'Asia/Kolkata')::date where voucher_id in (select id from last_sale);
   update app.mapping_state set mapped_as_of = now() where business_id = any (ids);
   update app.replica_state set source_last_sync_at = now(), trusted_as_of = now() where business_id = any (ids);
   update app.business set is_sample = true where id = any (ids);
@@ -178,6 +185,10 @@ select is(pg_temp.dash_if(pg_temp.g2(m), :L, 'select pg_temp.split()'),
                (3, '{"pct_without_due_date": 50, "pct_untracked_suppliers": 50}', 'untracked_suppliers', 'both: untracked suppliers named first'),
                (4, '{"pct_untracked_suppliers": null}', 'supplier_bills_unknown', 'a missing measure is not taken as fine')) v(o, m, w, n)
  order by o;
+
+select is(pg_temp.dash_if($$update metrics.health_method set is_current = false$$, :L, 'select pg_temp.split()'),
+  'payables:ok valued, payables_due_7d:off/supplier_bills_unknown blank, payables_no_due_date:off/supplier_bills_unknown blank, payables_overdue:off/supplier_bills_unknown blank',
+  'AC-4: total payables shows, its split does not: no current limits is not taken as fine');
 
 -- ============================================================================================================
 -- AC-3: hidden with a reason

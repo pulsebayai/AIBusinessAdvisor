@@ -222,12 +222,35 @@ describe('DashboardScreen', () => {
     expect(screen.getByText(ERROR)).toBeOnTheScreen();
   });
 
-  it('removes the figures at once when access is gone', async () => {
+  it('removes kept figures after 10 minutes even when the refresh lands a moment early', async () => {
+    await open();
+    const good = headerAnswer;
+    headerAnswer = (async () => { await new Promise((r) => { setTimeout(r, 50); }); return good(); }) as never;
+    await act(async () => { await jest.advanceTimersByTimeAsync(POLL + 60); }); // asked for 50 ms after the poll
+    headerAnswer = good;
+    dashboardAnswer = async () => ({ data: null, error: { message: 'x' } });
+    await act(async () => { await jest.advanceTimersByTimeAsync(POLL - 60); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(POLL); }); // 60 ms short of 10 minutes
+    expect(screen.getByRole('header', { name: 'Balances' })).toBeOnTheScreen();
+    await act(async () => { await jest.advanceTimersByTimeAsync(100); });
+    expect(screen.queryByRole('header', { name: 'Balances' })).toBeNull();
+    expect(screen.getByText(ERROR)).toBeOnTheScreen();
+  });
+
+  it('shows a negative margin with a minus sign', async () => {
+    dashboardAnswer = async () => ({
+      data: full().map((r) => (r.item === 'gross_margin_pct_mtd' ? { ...r, value: -3 } : r)), error: null,
+    });
+    await open();
+    expect(screen.getByLabelText(/−3\.0% margin/)).toBeOnTheScreen();
+  });
+
+  it('removes the figures and goes to Today when access is gone', async () => {
     await open();
     dashboardAnswer = async () => ({ data: [], error: null });
     await act(async () => { await jest.advanceTimersByTimeAsync(POLL); });
     expect(screen.queryByRole('header', { name: 'Balances' })).toBeNull();
-    expect(screen.getByText('Ask the owner for these figures.')).toBeOnTheScreen();
+    expect(router.replace).toHaveBeenCalledWith('/');
   });
 
   it('asks sales staff to see the owner, without asking for figures', async () => {
