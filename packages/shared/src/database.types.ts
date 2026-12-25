@@ -247,6 +247,40 @@ isOneToOne: false
       referencedColumns: ["version"]
     }
                   ]
+                },"insight_certification": {
+                  Row: {
+                    "approved_by_ref": string,"approved_on": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_by_ref": string,"approved_on": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version": number
+                  }
+                  Update: {
+                    "approved_by_ref"?: string,"approved_on"?: string,"level"?: Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "insight_certification_version_fkey"
+      columns: ["version"]
+isOneToOne: false
+      referencedRelation: "insight_method"
+      referencedColumns: ["version"]
+    }
+                  ]
+                },"insight_method": {
+                  Row: {
+                    "definition": NonNullable<Json>,"definition_sha": string,"is_current": boolean,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "definition": NonNullable<Json>,"definition_sha": string,"is_current"?: boolean,"version": number
+                  }
+                  Update: {
+                    "definition"?: NonNullable<Json>,"definition_sha"?: string,"is_current"?: boolean,"version"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"metric_certification": {
                   Row: {
                     "approved_by_ref": string,"approved_on": string,"code": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on": string | null,"version": number
@@ -441,12 +475,27 @@ isOneToOne: false
               "as_of_date": string,"certification": string,"comparison_basis": string,"figures": Json,"method_version": number,"points": number,"rating": string,"reason": string,"source_as_of": string,"status": string,"test": string,"vital": string
             }[]
                            },
+"insight_answer":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"code": string,"figures": Json,"hidden_reason": string,"kind": string,"method_version": number,"provisional": boolean,"rank": number,"source_as_of": string,"state": string
+            }[]
+                           },
+"insights":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"code": string,"figures": Json,"hidden_reason": string,"kind": string,"method_version": number,"provisional": boolean,"rank": number,"source_as_of": string,"state": string
+            }[]
+                           },
 "is_working_day":
 { Args: { "p_day": string,"p_def": Json }; Returns: boolean
                            },
 "judge_actions":
 { Args: { "p_def": Json,"p_fig": Json,"p_vit": Json }; Returns: {
               "amount": number,"amount_soon": number,"confidence": string,"kind": string,"rank_value": number,"rating": Database["metrics"]['Enums']["health_rating"],"rule": Database["metrics"]['Enums']["action_rule"],"state": string,"vital": Database["metrics"]['Enums']["health_vital"]
+            }[]
+                           },
+"judge_insights":
+{ Args: { "p_cards": Json,"p_def": Json,"p_fig": Json,"p_health": Json,"p_vit": Json }; Returns: {
+              "code": string,"figures": Json,"hidden_reason": string,"kind": string,"rank": number,"state": string
             }[]
                            },
 "maintain":
