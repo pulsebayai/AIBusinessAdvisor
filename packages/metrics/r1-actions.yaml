@@ -13,7 +13,8 @@ method:
   rules:
     supplier_bills: >-
       Appears when the cash rating is Watch or Act now. The amount is supplier bills past their due date. Bills due in the
-      next 7 days are shown beside it as a second amount and are not included in the first. Payments to suppliers not yet
+      next 7 days are shown beside it as a second amount and are not included in the first. The smallest-amount test and the
+      order of the cards use the two together. Payments to suppliers not yet
       matched to a bill are not taken off. It is money to pay, never money to gain.
     overdue_collections: >-
       Appears when the collections rating is Watch or Act now. The amount is customer bills past their due date, in full.
@@ -23,8 +24,9 @@ method:
       last 90 days. Stock that was bought more than 90 days ago but is still selling is not included.
     margin_fall: >-
       Appears when the margin rating is Watch or Act now. The amount is an estimate per month: the fall in gross margin
-      over the last 90 days, in points, times one third of the last 90 days' sales. Without a comparison, the margin is
-      rated only when it is zero or below, and the amount is then the monthly loss.
+      over the last 90 days, in points, times one third of the last 90 days' sales. When the margin is
+      zero or below, the fall is counted from zero, or from the comparison if that is higher. A margin of exactly zero with
+      no higher comparison has no amount, so it has no card.
     sales_fall: >-
       Appears when sales of the last 90 days are more than 10% below the comparison. The amount is an estimate per month:
       one third of the missing sales, times the current gross margin. It does not appear when the margin is zero or below.
@@ -38,9 +40,10 @@ method:
     Cards at Act now come before cards at Watch. Within each group the larger amount comes first, after multiplying by 1 for
     High confidence and 0.6 for Medium.
   week: >-
-    At most 3 cards take a place on Today from Monday to Saturday. They are chosen on the first working day of the week.
+    At most 3 cards take a place on Today from Monday to Saturday. They are chosen on the first working day
+    of the week with figures that can be shown.
     The first is due that day and the others 2 and 4 days later, so no two new cards are due on one day. A card not finished
-    stays, marked overdue. Finishing one early does not bring another before the next week. Sundays, 26 January, 15 August
+    stays, marked overdue, unless more important cards take its place when the next week's cards are chosen. Finishing one early does not bring another before the next week. Sundays, 26 January, 15 August
     and 2 October are not working days.
   after: >-
     A card marked done or already handled leaves Today for 14 days. If the rule no longer applies by then, it closes as
