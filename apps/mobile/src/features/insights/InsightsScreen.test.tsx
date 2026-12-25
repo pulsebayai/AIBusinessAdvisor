@@ -43,6 +43,12 @@
  *     No business or access removed: back to Today.
  *  S8 Another business: an answer asked for the earlier business that arrives late is not shown.
  *  S9 Privacy (AC-12): nothing logged; the router only gets '/', '/action/<type>' or '/health/<vital>'.
+ *  S11 Review of e0752b4 (2026-12-25): I-1 the dashboard's 10-minute rule (a failed refresh keeps the items until the
+ *     last good answer is 10 minutes old, also when that answer landed a moment after a poll; a new answer replaces
+ *     the old one whole). N-2 a shown row without a valid date is not listed and reads as being checked. N-4 the two
+ *     empty lines and the "Some …" lines are in a polite live region (as TasksScreen's Message). N-5 "Rules awaiting
+ *     an accountant's review" never beside the loading line. N-6 every row provisional and not_certified: only the
+ *     "Insights appear once…" line. N-7 a share whose printed level equals its printed comparison has no ", up from".
  *  S10 Menu: MENU_PAGES gains { key: 'insights', label: 'All insights', helper: 'What to watch, and what went well',
  *     href: '/insights' } between the Classic dashboard and All tasks.
  */
@@ -632,5 +638,197 @@ describe("AC-13: one tap from Today's menu (S10)", () => {
       href: '/insights',
     });
     expect(MENU_PAGES.map((p) => p.key)).toEqual(['dashboard', 'insights', 'tasks', 'data-connection']);
+  });
+});
+
+// ---------------------------------------------------------------- review of e0752b4 (S11)
+
+/** The node or one of its parents announces changes politely (as VitalScreen.test.tsx). */
+function politeAround(node: unknown): boolean {
+  let n = node as { props?: Record<string, unknown>; parent?: unknown } | null;
+  while (n) {
+    const live = n.props?.['aria-live'] ?? n.props?.accessibilityLiveRegion;
+    if (live === 'polite') return true;
+    n = (n.parent ?? null) as typeof n;
+  }
+  return false;
+}
+
+describe('I-1: the 10-minute rule and a refresh that replaces the list (as the Classic dashboard)', () => {
+  it('a failed refresh keeps the items under 10 minutes, then they go; a good answer brings them back', async () => {
+    await open();
+    expect(calls('insights')).toHaveLength(1);
+    await tick(POLL); // good answer at 5 minutes
+    await settle();
+    expect(calls('insights')).toHaveLength(2);
+    insightsAnswer = answer(fail());
+    await tick(POLL); // failed at 10 minutes: the 5-minute answer is kept
+    await settle();
+    expect(calls('insights')).toHaveLength(3);
+    shows(S.supplier);
+    shows(S.sales);
+    none(INSIGHTS_FAILED);
+    await tick(POLL); // failed at 15 minutes: the last good answer is 10 minutes old
+    await settle();
+    none(S.supplier);
+    none(S.sales);
+    shows(INSIGHTS_FAILED);
+    expect(button(`${TITLE.supplier_bills}.`)).toBeOnTheScreen(); // the cards are not part of it
+    insightsAnswer = answer(ok([SUPPLIER_SHARE]));
+    await tick(POLL);
+    await settle();
+    shows(S.supplier);
+    none(INSIGHTS_FAILED);
+  });
+
+  it('the items go at 10 minutes even when the good answer landed a moment after the poll', async () => {
+    await open();
+    const good = headerAnswer;
+    headerAnswer = async () => {
+      await new Promise((r) => { setTimeout(r, 50); });
+      return good();
+    };
+    await tick(POLL + 60); // Today answered 50 ms after the poll; the insights were asked for then
+    await settle();
+    headerAnswer = good;
+    insightsAnswer = answer(fail());
+    await tick(POLL - 60);
+    await tick(POLL); // the failed answer lands 50 ms short of 10 minutes
+    await settle();
+    shows(S.supplier);
+    await tick(100);
+    await settle();
+    none(S.supplier);
+    shows(INSIGHTS_FAILED);
+  });
+
+  it('a failed answer asked before the 10 minutes but landing after them removes the items', async () => {
+    await open();
+    const good = headerAnswer;
+    headerAnswer = async () => {
+      await new Promise((r) => { setTimeout(r, 50); });
+      return good();
+    };
+    await tick(POLL + 60); // the good answer was asked for 50 ms after the 5-minute poll
+    await settle();
+    headerAnswer = good;
+    insightsAnswer = answer(fail());
+    await tick(POLL - 60); // failed at 10 minutes: kept
+    await settle();
+    shows(S.supplier);
+    insightsAnswer = async () => {
+      await new Promise((r) => { setTimeout(r, 200); });
+      return fail();
+    };
+    await tick(POLL); // asked 50 ms before the good answer is 10 minutes old; the failure lands 150 ms after
+    await settle();
+    await tick(250);
+    await settle();
+    none(S.supplier);
+    shows(INSIGHTS_FAILED);
+  });
+
+  it('a new answer replaces the list: an item it no longer sends leaves the screen', async () => {
+    await open();
+    shows(S.unsold);
+    shows(S.sales);
+    insightsAnswer = answer(ok([SUPPLIER_SHARE]));
+    await tick(POLL);
+    await settle();
+    shows(S.supplier);
+    none(S.unsold);
+    none(S.sales);
+    shows(NO_GOOD);
+  });
+});
+
+describe('N-2: a shown item without its date', () => {
+  it.each<[string, unknown]>([['no date', null], ['not a date', '24 Dec 2026']])('%s: not listed, the list may be incomplete', async (_name, date) => {
+    insightsAnswer = answer(ok([{ ...UNSOLD, as_of_date: date }, SALES_UP]));
+    await open();
+    none(S.unsold);
+    none(/₹3,30,000/);
+    shows(NO_WATCH);
+    shows(S.sales);
+    shows(SOME_CHECKING);
+  });
+});
+
+describe('N-4: the lines that replace or qualify the list are read out politely', () => {
+  it('the two empty lines', async () => {
+    insightsAnswer = answer(ok([]));
+    await open();
+    expect(politeAround(screen.getByText(NO_WATCH))).toBe(true);
+    expect(politeAround(screen.getByText(NO_GOOD))).toBe(true);
+  });
+
+  it('"Some figures are being checked" and "Some insights appear once…"', async () => {
+    insightsAnswer = answer(ok([SUPPLIER_SHARE, hiddenIns('margin_up', 'rating_not_certified'), hiddenIns('expenses_up', 'pending')]));
+    await open();
+    expect(politeAround(screen.getByText(SOME_REVIEW))).toBe(true);
+    expect(politeAround(screen.getByText(SOME_CHECKING))).toBe(true);
+  });
+
+  it('a listed sentence is not a live region (the check can tell)', async () => {
+    await open();
+    expect(politeAround(screen.getByText(S.supplier))).toBe(false);
+  });
+});
+
+describe('N-5: no review line beside the loading line', () => {
+  it('insights in, cards still loading: only the loading line', async () => {
+    const d = deferred();
+    actionsAnswer = () => d.promise;
+    await open();
+    shows(LOADING);
+    none(PROVISIONAL);
+    await act(async () => d.resolve(ok(CARDS)));
+    await settle();
+    none(LOADING);
+    shows(PROVISIONAL);
+  });
+
+  it('a refresh of failed cards: the loading line again, still no review line', async () => {
+    actionsAnswer = answer(fail());
+    await open();
+    shows(ACTIONS_FAILED);
+    shows(PROVISIONAL);
+    actionsAnswer = () => new Promise(() => {});
+    await tick(POLL);
+    await settle();
+    shows(LOADING);
+    none(PROVISIONAL);
+  });
+});
+
+describe('N-6: rules not certified, rows provisional', () => {
+  it('every row provisional and not_certified: only "Insights appear once…", never the review line', async () => {
+    insightsAnswer = answer(ok(Object.keys(RANK).map((c) => ({ ...hiddenIns(c, 'not_certified'), provisional: true }))));
+    await open();
+    shows(NOT_CERTIFIED);
+    expect(politeAround(screen.getByText(NOT_CERTIFIED))).toBe(true);
+    none(PROVISIONAL);
+    for (const s of [NO_WATCH, NO_GOOD, SOME_REVIEW, SOME_CHECKING, FIGURES_TO]) none(s);
+    expect(headers()).toEqual([PAGE, LIST]);
+  });
+});
+
+describe('N-7: a share whose printed level equals its printed comparison', () => {
+  it.each<[string, Row, string]>([
+    ['supplier, 73.04 against 72.96', share('supplier_share', { share_pct: 73.0, cmp_pct: 73.0, change_points: 0.1 }),
+      '73% of your purchases over 90 days came from one supplier.'],
+    ['customers, 64.96 against 65.04', share('customer_share', { share_pct: 65.0, cmp_pct: 65.0, change_points: -0.1 }, 'last_year'),
+      'Your 3 biggest customers made 65% of sales over 90 days.'],
+  ])('%s: no "up from" or "down from"', async (_name, r, sentence) => {
+    insightsAnswer = answer(ok([r]));
+    await open();
+    shows(sentence);
+    none(/(up|down) from/);
+  });
+
+  it('a printed difference keeps its comparison (73% against 72.9%)', async () => {
+    insightsAnswer = answer(ok([share('supplier_share', { share_pct: 73.0, cmp_pct: 72.9, change_points: 0.1 })]));
+    await open();
+    shows('73% of your purchases over 90 days came from one supplier, up from 72.9%.');
   });
 });

@@ -23,8 +23,10 @@
  *       vital  = the vital whose page the item links to (as the migration's item list): unsold_stock and stock_faster
  *                'stock', margin_up 'margin', collections_faster 'collections', else null.
  *     Kind and vital come from the code (the app's own table, checked against the migration in insight-codes.test.ts).
- *  I3 watch / good: rows with state `shows`, in the answer's order (the server orders by rank). Rows with state
- *     `quiet` (never sent) or any other state are ignored.
+ *  I3 watch / good: rows with state `shows`, in the answer's order (the server orders by rank). A row with state
+ *     `quiet` (never sent) is ignored. A known code with any other state (not `shows`, `quiet` or `unknown`) is not
+ *     listed and counts as checking, never silently dropped (review N-1, 2026-12-25; stricter than the first I3).
+ *     An unknown code stays dropped whatever its state (AC-11).
  *  I4 someHidden: per `unknown` row of a known code, by `hidden_reason`: `figure_not_certified`,
  *     `rating_not_certified`, `rating_limit_missing`, `card_not_certified` → review ("Some insights appear once an
  *     accountant has reviewed the rules."); any other reason, or none → checking ("Some figures are being checked, so
@@ -37,6 +39,8 @@
  *     sentence is worse than none): a needed `shown` key missing or not a finite number (shares: `share_pct`; with a
  *     comparison, `cmp_pct` and `change_points` together), amount missing for unsold_stock / expenses_up, or a basis
  *     other than last_year / prev_3m on an item whose text names the comparison (all but the shares and unsold_stock).
+ *     Also (review N-2): a `shows` row without a valid `as_of_date` (missing, null, not a string, not YYYY-MM-DD, or a
+ *     month outside 01-12): every listed figure must carry its "Figures to {date}".
  *  I8 null when the answer is not an array, or a row is not an object or has no string `code` / `state`.
  */
 import * as shared from './index';
@@ -159,9 +163,25 @@ describe('toInsights: what the page lists (I1 to I3)', () => {
     expect(codes(run([SHOWS.sales_up])?.good)).toEqual(['sales_up']);
   });
 
-  it('a quiet row, or a state it does not know, is not listed and hides nothing (I3)', () => {
-    const i = run([{ ...SHOWS.supplier_share, state: 'quiet' }, { ...SHOWS.sales_up, state: 'pending_review' }, SHOWS.margin_up]);
+  it('a quiet row is not listed and hides nothing (I3)', () => {
+    const i = run([{ ...SHOWS.supplier_share, state: 'quiet' }, SHOWS.margin_up]);
     expect(i).toMatchObject({ watch: [], someHidden: NONE });
+    expect(codes(i?.good)).toEqual(['margin_up']);
+  });
+
+  // Review N-1: a known item in a state the app does not know is hidden from the owner, so the list may be incomplete.
+  it.each(['pending_review', 'hidden', 'shown', 'SHOWS', 'Quiet', ''])('a known code with state %j is not listed and reads as being checked (I3)', (state) => {
+    const i = run([{ ...SHOWS.sales_up, state }, SHOWS.margin_up]);
+    expect(i?.watch).toEqual([]);
+    expect(codes(i?.good)).toEqual(['margin_up']);
+    expect(i?.someHidden).toEqual({ review: false, checking: true });
+    expect(i?.notCertified).toBe(false);
+  });
+
+  it('an unknown code in a state the app does not know stays dropped and hides nothing (I3, AC-11)', () => {
+    const later = row('cash_squeeze', { cash: fig(1), shown: { change_pct: 5 } }, { kind: 'watch', rank: 10, state: 'pending_review' });
+    const i = run([later, SHOWS.margin_up]);
+    expect(i?.someHidden).toEqual(NONE);
     expect(codes(i?.good)).toEqual(['margin_up']);
   });
 
@@ -271,6 +291,36 @@ describe('a shown item whose text cannot be written is not listed and reads as b
     const i = run([SHOWS.stock_faster, r]);
     expect(codes([...(i?.watch ?? []), ...(i?.good ?? [])])).toEqual(['stock_faster']);
     expect(i?.someHidden).toEqual({ review: false, checking: true });
+  });
+});
+
+// ---------------------------------------------------------------- N-2: a shown item without its date
+
+describe('a shown item without a valid as_of_date is not listed and reads as being checked (I7, review N-2)', () => {
+  const noDate = (code: string): Row => {
+    const { as_of_date: _drop, ...rest } = SHOWS[code];
+    return rest;
+  };
+  it.each<[string, Row]>([
+    ['missing', noDate('supplier_share')],
+    ['null', { ...SHOWS.supplier_share, as_of_date: null }],
+    ['empty', { ...SHOWS.supplier_share, as_of_date: '' }],
+    ['a number', { ...SHOWS.supplier_share, as_of_date: 20261224 }],
+    ['not YYYY-MM-DD', { ...SHOWS.supplier_share, as_of_date: '24 Dec 2026' }],
+    ['a timestamp', { ...SHOWS.supplier_share, as_of_date: SRC }],
+    ['month 13', { ...SHOWS.supplier_share, as_of_date: '2026-13-01' }],
+  ])('%s', (_name, r) => {
+    const i = run([r, SHOWS.stock_faster]);
+    expect(i?.watch).toEqual([]);
+    expect(codes(i?.good)).toEqual(['stock_faster']);
+    expect(i?.someHidden).toEqual({ review: false, checking: true });
+    expect(i?.asOf).toBe(AS_OF);
+  });
+
+  it('the only row without its date: nothing listed, no date, being checked', () => {
+    expect(run([{ ...SHOWS.unsold_stock, as_of_date: null }])).toEqual({
+      watch: [], good: [], someHidden: { review: false, checking: true }, provisional: true, notCertified: false, asOf: null,
+    });
   });
 });
 
