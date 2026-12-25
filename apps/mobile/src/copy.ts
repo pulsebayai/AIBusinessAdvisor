@@ -86,12 +86,13 @@ export const copy = {
     loadFailed: "We couldn't load your figures. Try again.",
     askOwner: 'Ask the owner for these figures.',
     figuresTo: (day: string) => `Figures to ${day}, from your Tally books.`,
-    averageNote: '3-month average: the same day in each of the last 3 months.',
+    averageNote: '3-month average: figures up to the same day in each of the last 3 months.',
     soFar: (month: string) => `${month} so far`,
     thisMonth: 'This month',
     sales: 'Sales',
     purchases: 'Purchases',
     grossProfit: 'Gross profit',
+    grossProfitNote: 'Sales less the cost of the goods you sold, not all purchases.',
     margin: 'Margin',
     gstNote: 'Without GST, after returns.',
     moneyIn: 'Money received',
@@ -137,6 +138,169 @@ export const copy = {
   menu: {
     signOutHelper: "You'll need a new code to sign in again",
     signOutEverywhereHelper: 'Use this if a phone or computer is lost. Other devices sign out within an hour',
+  },
+
+  /** 04b spec "Screens" and "Texts for each problem" (as amended by A1). */
+  connection: {
+    title: 'Data connection',
+    readOnly: 'We only read from Tally. We never change anything in it.',
+    menuHelper: 'What we read from Tally, and what to fix',
+    /** On Today, in every state: the same name keeps the keyboard order the same. */
+    checkConnection: 'Check your Tally connection',
+    lastSync: (when: string) => `Last Tally sync: ${when}`,
+    neverSynced: 'Not yet synced with Tally',
+    agreedOn: (day: string) => `You agreed on ${day}`,
+    agreedOnOther: (day: string) => `The owner agreed on ${day}`,
+    thanks: 'Thank you. The first copy usually takes a few minutes.',
+    next: 'What to do next',
+    nothingToFix: 'Nothing needs fixing.',
+    checkAgain: 'We check again after your next Tally sync.',
+    who: {
+      owner: 'You can fix this',
+      ask: 'Ask us first',
+      us: 'We are on it',
+      wait: 'Nothing to do',
+    },
+    more: (n: number) => `and ${n} more`,
+    figures: 'Your figures',
+    askOwnerDetails: (business: string) => `Ask the owner of ${business} for details.`,
+    notLinkedTitle: 'Tally is not connected yet',
+    notLinkedBody: 'We will set this up with you.',
+    giveTitle: 'Let us read your Tally data',
+    giveBody: 'Read what we copy and why, then decide.',
+    askOwnerAccess: (business: string) => `Ask the owner of ${business} to allow access.`,
+    preparing: 'We are still preparing this step. We will contact you.',
+    deletingTitle: 'Deleting our copy',
+    deletingBody: 'All figures are off. This usually takes 10 minutes, and never more than a day.',
+    deletedTitle: 'You withdrew your consent',
+    deletedBody: (day: string) => `Our copy was deleted on ${day}.`,
+    withdrawTitle: (business: string) => `Withdraw consent for ${business}?`,
+    withdrawBody: 'All figures disappear now, and we delete our copy within a day.',
+    withdrawConnector: (contact: string) =>
+      contact
+        ? `The connector’s own copy is separate. To stop it and delete that copy too, write to ${contact}.`
+        : 'The connector’s own copy is separate. To stop it and delete that copy too, contact us.',
+    loadFailed: "We couldn't load this. Try again.",
+    saveFailed: "We couldn't confirm that. Try again.",
+    textUpdated: 'The text was updated. Please read it again.',
+    buttons: {
+      read: 'Read and decide',
+      giveAgain: 'Give consent again',
+      agree: 'I agree, start copying',
+      notNow: 'Not now',
+      withdraw: 'Withdraw consent',
+      keep: 'Keep my data',
+      confirmWithdraw: 'Withdraw and delete',
+    },
+    rows: {
+      sales_purchases: 'Sales and purchases',
+      cash_bank: 'Cash and bank',
+      money_owed: 'Money owed',
+      overdue: 'Overdue money',
+      stock: 'Stock',
+      profit: 'Profit',
+      expenses: 'Expenses',
+    },
+    /** Icon and word per row state; the word carries the meaning. */
+    states: {
+      on: { icon: '✓', word: 'On', line: 'Checked against Tally.' },
+      partly: { icon: '◐', word: 'Partly on', line: 'Some of these figures are off for now.' },
+      updating: { icon: '◷', word: 'Updating', line: 'New data arrived. This takes about a minute.' },
+      checking: { icon: '◷', word: 'Being checked', line: 'We show these only once they match Tally.' },
+      waiting: {
+        icon: '○',
+        word: 'Waiting for sign-off',
+        line: 'Your data passes. Our accountant still has to sign off these figures.',
+      },
+      none: { icon: '○', word: 'No data yet', line: 'Waiting for your Tally data.' },
+      off: { icon: '○', word: 'Off', line: 'See “What to do next”.' },
+    },
+    /** Checks that do not apply to this business. */
+    notApplicable: {
+      G1_no_credit_sales:
+        'No bill-by-bill credit sales in the last 6 months, so there is nothing overdue to show.',
+      G3_no_stock_items: 'Tally has no stock items for this business.',
+      G4_no_stock_items: 'Tally has no stock items for this business.',
+      G4_no_recent_sales: 'No sales in the last 90 days.',
+    } as Record<string, string>,
+    duplicates: (n: number) =>
+      n === 1 ? '1 group of entries looks like duplicates.' : `${n} groups of entries look like duplicates.`,
+    problems: {
+      noCreditPeriod: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some customers have no credit period'
+            : n === 1
+              ? '1 customer has no credit period'
+              : `${n} customers have no credit period`,
+        body: 'Without one we cannot tell when their bills are due, so overdue figures are off.',
+        step: 'In Tally, open the customer’s ledger, set Default Credit Period (for example 30 Days) and save. Their older bills without a due date will get one too, so overdue money can rise.',
+      },
+      noBillTracking: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some customers are not tracked bill by bill'
+            : n === 1
+              ? '1 customer is not tracked bill by bill'
+              : `${n} customers are not tracked bill by bill`,
+        body: 'They owe a large part of your money, so overdue figures would be incomplete.',
+        step: 'Ask us before you change this in Tally.',
+      },
+      negativeStock: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some items show less than zero stock'
+            : n === 1
+              ? '1 item shows less than zero stock'
+              : `${n} items show less than zero stock`,
+        body: 'Usually a purchase was entered late or not at all.',
+        step: 'Check these items in Tally for missing purchase entries.',
+      },
+      costCoverage: {
+        title: (pct: number | null) =>
+          pct === null
+            ? 'Many of your sales are for items without a known cost'
+            : `Only ${pct}% of your sales are for items with a known cost`,
+        body: 'Without the cost we cannot work out your profit.',
+        step: 'In Tally, enter the purchase, or the opening value, for items that have none.',
+      },
+      openingBills: {
+        title: 'Some customers or suppliers had unpaid bills when your books began',
+        body: 'We cannot read those bills yet, so bill figures are off.',
+        step: 'We are working on it. Nothing for you to do.',
+      },
+      stockMethod: {
+        title: 'Some items use units or a costing method we do not support yet',
+        body: 'Stock and profit figures are off until we do.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      areas: {
+        title: 'We could not confirm some figures against Tally yet',
+        body: (areas: string) => `${areas}. We show them only once they match.`,
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      tooOld: {
+        title: (when: string) => `Tally last synced ${when}`,
+        titleUnknown: 'Tally has not synced for more than 48 hours',
+        body: 'We hide figures older than 48 hours.',
+        step: 'Open Tally on the computer that has the connector, and check its internet connection.',
+      },
+      copyFailed: {
+        title: 'We could not copy your data safely',
+        body: 'Your figures are hidden until the copy is right again.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      onItsWay: {
+        title: 'Your data is on its way',
+        body: 'We copy it from Tally and check it before we show any figure.',
+        step: 'Nothing for you to do.',
+      },
+      unknown: {
+        title: 'Some figures are not ready',
+        body: 'We show them only once they are right.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+    },
   },
 
   errors: {
