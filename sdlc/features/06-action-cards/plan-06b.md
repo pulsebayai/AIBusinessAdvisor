@@ -23,6 +23,16 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 `useActions(businessId | null, refreshKey)` → `{ actions, loading, tap(id, tap, reason?), saving, failed }`. Same loading and 10-minute rules as `useHealth`. Names for the open cards come from `action_why` with a limit of 2, after the cards; if that fails, the card shows no names.
 `tap` reloads after success and after `AIB61` or `AIB62`; it retries `55P03` twice.
 
+PR-D (step 4), settled 2026-12-25:
+- `apps/mobile/app/(app)/action/[type].tsx` renders `features/actions/ActionScreen.tsx`. Slugs are those `ActionsSection` already links to; an unknown slug, or a type with no open card, goes back to Today (replace, not push).
+- `ActionScreen` takes the business as Today and `/dashboard` do, loads the cards with `useActions`, finds its card by type, and uses the same tap, failure and answered texts and `DismissSheet` as the card. After a saved tap the page shows the result line with Undo; focus moves to it.
+- `useWhy(cardId | null, amount, amountSoon, refreshKey)` → `{ why, state: 'loading'|'ok'|'updating'|'error', retry }`. Asks `action_why` with a limit of 20. If `toWhy().addsUp` is false it reloads the cards and rows once, then gives 'updating' and shows no rows.
+- `useEntries(cardId, subjectId)` → `{ entries, state, more, loadMore, retry }`, only once a row is opened, `action_entries` 50 at a time by offset; `more` is true after a full page. A late answer for another card, row or business is dropped.
+- `WhyRows` (rows with share of the amount, one open at a time, `aria-expanded`), `Entries`.
+- On estimate cards rows are "less profit a month"; an improved item (amount below 0) reads "+₹3,000 a month" and the page says "Some items improved, which lowers the total."
+- "How this is worked out" is a disclosure, closed, one text per type, in the words of `packages/metrics/r1-actions.yaml`.
+- `scripts/admin/figure-checks.sql`: one read-only select of cards dismissed as "figure looks wrong" with no figure check recorded after it; ids, rule, date and versions, no names.
+
 ## Steps
 - [x] 1. Shared logic (AC-1, 3 to 6, 14, 15). Tests first. Proof: `npx jest packages/shared`.
 - [x] 2. Cards on Today (AC-1 to 11, 14, 16). Tests first. Proof: jest on the feature and Today; earlier Today tests pass with only this step's added names.
