@@ -3,6 +3,7 @@
  * `scripts/web/check-web-build.mjs` (a build is published only to its own environment).
  * Run through the CLI on a small fake export; refs and keys are synthetic, except the public dev ref.
  */
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,6 +57,18 @@ describe('web-csp.mjs', () => {
     expect(page()).toBe(before);
   });
 
+  test('every page gets a policy, and only its own inline scripts are allowed, by hash', () => {
+    const inline = 'globalThis.x=true;';
+    writeFileSync(
+      path.join(dist, 'sign-in.html'),
+      `<head><meta charSet="utf-8"/></head><script type="module">${inline}</script><script src="/a.js"></script>`,
+    );
+    expect(csp({ EXPO_PUBLIC_SUPABASE_URL: url(DEV) }).status).toBe(0);
+    const hash = createHash('sha256').update(inline).digest('base64');
+    expect(readFileSync(path.join(dist, 'sign-in.html'), 'utf8')).toContain(`script-src 'self' 'sha256-${hash}';`);
+    expect(page()).toContain("script-src 'self';");
+  });
+
   test('build:web always ends with it', () => {
     const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     expect(pkg.scripts['build:web']).toMatch(/&& node scripts\/web\/web-csp\.mjs apps\/mobile\/dist$/);
@@ -90,6 +103,12 @@ describe('check-web-build.mjs', () => {
     expect(r.status).toBe(1);
     expect(r.out).not.toContain(OTHER);
     script('nothing');
+    expect(check('dev', DEV).status).toBe(1);
+  });
+
+  test('one page without a policy among others is refused', () => {
+    build(DEV, `x("${url(DEV)}")`);
+    writeFileSync(path.join(dist, 'sign-in.html'), '<meta charset="utf-8" />');
     expect(check('dev', DEV).status).toBe(1);
   });
 
