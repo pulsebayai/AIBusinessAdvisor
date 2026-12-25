@@ -25,6 +25,7 @@
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 
+import { reportFigureLooksWrong } from '../../lib/figureReport';
 import { lastBusiness } from '../../lib/lastBusiness';
 import { useSession } from '../../lib/session';
 import { supabase } from '../../lib/supabase';
@@ -40,6 +41,7 @@ jest.mock('../../lib/supabase', () => ({
   },
 }));
 
+jest.mock('../../lib/figureReport', () => ({ reportFigureLooksWrong: jest.fn() }));
 jest.mock('../../lib/session', () => ({
   useSession: jest.fn(),
   SessionProvider: ({ children }: { children: unknown }) => children,
@@ -442,6 +444,16 @@ describe('AC-8: Dismiss with a reason', () => {
     expect(callsTo('actions')).toHaveLength(2);
     expect(screen.getByText(line)).toBeOnTheScreen();
     expect(screen.queryByText('₹43.7L')).toBeNull();
+    // D5: only a saved "Figure looks wrong" is reported, with the card type and nothing else.
+    expect(jest.mocked(reportFigureLooksWrong).mock.calls).toEqual(reason === 'figure_looks_wrong' ? [['overdue_collections']] : []);
+  });
+
+  it('D5: a "Figure looks wrong" that was not saved is not reported', async () => {
+    await renderToday();
+    tapAnswer = answer(err('XX000'));
+    await press(/^Dismiss/, 1);
+    await press(/^Figure looks wrong$/);
+    expect(reportFigureLooksWrong).not.toHaveBeenCalled();
   });
 });
 

@@ -10,12 +10,12 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 
 ## Files that change
 **T** = tester-owned.
-- **PR-C:** new `packages/shared/src/actions.ts`, exported from `index.ts`; new `apps/mobile/src/features/actions/{ActionsSection,ActionCard,WeekRow,DismissSheet}.tsx`, `useActions.ts`, `actionText.ts`; changed `apps/mobile/src/copy.ts` (an `actions` block), `TodayScreen.tsx`, `features/health/{HealthSection,VitalTile}.tsx` (one optional line), `lib/sentry.ts` (one event with a card type). **T** their tests; `e2e/actions.spec.ts`, `e2e/a11y-actions.spec.ts`, `e2e/helpers/actions.ts`; this step's names in `TodayChecks.test.tsx`'s exact list of requests.
+- **PR-C:** new `packages/shared/src/actions.ts`, exported from `index.ts`; new `apps/mobile/src/features/actions/{ActionsSection,ActionCard,WeekRow,DismissSheet}.tsx`, `useActions.ts`, `actionText.ts`; changed `apps/mobile/src/copy.ts` (an `actions` block), `TodayScreen.tsx`, `features/health/{HealthSection,VitalTile}.tsx` (one optional line); new `lib/figureReport.ts` (one Sentry message with the card type). **T** their tests; `e2e/actions.spec.ts`, `e2e/a11y-actions.spec.ts`, `e2e/helpers/actions.ts`; this step's names in `TodayChecks.test.tsx`'s exact list of requests.
 - **PR-D:** route `apps/mobile/app/(app)/action/[type].tsx`; `ActionScreen.tsx`, `WhyRows.tsx`, `Entries.tsx`, `useWhy.ts`; `scripts/admin/figure-checks.sql`. **T** their tests.
 
 ## Interfaces
 `packages/shared/src/actions.ts`, pure, no texts:
-- `toActions(rows)` → `Actions | null`; null when a row is malformed. `Actions = { open: Action[]; answered: Action[]; closed: Action[]; waiting: number }`, in the server's order.
+- `toActions(rows, today)` → `Actions | null`; null when a row is malformed. `Actions = { open: Action[]; answered: Action[]; closed: Action[]; waiting: number }`, in the server's order.
 - `Action = { id, type, vital, status: 'ok'|'hidden'|'updating', reason, rating, amount, amountSoon, kind, estimate, due, overdue, since, comparison, answer: { how: 'done'|'already_handled'|'not_relevant'|'figure_looks_wrong', returnsOn, canUndo } | null, closed: { on, how: 'confirmed'|'cleared' } | null, asOf }`. An unknown type is left out; an unknown reason becomes `other`.
 - `toWhy(rows, amount, amountSoon)` → `{ rows, other, addsUp }`, compared in paisa.
 - `weekDays(today)` → Mon to Sat with their dates.
@@ -41,3 +41,10 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 #### planner + architect + designer · 2026-12-25
 - Read: intent, 06a's functions, 05b's merged section and its plan, 07's page, the UI reference, the prototype.
 - State: ready. Next: tester, steps 1 and 2, on top of 06a's branch.
+
+#### tester · steps 1 to 3, tests first · 2026-12-25
+- Produced: `actions.test.ts`, `ActionsSection.test.tsx`, `TodayActions.test.tsx`, `figureReport.test.ts`, `e2e/{actions,a11y-actions}.spec.ts`, `e2e/helpers/actions.ts`; `actions` added to TodayChecks' exact list; the e2e helper `routeNoHealth` also answers `actions` with no rows, so earlier browser tests do not depend on the sample company's cards.
+- Red: every new file fails only on a missing module. A throwaway version outside the repo passed the shared and section tests.
+- Settled: `toActions` takes today's date; a hidden card keeps Dismiss; the choices are listed at the top of each test file.
+- Known limits: with certified health rules and uncertified card rules the "no action" line would show, so both are certified together. The browser tests use stubbed answers; the real taps are tested in 06a's database tests and by hand on dev.
+- Next: builder, steps 1 and 2.
