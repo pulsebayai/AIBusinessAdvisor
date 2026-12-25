@@ -14,7 +14,7 @@ Size: PR-A ≈ 1.5 days, PR-B ≈ 5, PR-C ≈ 2.5. [Uncertain] About 9 working d
 **T** = tester-owned; the builder never edits these.
 - **PR-A:** `packages/metrics/{r1-metrics.yaml,definitions.lock.json}`; `scripts/metrics/build-definitions.mjs`. **T** `tests/scripts/metric-definitions.test.ts`, `tests/fixtures/metrics/{ossie-0.1.1.schema.json,*.yaml}`.
 - **PR-B:** migrations M1, M3, M2a, M2b and their files in `supabase/rollbacks/`; `scripts/admin/set-sample-business.sql`; `packages/shared/src/database.types.ts` (generated). **T** `fixtures/metrics/company-m.sql`, `fixtures/metrics/company-m.answers.sql`, `supabase/tests/07_metrics_{access,values,gates}_test.sql`; eight pinned access lists in `supabase/tests/06_cdm_shape_test.sql` (15, 16, 19, 55, 82, 83) and `06_cdm_stock_test.sql` (11, 15) (approved by Raja 2026-12-25, two decision cards); new cases in `tests/scripts/metric-definitions.test.ts`.
-- **PR-C:** migration M4 and its rollback. **T** `supabase/tests/07_metrics_{run,perf}_test.sql`, `fixtures/perf/metrics-scale.sql` (symlink to `supabase/tests/fixtures/metrics/metrics-scale.psql`), `tests/hosted/metrics.hosted.ts`, `tests/hosted/metrics/metrics_checks.sql`, `tests/hosted/lib/metrics-report{,.test}.ts`.
+- **PR-C:** migration M4 and its rollback. **T** `supabase/tests/07_metrics_{run,perf}_test.sql`, `fixtures/perf/metrics-scale.sql` (symlink to `supabase/tests/fixtures/metrics/metrics-scale.psql`), `tests/hosted/metrics.hosted.ts`, `tests/hosted/metrics/metrics_checks.sql`, `tests/hosted/lib/metrics-report{,.test}.ts`, one line in `tests/governance/hosted-config.test.ts`. Also `packages/shared/src/database.types.ts` (generated) and `architecture.md`.
 - **Architect, once 04 holds the lock:** `architecture.md` (spec §Proposed architecture changes).
 
 ## Migrations
@@ -188,3 +188,10 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - Note for 04b: `pct_sales_covered` can exceed 100, because item sales are counted before returns and net sales after them.
 - A change to a `calc_*` function does not by itself make a company due again; such a migration must also delete its `metric_run` rows (comment in M4).
 - Next: reviewer, the 6 commands, PR-C; then step 11.
+#### reviewer, then orchestrator · PR-C review · 2026-12-25
+- Review: 2 Important, 6 Nits, all fixed. (1) A copy turning untrusted during a calculation stored failed gates that stayed: it now discards the run, and consent, link and health are checked again just before each company. (2) The speed test was too easy (5 months of data): one large company now has 17 months. Also: 5 s lock limit against a purge, the hosted lag counts a mapping that is never calculated, the hosted current check waits 180 s after a mapping. New behaviour tests were seen failing without the fix.
+- `supabase db lint` refused the job's temporary tables; `refresh_link` is now one statement without any, so all dates share one snapshot.
+- Speed: with 17 months the first version took 7.9 s. The 3 earlier months are no longer calculated where a year earlier serves every figure, and `books_start` (M2a's function, replaced in M4 with the same answer) reads an index. Now 6.7 s locally, limit 10 s. That is a synthetic near-worst case; one calculation for the sample company takes 38 ms.
+- The job assumes the longest window is 90 days; a longer one must change `refresh_link` too (comment there).
+- Existing test edited: one line in the exact list of hosted check files (`hosted-config.test.ts`); asked Raja, the merge waits for the answer.
+- Next: PR-C, then step 11.
