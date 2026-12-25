@@ -7,6 +7,7 @@
 --
 -- Deletes F's rows, loads base F, then applies exactly one named variant (base = none). Variant names:
 --   base, a1, a2, a3, a4, a5, a3′, b, c, d1, d2, d3, e1, e2, e3, h, h′, v1, v2, v3, v4, v5, v6, v7, v8, v8x, v9, f, g
+--   03c: o1-o6, o7a-o7e, o8, o9, r1-r5, p1a, p1b, p1c, p2-p9, pt
 --   (a3′ and h′ use U+2032 PRIME, as in the spec; v8 = the passing side of the S7 boundary, v8x = the failing side).
 -- Any other name, or null, raises SQLSTATE 22023 before any row changes. Writes commit at the stub (dblink).
 -- `stub_admin.reset()` truncates every source table (F included) and never loads F, so F exists only between a
@@ -115,6 +116,86 @@
 -- | g       | Widget CLOSINGBALANCE "10 Nos" (03b)                            | stock (S6)                                        |
 -- Landing per variant: as base, except v5 (vouchers 26, inventory lines 11) and v6 (inventory lines 11).
 -- AC-7's orphan line = variant c.
+--
+-- ------------------------------------------ 03c opening bills (03c spec §Test strategy) ------------------------------------------
+-- Hand-worked by the tester (03c steps 1-3, 2026-12-25); tests hold these as literals. Base F and every variant above
+-- are unchanged (AC-10). Opening date OD = earliest cdm.voucher date (V1, 1 Dec) - 1 = 2026-11-30 (R3); no 03c variant
+-- adds a voucher before 1 Dec. Opening elements are ledger `BILLALLOCATIONS.LIST` entries (keys NAME, BILLDATE,
+-- BILLCREDITPERIOD, OPENINGBALANCE, BILLTYPE, ISADVANCE); "+X" = a key outside the 6 (dropped at the source, R1).
+-- Opening allocations: kind opening (on-account elements: kind on_account), no voucher, date OD, id <ledger guid>:O<n>.
+-- V27 (f-vch-027, alter_id 6027, number F/27) is the one voucher 03c variants add.
+--
+-- | Var | One change to base F                                                                   | Expected (bills unless named)                      |
+-- | o1  | Asha opening "-7000.00", closing "-10000.00", list [OB-1 -5,000 New Ref, BILLDATE 20261015, 15 Days, ISADVANCE No, +BILLID; OB-2 {"#text"} name, date 20261110, amount -2,000, no period; placeholder NAME "", "0"] | all 7 usable |
+-- | o2  | o1 + V27 Receipt 21 Dec: Bank -3,000; Asha +3,000 Agst Ref OB-1 +3,000; Asha closing "-7000.00", Bank closing -116,000 | all 7 usable |
+-- | o3  | o2 with the Agst Ref naming "OB-9" (not in the list)                                   | B5 agst_ref_matched OB-9 (+3,000); B1 passes       |
+-- | o4  | Bharat opening and closing "-2500.00", list [OB-B1 -2,000 New Ref, 20261101, ISADVANCE No; On Account -1,000; OB-ADV +500, 20261120, no BILLTYPE, ISADVANCE Yes] | all 7 usable (AC-5(a)) |
+-- | o5  | Chand opening "8000.00", closing "21000.00", list [OP-1 +5,000 New Ref, 20261001]      | B2 opening_bills_mismatch 8,000/5,000/3,000; B1 21,000/18,000/3,000 |
+-- | o6  | o1's list without the placeholder, OB-2 OPENINGBALANCE "-2,000.00" (unreadable)        | B3 unreadable_amount :O2; B2 mismatch -7,000/null/null; B1 -10,000/-8,000/-2,000 |
+-- | o7a | as o6 (2 elements) with OB-2 readable (-2,000) but no NAME                             | B3 bill_ref_readable :O2; B1 -10,000/-8,000/-2,000  |
+-- | o7b | OB-2 without BILLDATE                                                                  | B3 opening_bill_date :O2; B1 as o7a                 |
+-- | o7c | OB-2 BILLDATE "20261131" (no such day)                                                 | B3 opening_bill_date :O2; B1 as o7a                 |
+-- | o7d | OB-2 BILLTYPE "Mystery Ref"                                                            | B3 bill_ref_readable :O2; B1 as o7a                 |
+-- | o7e | OB-2 BILLTYPE "New Ref" with ISADVANCE "Yes"                                           | B3 bill_ref_readable :O2; B1 as o7a                 |
+-- | o8  | OB-2 BILLDATE "20261205" (after OD)                                                    | warn B3 opening_bill_after_start :O2 only; usable  |
+-- | o9  | o1 + r1 (Asha openings, Bharat V27 before its first bill detail)                       | all 7 usable (2 opening + 1 synthetic row)          |
+-- | r1  | V27 Sales 2 Dec: Bharat -800 (no allocations); Sales +800. Bharat closing "-800.00", Sales closing "24800.00" | all 7 usable; synthetic on_account f-vch-027:L1:A0 |
+-- | r2  | r1 with V27 dated 6 Dec (= Bharat's first line with bill details, V4)                   | B4 f-vch-027:L1 0/-800/800; B1 Bharat -800/0/-800   |
+-- | r3  | r1 with V27's line carrying [New Ref F-201 -500, 20261202]; Dev bill-wise, opening "0", closing "-2500.00" | B4 f-vch-027:L1 -500/-800/300; B4 f-vch-016:L1 0/-2,500/2,500; B1 Bharat -800/-500/-300; B1 Dev -2,500/0/-2,500 |
+-- | r4  | r1 + Bharat opening "-1000.00" listed [OB-B9 -1,000 New Ref, 20261101], closing "-1800.00" (D2) | B4 f-vch-027:L1 0/-800/800; B1 Bharat -1,800/-1,000/-800 |
+-- | r5  | V3's Asha line (Receipt 5 Dec, after Asha's first detailed sale V1) loses its allocations | B4 f-vch-003:L2 0/12,000/-12,000; B1 Asha -3,000/-15,000/12,000 |
+-- Issue figures are expected/actual/difference (difference = expected - actual). B1 expected = Tally closing, actual =
+-- open bills + on account; B2 expected = opening, actual = listed total; B4 expected = Σ allocations, actual = line.
+--
+-- o1 (AC-1, AC-3): landed Asha `BILLALLOCATIONS.LIST` (jsonb) = [{"NAME": "OB-1", "BILLDATE": "20261015",
+--   "BILLCREDITPERIOD": "15 Days", "OPENINGBALANCE": "-5000.00", "BILLTYPE": "New Ref", "ISADVANCE": "No"},
+--   {"NAME": {"#text": "OB-2"}, "BILLDATE": {"#text": "20261110"}, "OPENINGBALANCE": {"#text": "-2000.00"}, "BILLTYPE": "New Ref"},
+--   {"NAME": "", "OPENINGBALANCE": "0", "BILLTYPE": "New Ref"}] (BILLID gone; every other master as base).
+--   B2: -5,000 + -2,000 = -7,000 = opening (placeholder ignored: no name, amount 0).  C1 Asha: -7,000 + (-3,000) = -10,000.
+-- | Bill     | Origin  | Bill date  | Credit days | Due date (origin)          | Original | Open   | Open 29 Nov | Open 14 Dec |
+-- | Asha OB-1| new_ref | 2026-10-15 | 15          | 2026-10-30 (bill)          | -5,000   | -5,000 | 0           | -5,000      |
+-- | Asha OB-2| new_ref | 2026-11-10 | 30          | 2026-12-10 (party_default) | -2,000   | -2,000 | 0           | -2,000      |
+--   Allocations: f-led-07:O1 opening OB-1 -5,000 alloc_no 1; f-led-07:O2 opening OB-2 -2,000 alloc_no 2; both dated
+--   2026-11-30, voucher_id and voucher_line_id null. Base F's 15 allocations unchanged: 17 in all; 8 bills.
+--   B1 Asha: bills 0 - 3,000 - 1,500 - 5,000 - 2,000 = -11,500, on account +1,500 -> -10,000 = closing.
+-- o2 (AC-4): + f-vch-027:L2:A1 agst_ref OB-1 +3,000 dated 2026-12-21. OB-1 original -5,000, open -2,000; open at 20 Dec
+--   -5,000, at 21 Dec -2,000. B1 Asha: -11,500 + 3,000 + 1,500 = -7,000. C1 Bank: -100,000 - 12,000 - 2,000 + 5,000
+--   - 4,000 - 3,000 = -116,000.
+-- o3: bill Asha OB-9 origin none, open +3,000 -> B5 fail agst_ref_matched (expected 3,000, actual 0, difference 3,000);
+--   OB-1 open -5,000; B1 Asha -11,500 + 3,000 + 1,500 = -7,000 (passes).
+-- o4 (AC-5(a), R2 markers): Bharat bills OB-B1 new_ref 2026-11-01, no period anywhere -> credit_days null, due none,
+--   -2,000; OB-ADV advance (no BILLTYPE, ISADVANCE Yes) 2026-11-20, due none, +500. f-led-08:O2 kind on_account,
+--   bill_id null, no voucher, OD, -1,000, alloc_no 2. B2: -2,000 - 1,000 + 500 = -2,500. B1: F-101 -2,000 + ADV-1
+--   +2,000 + OB-B1 -2,000 + OB-ADV +500 = -1,500, on account -1,000 -> -2,500. C1: -2,500 + (3,000 - 5,000 + 2,000).
+-- o5 (AC-5(b)): OP-1 new_ref 2026-10-01, 45 (party default), due 2026-11-15, +5,000. B1 Chand: P-501 13,000 + 5,000.
+-- o6 (AC-5(e)): OB-2 has no row (unreadable); OB-1 as o1. B1 Asha: -4,500 - 5,000 + 1,500 = -8,000.
+-- o7a-o7e (AC-6): OB-2 has no row; B2 passes (-5,000 - 2,000 = -7,000, every amount readable); B1 as o6.
+-- o8: OB-2 bill date 2026-12-05, due 2027-01-04 (party_default 30). B2 and B1 as o1.
+-- r1 (AC-7): Bharat cutoff = 6 Dec (V4, its earliest line with an element). V27's line (2 Dec) -> f-vch-027:L1:A0,
+--   on_account, alloc_no 0, voucher V27, date 2026-12-02, -800. Info on_account_before_bill_detail on Bharat: 1 line,
+--   total -800. B1 Bharat: F-101 -2,000 + ADV-1 +2,000 + on account -800 = -800. C1 Sales 24,000 + 800 = 24,800.
+-- r4 (D2): Bharat's cutoff is OD (it has an opening element), so V27 (2 Dec) gets no synthetic row.
+-- r5 (AC-8): F-101 (Asha) open -10,000, F-102 -5,000; B1 actual = -16,500 + 1,500 = -15,000. Had V3's line become on
+--   account (+12,000), B1 would read -3,000 = closing and pass: the wrong overdue rupee B4 must stop.
+-- o9: as o1 for Asha plus r1 for Bharat: 2 opening rows (Asha) and 1 synthetic row (Bharat); 18 allocations, 8 bills.
+-- Landing (company|masters|vouchers|ledger lines|inventory lines|sync_runs): o2, o3, o9, r1-r4 1|50|26|50|10|1; the other
+--   o and r variants 1|50|25|48|10|1.
+--
+-- (A1) Profit & Loss A/c variants: one new ledger f-led-11 (p8: also f-led-12), not bill-wise, opening "25000.00" and
+--   closing "25000.00" (no lines of its own), unless named. Landing 1|51|25|48|10|1 (p8 1|52|...).
+-- | Var | Ledger name (parent column; data.PARENT)               | Expected class (reserved_group, class_issue)       | Failing areas |
+-- | p1a | Profit & Loss A/c (null; absent)                      | capital (Profit & Loss A/c, null), group_name null | none          |
+-- | p1b | Profit & Loss A/c (''; "")                            | capital (Profit & Loss A/c, null), group_name null | none          |
+-- | p1c | Profit & Loss A/c (Primary; "Primary")                | capital (Profit & Loss A/c, null), group_name Primary | none       |
+-- | p2  | p1a with closing "26000.00"                           | capital; C1 ledger_closing 26,000/25,000/1,000     | other         |
+-- | p3  | p1a without CLOSINGBALANCE (closing 0)                | capital; C1 ledger_closing 0/25,000/-25,000        | other         |
+-- | p4  | Profit and Loss A/c (null; absent)                    | null (null, group_missing); C3                     | the 6 ledger areas |
+-- | p5  | "Profit & Loss A/c " (trailing space) (null; absent)  | null (null, group_missing); C3                     | the 6 ledger areas |
+-- | p6  | Profit & Loss A/c (Vanished Group (F); same)          | null (null, group_missing); C3                     | the 6 ledger areas |
+-- | p7  | Rent (P7) (null; absent)                              | null (null, group_missing); C3                     | the 6 ledger areas |
+-- | p8  | two Profit & Loss A/c ledgers (f-led-11, f-led-12), groupless | both null (null, duplicate_name); C3       | the 6 ledger areas |
+-- | p9  | Profit & Loss A/c (Capital Account; same)             | capital (Capital Account, null), R10 not applied   | none          |
+-- | pt  | Retained Profit (F) (Capital Account; same)           | capital (Capital Account, null): twin of p1a       | none          |
 -- ========================================================================================================================
 
 create or replace function stub_admin.load_f(p_variant text default 'base') returns void
@@ -125,9 +206,14 @@ declare
   c_conn constant uuid := '5a000006-0000-4000-8000-000000000000';
   c_synced constant timestamptz := timestamptz '2026-12-23 18:00:00+05:30';  -- literal; masters + seconds, vouchers + minutes
   t0 constant timestamptz := date_trunc('second', now());
+  -- 03c: Asha's first opening bill (o1, o6-o9): plain values plus one key outside the 6 (BILLID), as a 1-element array
+  c_ob1 constant jsonb := '[{"NAME": "OB-1", "BILLDATE": "20261015", "BILLCREDITPERIOD": "15 Days", "OPENINGBALANCE": "-5000.00",
+                             "BILLTYPE": "New Ref", "ISADVANCE": "No", "BILLID": "1"}]';
 begin
   if p_variant is null or p_variant not in ('base', 'a1', 'a2', 'a3', 'a4', 'a5', 'a3′', 'b', 'c', 'd1', 'd2', 'd3',
-      'e1', 'e2', 'e3', 'h', 'h′', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v8x', 'v9', 'f', 'g') then
+      'e1', 'e2', 'e3', 'h', 'h′', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v8x', 'v9', 'f', 'g',
+      'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'r1', 'r2', 'r3', 'r4', 'r5',
+      'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt') then
     raise exception using errcode = '22023',
       message = format('stub_admin.load_f: unknown variant %s', coalesce(quote_literal(p_variant), 'NULL'));
   end if;
@@ -402,7 +488,123 @@ begin
        where voucher_id = '5e000006-0000-4000-8000-000000000024' and line_no = 1;
     when 'g' then
       update public.tally_masters set data = jsonb_set(data, '{CLOSINGBALANCE}', '"10 Nos"') where company_id = c_company and guid = 'f-itm-01';
+    when 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'r1', 'r2', 'r3', 'r4', 'r5',
+         'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt' then
+      null;   -- 03c variants: applied by the blocks below (shared parts named once)
   end case;
+
+  -- 03c opening bills (oracle "03c opening bills" in the header) ---------------------------------------------------
+  -- Asha's openings as o1: opening -7,000 = OB-1 -5,000 + OB-2 -2,000 (+ a placeholder); closing -10,000.
+  if p_variant in ('o1', 'o2', 'o3', 'o9') then
+    update public.tally_masters set data = data || jsonb_build_object('OPENINGBALANCE', '-7000.00', 'CLOSINGBALANCE', '-10000.00',
+        'BILLALLOCATIONS.LIST', c_ob1 || jsonb_build_array(
+          '{"NAME": {"#text": "OB-2"}, "BILLDATE": {"#text": "20261110"}, "OPENINGBALANCE": {"#text": "-2000.00"}, "BILLTYPE": "New Ref"}'::jsonb,
+          '{"NAME": "", "OPENINGBALANCE": "0", "BILLTYPE": "New Ref"}'::jsonb))
+     where company_id = c_company and guid = 'f-led-07';
+  end if;
+  -- o2 / o3: V27 Receipt 21 Dec, Bank -3,000; Asha +3,000 Agst Ref OB-1 (o3: OB-9, not in the list).
+  if p_variant in ('o2', 'o3') then
+    update public.tally_masters set data = data || '{"CLOSINGBALANCE": "-7000.00"}'::jsonb where company_id = c_company and guid = 'f-led-07';
+    update public.tally_masters set data = data || '{"CLOSINGBALANCE": -116000}'::jsonb where company_id = c_company and guid = 'f-led-03';
+    insert into public.tally_vouchers (id, company_id, user_id, guid, voucher_type, voucher_number, date, party_ledger,
+        amount, narration, alter_id, is_cancelled, is_optional, is_deleted, data, synced_at)
+    values ('5e000006-0000-4000-8000-000000000027', c_company, c_user, 'f-vch-027', 'Receipt', 'F/27', date '2026-12-21',
+            'Asha Traders (F)', 3000.00, null, 6027, false, false, false, '{"BASEVOUCHERTYPE": "Receipt"}',
+            c_synced + 27 * interval '1 minute');
+    insert into public.tally_voucher_ledger_entries (voucher_id, user_id, line_no, ledger_name, amount, is_debit,
+        bill_allocations, cost_allocations, company_id)
+    values ('5e000006-0000-4000-8000-000000000027', c_user, 1, 'Bank (F)', -3000.00, true, null, null, c_company),
+           ('5e000006-0000-4000-8000-000000000027', c_user, 2, 'Asha Traders (F)', 3000.00, false,
+            jsonb_build_array(jsonb_build_object('BILLTYPE', 'Agst Ref', 'NAME', case p_variant when 'o2' then 'OB-1' else 'OB-9' end,
+                                                 'AMOUNT', '3000.00')), null, c_company);
+  end if;
+  -- o4: Bharat opening -2,500 = OB-B1 -2,000 (New Ref) + On Account -1,000 + OB-ADV +500 (advance by ISADVANCE).
+  if p_variant = 'o4' then
+    update public.tally_masters set data = data || '{"OPENINGBALANCE": "-2500.00", "CLOSINGBALANCE": "-2500.00", "BILLALLOCATIONS.LIST": [
+        {"NAME": "OB-B1", "BILLDATE": "20261101", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref", "ISADVANCE": "No"},
+        {"BILLTYPE": "On Account", "OPENINGBALANCE": "-1000.00"},
+        {"NAME": "OB-ADV", "BILLDATE": "20261120", "OPENINGBALANCE": "500.00", "ISADVANCE": "Yes"}]}'::jsonb
+     where company_id = c_company and guid = 'f-led-08';
+  end if;
+  -- o5: Chand opening 8,000 but only OP-1 5,000 listed (an unlisted left-over of 3,000).
+  if p_variant = 'o5' then
+    update public.tally_masters set data = data || '{"OPENINGBALANCE": "8000.00", "CLOSINGBALANCE": "21000.00", "BILLALLOCATIONS.LIST": [
+        {"NAME": "OP-1", "BILLDATE": "20261001", "OPENINGBALANCE": "5000.00", "BILLTYPE": "New Ref"}]}'::jsonb
+     where company_id = c_company and guid = 'f-led-09';
+  end if;
+  -- o6, o7a-o7e, o8: Asha [OB-1, OB-2] with one fault (or o8's late date) on OB-2.
+  if p_variant in ('o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8') then
+    update public.tally_masters set data = data || jsonb_build_object('OPENINGBALANCE', '-7000.00', 'CLOSINGBALANCE', '-10000.00',
+        'BILLALLOCATIONS.LIST', c_ob1 || jsonb_build_array(case p_variant
+          when 'o6'  then '{"NAME": "OB-2", "BILLDATE": "20261110", "OPENINGBALANCE": "-2,000.00", "BILLTYPE": "New Ref"}'::jsonb
+          when 'o7a' then '{"BILLDATE": "20261110", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref"}'::jsonb
+          when 'o7b' then '{"NAME": "OB-2", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref"}'::jsonb
+          when 'o7c' then '{"NAME": "OB-2", "BILLDATE": "20261131", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref"}'::jsonb
+          when 'o7d' then '{"NAME": "OB-2", "BILLDATE": "20261110", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "Mystery Ref"}'::jsonb
+          when 'o7e' then '{"NAME": "OB-2", "BILLDATE": "20261110", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref", "ISADVANCE": "Yes"}'::jsonb
+          when 'o8'  then '{"NAME": "OB-2", "BILLDATE": "20261205", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref"}'::jsonb end))
+     where company_id = c_company and guid = 'f-led-07';
+  end if;
+  -- o9, r1-r4: V27 Sales, Bharat -800 (r2: dated 6 Dec; r3: with a partial New Ref F-201 -500); Sales +800.
+  if p_variant in ('o9', 'r1', 'r2', 'r3', 'r4') then
+    update public.tally_masters set data = data || '{"CLOSINGBALANCE": "24800.00"}'::jsonb where company_id = c_company and guid = 'f-led-01';
+    update public.tally_masters set data = data || jsonb_build_object('CLOSINGBALANCE', case p_variant when 'r4' then '-1800.00' else '-800.00' end)
+     where company_id = c_company and guid = 'f-led-08';
+    insert into public.tally_vouchers (id, company_id, user_id, guid, voucher_type, voucher_number, date, party_ledger,
+        amount, narration, alter_id, is_cancelled, is_optional, is_deleted, data, synced_at)
+    values ('5e000006-0000-4000-8000-000000000027', c_company, c_user, 'f-vch-027', 'Sales', 'F/27',
+            case p_variant when 'r2' then date '2026-12-06' else date '2026-12-02' end,
+            'Bharat Stores (F)', 800.00, null, 6027, false, false, false, '{"BASEVOUCHERTYPE": "Sales"}',
+            c_synced + 27 * interval '1 minute');
+    insert into public.tally_voucher_ledger_entries (voucher_id, user_id, line_no, ledger_name, amount, is_debit,
+        bill_allocations, cost_allocations, company_id)
+    values ('5e000006-0000-4000-8000-000000000027', c_user, 1, 'Bharat Stores (F)', -800.00, true,
+            case p_variant when 'r3' then '[{"BILLTYPE": "New Ref", "NAME": "F-201", "AMOUNT": "-500.00", "BILLDATE": "20261202"}]'::jsonb end,
+            null, c_company),
+           ('5e000006-0000-4000-8000-000000000027', c_user, 2, 'Sales (F)', 800.00, false, null, null, c_company);
+  end if;
+  -- r3: Dev Kirana becomes bill-wise with no bill details anywhere (opening 0, closing = its V16 line).
+  if p_variant = 'r3' then
+    update public.tally_masters set data = data || '{"ISBILLWISEON": "Yes", "OPENINGBALANCE": "0", "CLOSINGBALANCE": "-2500.00"}'::jsonb
+     where company_id = c_company and guid = 'f-led-10';
+  end if;
+  -- r4: Bharat has an opening element (D2: openings count as bill details).
+  if p_variant = 'r4' then
+    update public.tally_masters set data = data || '{"OPENINGBALANCE": "-1000.00", "BILLALLOCATIONS.LIST": [
+        {"NAME": "OB-B9", "BILLDATE": "20261101", "OPENINGBALANCE": "-1000.00", "BILLTYPE": "New Ref"}]}'::jsonb
+     where company_id = c_company and guid = 'f-led-08';
+  end if;
+  -- r5: V3's Asha line (the 5 Dec receipt) loses its bill details.
+  if p_variant = 'r5' then
+    update public.tally_voucher_ledger_entries set bill_allocations = null
+     where voucher_id = '5e000006-0000-4000-8000-000000000003' and line_no = 2;
+  end if;
+  -- (A1) p1a-p9, pt: one new ledger f-led-11 (p8: and f-led-12), opening and closing 25,000 unless named.
+  if p_variant in ('p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt') then
+    insert into public.tally_masters (id, company_id, user_id, master_type, guid, name, parent, alter_id, is_deleted,
+        data, synced_at)
+    select md5('F:m:' || x.guid)::uuid, c_company, c_user, 'ledger', x.guid, x.name, x.parent, 5000 + x.ord, false,
+           x.data::jsonb, c_synced + x.ord * interval '1 second'
+      from (values
+        (34, 'f-led-11',
+         case p_variant when 'p4' then 'Profit and Loss A/c' when 'p5' then 'Profit & Loss A/c ' when 'p7' then 'Rent (P7)'
+                        when 'pt' then 'Retained Profit (F)' else 'Profit & Loss A/c' end,
+         case p_variant when 'p1b' then '' when 'p1c' then 'Primary' when 'p6' then 'Vanished Group (F)'
+                        when 'p9' then 'Capital Account' when 'pt' then 'Capital Account' end,
+         case p_variant
+           when 'p1b' then '{"PARENT": "", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
+           when 'p1c' then '{"PARENT": "Primary", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
+           when 'p2'  then '{"OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "26000.00", "ISBILLWISEON": "No"}'
+           when 'p3'  then '{"OPENINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
+           when 'p6'  then '{"PARENT": "Vanished Group (F)", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
+           when 'p9'  then '{"PARENT": "Capital Account", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
+           when 'pt'  then '{"PARENT": "Capital Account", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
+           else '{"OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}' end),
+        (35, 'f-led-12', 'Profit & Loss A/c', null,
+         '{"OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}')
+      ) x(ord, guid, name, parent, data)
+     where x.guid = 'f-led-11' or p_variant = 'p8';
+  end if;
 end
 $fn$;
 
