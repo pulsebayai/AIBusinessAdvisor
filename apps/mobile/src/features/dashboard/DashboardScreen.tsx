@@ -30,15 +30,15 @@ export function DashboardScreen() {
   const goBack = useBackToToday();
   const titleRef = useRef<TextInstance>(null);
 
-  // No business, or access removed: Today explains both.
-  const leave = today.state === 'none' || today.state === 'denied';
+  // No business, or access removed (no rows for an owner or accountant): Today explains both.
+  const leave = today.state === 'none' || today.state === 'denied' || (mayRead && figures.state === 'none');
   useEffect(() => {
     if (leave) router.replace('/');
   }, [leave]);
   if (leave) return null;
 
   const failed = today.state === 'error' || today.couldntRefresh || (mayRead && figures.state === 'error');
-  const askOwner = today.state === 'ready' && (!mayRead || figures.state === 'none');
+  const askOwner = today.state === 'ready' && !mayRead;
   const retry = () => {
     today.retry();
     figures.retry();
@@ -53,12 +53,12 @@ export function DashboardScreen() {
       </>
     );
   } else if (askOwner) {
-    body = <Text>{text.askOwner}</Text>;
+    body = <Message>{text.askOwner}</Message>;
   } else if (figures.dashboard) {
     body = <Figures dashboard={figures.dashboard} />;
   } else {
     body = (
-      <View accessibilityState={{ busy: true }}>
+      <View accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">
         <Text color="muted">{text.loading}</Text>
       </View>
     );
@@ -104,10 +104,17 @@ const Note = ({ children }: { children: string }) => (
   </Text>
 );
 
+/** The whole screen's message, read out when it replaces the loading text. */
+const Message = ({ children }: { children: string }) => (
+  <View accessibilityLiveRegion="polite">
+    <Text>{children}</Text>
+  </View>
+);
+
 /** The margin line, shown under gross profit. */
 function marginLine(margin: Figure): string {
   if (margin.status === 'hidden') return `${text.margin}: ${margin.text}`;
-  return `${margin.value.toFixed(1)}% margin. ${comparisonText(margin.value, margin.comparison, 'percent')}`;
+  return `${margin.value.toFixed(1).replace('-', '−')}% margin. ${comparisonText(margin.value, margin.comparison, 'percent')}`;
 }
 
 function supplierRows({ figures: f }: Dashboard): { rows: AmountRow[]; reasons: string[] } {
@@ -127,7 +134,7 @@ function supplierRows({ figures: f }: Dashboard): { rows: AmountRow[]; reasons: 
 
 function Figures({ dashboard }: { dashboard: Dashboard }) {
   const { figures: f, months, ageing, asOfDate, hiddenReason } = dashboard;
-  if (hiddenReason) return <Text>{hiddenReason}</Text>;
+  if (hiddenReason) return <Message>{hiddenReason}</Message>;
 
   const date = asOfDate ? formatFigureDate(asOfDate) : null;
   const total = f.receivables_ageing;

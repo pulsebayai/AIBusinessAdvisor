@@ -34,31 +34,34 @@ async function load(businessId: string): Promise<Loaded> {
 export function useDashboard(businessId: string | null, refreshKey: number | null): UseDashboard {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const lastSuccess = useRef(0);
+  /** The last answer shown, by the time it was asked for. */
+  const lastGood = useRef<{ businessId: string; sentAt: number } | null>(null);
 
   useEffect(() => {
     if (!businessId) return;
     let current = true;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     const sentAt = Date.now();
     void load(businessId).then((next) => {
       if (!current) return; // a newer request, another business or an unmount
-      if (!('failed' in next)) lastSuccess.current = sentAt;
-      setLoaded((previous) => {
-        const keep =
-          'failed' in next &&
-          previous !== null &&
-          !('failed' in previous) &&
-          previous.businessId === businessId &&
-          Date.now() - lastSuccess.current < COULDNT_REFRESH_MS;
-        return keep ? previous : next;
-      });
+      if (!('failed' in next)) {
+        lastGood.current = { businessId, sentAt };
+        setLoaded(next);
+        return;
+      }
+      const good = lastGood.current;
+      const left = good?.businessId === businessId ? good.sentAt + COULDNT_REFRESH_MS - Date.now() : 0;
+      if (left > 0) expiry = setTimeout(() => setLoaded(next), left);
+      else setLoaded(next);
     });
     return () => {
       current = false;
+      clearTimeout(expiry);
     };
   }, [businessId, refreshKey, attempt]);
 
   const retry = useCallback(() => {
+    lastGood.current = null; // a failed retry shows the error, not "loading"
     setLoaded(null);
     setAttempt((n) => n + 1);
   }, []);
