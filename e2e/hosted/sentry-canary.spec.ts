@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 
+import { e2eTarget } from '../helpers/target';
 import { expect, test } from '../helpers/test';
 
 /**
@@ -14,7 +15,9 @@ import { expect, test } from '../helpers/test';
  * `statsPeriod=1h`, then filtered by tag `canary=<nonce>` client-side, so correctness never depends
  * on the server honouring `query`.
  * Needs SENTRY_API_READ_TOKEN (event:read only), SENTRY_ORG, SENTRY_PROJECT, SENTRY_URL; missing →
- * the test fails (never skips). Nothing from the Sentry response is printed.
+ * the test fails (never skips) on dev. Nothing from the Sentry response is printed.
+ * 01c AC-12: the canary runs on dev only; on any other E2E_TARGET (staging full runs) it is skipped with its
+ * reason, before any Sentry variable is read.
  */
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
 
@@ -68,6 +71,7 @@ const notAsDigits = (n: string) => new RegExp(`(?<!\\d)${n}(?!\\d)`);
 
 test.describe('Sentry web canary (AC-27)', { tag: '@hosted-only' }, () => {
   test('the dev build sends a scrubbed canary event to Sentry', async ({ page, secrets }) => {
+    test.skip(e2eTarget() !== 'dev', 'Sentry canary runs on dev only (01c AC-12): other targets have no dev DSN');
     test.setTimeout(7 * 60_000);
     sentryEnv(); // fail fast, before opening the app
     const p = plantedValues();
