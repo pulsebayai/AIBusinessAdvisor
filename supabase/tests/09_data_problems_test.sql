@@ -101,7 +101,7 @@ select is(pg_temp.after($$update app.replica_state set last_status = 'untrusted'
 select is(pg_temp.scale_company(1, 480), 'large1', 'setup: a company of 24,000 vouchers');
 update cdm.bill set credit_days = null, due_date = null, due_date_origin = 'none' where link_id = '14c00000-0000-4000-8000-000000000001';
 update cdm.ledger set is_bill_wise = false, opening_balance = -90000000 where link_id = '14c00000-0000-4000-8000-000000000001' and name like 'Eshan%';
-select metrics.refresh_link('14c00000-0000-4000-8000-000000000001');
+do $$ begin perform metrics.refresh_link('14c00000-0000-4000-8000-000000000001'); end $$;
 create temp table ms (k text, v numeric);
 grant select, insert on ms to authenticated;
 do $$
