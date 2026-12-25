@@ -244,7 +244,7 @@ describe('today_checks is called after a fresh or stale header, with the header 
     expect(callsTo('today_header')).toHaveLength(1);
     expect(callsTo('today_checks')).toEqual([['today_checks', { p_business_id: NEXA_ID }]]);
     expect(client.rpc.mock.calls[0][0]).toBe('today_header');
-    expect(client.rpc.mock.calls.map((c) => c[0])).toEqual(['today_header', 'today_checks', 'health_vitals', 'health_score']);
+    expect(client.rpc.mock.calls.map((c) => c[0])).toEqual(['today_header', 'today_checks', 'health_vitals', 'health_score', 'actions']);
     expect(client.from).not.toHaveBeenCalled();
     expect(client.schema).not.toHaveBeenCalled();
   });

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { useState, type Ref } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 
 import { useReducedMotion } from './a11y';
 import { Text } from './Text';
@@ -14,6 +14,8 @@ export type ButtonProps = {
   disabled?: boolean;
   /** Spoken name when it differs from the visible label. */
   accessibilityLabel?: string;
+  /** The pressable's host element, e.g. to move focus back to it. */
+  ref?: Ref<HostInstance>;
 };
 
 /** Full-width button, height ≥ 48 (ui-reference "Buttons"). */
@@ -24,6 +26,7 @@ export function Button({
   loading = false,
   disabled = false,
   accessibilityLabel,
+  ref,
 }: ButtonProps) {
   const [focused, setFocused] = useState(false);
   // A11Y-8: with reduce motion on, the label alone (e.g. "Sending…") shows progress; no spinner.
@@ -32,6 +35,7 @@ export function Button({
   const primary = variant === 'primary';
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: inactive, busy: loading }}
