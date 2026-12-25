@@ -72,3 +72,12 @@ All 24 ACs map to tests in spec §Test strategy and are green; the full suite is
 - Checked: M1 on a scratch Postgres 16 (spec §Scratch test). Found and corrected: the 1% minimum would have silenced the margin card (C1).
 - Agreed with step 7: 06 owns actions, All tasks and All insights; step 7 may take the schema lock for one migration first; 04b adds the menu.
 - State: approved. Next: tester, step 1.
+
+#### tester · step 1 tests (AC-21) · 2026-12-25
+- Read: plan (Interfaces, Step 1), spec (AC-21, Rules), design/r1-actions.yaml, design/m1-action_rules.sql; modelled on tests/scripts/health-definitions.test.ts and build-health.mjs.
+- Produced: `tests/scripts/action-definitions.test.ts`, 126 tests (commit: this one, `test:` step 1).
+- Red run: 125 fail, 1 pass. Expected reasons only: `ENOENT packages/metrics/r1-actions.yaml` (file tests) and `Cannot find module scripts/metrics/build-actions.mjs` (generator tests; each rejection first requires the unedited design text to parse). The 1 green is the harness control for the text-number check (green before code by design; it proves that check catches 15 kinds of mismatch).
+- Proof the tests can pass: an uncommitted throwaway generator plus the YAML copy and a `--lock` file gave 126/126; all three removed.
+- Builder must follow (resolved ambiguities): "empty text" = the whole YAML empty/blank **and** any of the 11 plain-language texts empty, blank or null; `min_amount_pct` 0 is rejected (positive, although M1 allows >= 0); medium equal to high is accepted; `02-29`, `12-31` and an empty holiday list are accepted; holidays not a list throw; a holiday that is a number, `1-26`, `01/26`, `26-01`, `2027-01-26`, `''`, `02-30`, `04-31`, month 00/13, day 00 or a repeat throws with `invalid holiday`; `--check` with no file exits 1; renderSql writes exactly 3 statements (update with `version <> N`, method insert, certification insert), no delete; holidays ride in `definition`, so a changed holiday needs a new version.
+- Also pinned: rule codes equal M1's `metrics.action_rule` labels; every `{limits,x}`/`{weights,x}` M1 reads is in the file and vice versa.
+- Next: builder, step 1 (copy YAML, write build-actions.mjs, `--lock`).
