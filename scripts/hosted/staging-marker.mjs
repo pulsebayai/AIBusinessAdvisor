@@ -84,11 +84,12 @@ export function check(env, exec) {
   }
 }
 
-/** Real exec: spawnSync with extra environment variables; output captured, never inherited. */
+/** Real exec: inherited PG* variables dropped (PGSERVICE would override the host), only ours reach psql; output captured. */
 export function spawnExec(cmd, args, opts = {}) {
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PG/.test(k)));
   const res = spawnSync(cmd, args, {
     encoding: 'utf8',
-    env: { ...process.env, ...(opts.env ?? {}) },
+    env: { ...base, ...(opts.env ?? {}) },
     input: opts.input ?? '',
     maxBuffer: 16 * 1024 * 1024,
   });

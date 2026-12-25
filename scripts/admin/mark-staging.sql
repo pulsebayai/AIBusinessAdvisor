@@ -24,8 +24,9 @@ select case
                         where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')) then 'other'
   when (select count(*) from pg_namespace where nspname in ('app', 'cdm', 'metrics', 'src_tally')) = 4 then 'advisor'
   when exists (select from pg_namespace where nspname in ('app', 'cdm', 'metrics', 'src_tally')) then 'other'
-  when to_regclass('auth.users') is not null
-       and (xpath('/row/found/text()', query_to_xml('select exists (select from auth.users) as found', false, true, '')))[1]::text = 'true' then 'other'
+  when exists (select from unnest(array['auth.users', 'storage.buckets', 'cron.job']) t
+                where to_regclass(t) is not null
+                  and (xpath('/row/found/text()', query_to_xml(format('select exists (select from %s) as found', t), false, true, '')))[1]::text = 'true') then 'other'
   else 'fresh' end
   );
   if kind is distinct from 'fresh' then
