@@ -193,6 +193,26 @@ isOneToOne: false
       referencedColumns: ["version"]
     }
                   ]
+                },"health_feedback": {
+                  Row: {
+                    "answer": string,"answered_at": string,"as_of_date": string,"business_id": string,"link_id": string,"method_version": number,"rating": Database["metrics"]['Enums']["health_rating"],"user_id": string,"vital": Database["metrics"]['Enums']["health_vital"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answer": string,"answered_at"?: string,"as_of_date": string,"business_id": string,"link_id": string,"method_version": number,"rating": Database["metrics"]['Enums']["health_rating"],"user_id": string,"vital": Database["metrics"]['Enums']["health_vital"]
+                  }
+                  Update: {
+                    "answer"?: string,"answered_at"?: string,"as_of_date"?: string,"business_id"?: string,"link_id"?: string,"method_version"?: number,"rating"?: Database["metrics"]['Enums']["health_rating"],"user_id"?: string,"vital"?: Database["metrics"]['Enums']["health_vital"]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "health_feedback_method_version_fkey"
+      columns: ["method_version"]
+isOneToOne: false
+      referencedRelation: "health_method"
+      referencedColumns: ["version"]
+    }
+                  ]
                 },"health_method": {
                   Row: {
                     "definition": NonNullable<Json>,"definition_sha": string,"is_current": boolean,"version": number
@@ -403,6 +423,9 @@ isOneToOne: false
 "give_consent":
 { Args: { "p_business_id": string,"p_version": string }; Returns: string
                            },
+"health_detail":
+{ Args: { "p_business_id": string,"p_vital": Database["metrics"]['Enums']["health_vital"] }; Returns: Json
+                           },
 "health_ranges":
 { Args: { "p_business_id": string }; Returns: {
               "basis_note": string,"confidence": string,"high": number,"low": number,"source": string,"source_period": string,"unit": string,"vital": string
@@ -462,10 +485,16 @@ isOneToOne: false
 "run_refresh":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"save_health_feedback":
+{ Args: { "p_answer": string,"p_business_id": string,"p_rating": Database["metrics"]['Enums']["health_rating"],"p_vital": Database["metrics"]['Enums']["health_vital"] }; Returns: undefined
+                           },
 "score_vitals":
 { Args: { "p_def": Json,"p_ratings": (Database["metrics"]['Enums']["health_rating"])[] }; Returns: {
               "band": string,"rated": number,"score": number
             }[]
+                           },
+"set_business_type":
+{ Args: { "p_business_id": string,"p_type": "distributor"|"retailer"|"distributor_retailer" }; Returns: undefined
                            },
 "states_seen":
 { Args: { "p_states": (string)[] }; Returns: string

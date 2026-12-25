@@ -4,8 +4,9 @@
  * (PR-A)"); toHealth has its own tests (packages/shared/src/health.test.ts).
  *
  * Contract (plan-05b, literal): `HealthSection({ health })`; `whyText(why)` in `healthText.ts` gives the spec's sentence;
- * amounts through formatRupees (short form), percentages whole, margin one decimal, days whole. In PR-A the tiles are
- * not buttons (the vital page comes in PR-C); "How this is worked out" is the section's only button.
+ * amounts through formatRupees (short form), percentages whole, margin one decimal, days whole. From PR-C each tile is
+ * a button with the same full label that opens /health/<vital> (also when not rated; plan-05b "Interfaces (PR-C)"),
+ * beside "How this is worked out".
  * Choices where the spec is silent (tester, 2026-12-25):
  * - each tile is read out as one item whose label starts with the vital's name and holds its rating, figure and reason;
  * - a rating chip carries a glyph hidden from screen readers, a different one per rating (shape, not colour alone);
@@ -16,9 +17,16 @@
  */
 import type { Health } from '@aiba/shared';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { Platform } from 'react-native';
 
 import { HealthSection } from './HealthSection';
 import { whyText } from './healthText';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn(), replace: jest.fn() } }));
+const nav = router as unknown as { push: jest.Mock; navigate: jest.Mock; replace: jest.Mock };
+/** The addresses opened by push or navigate (either is fine; replace would lose the way back). */
+const opened = () => [...nav.push.mock.calls, ...nav.navigate.mock.calls].map((c) => c[0]);
 
 const as = (x: unknown) => x as Health;
 type V = Health['vitals'][number];
@@ -210,11 +218,49 @@ describe('HealthSection: the tiles (AC-1, 8, 17)', () => {
     expect(screen.queryByText(/\bgood\b/i)).toBeNull();
   });
 
-  it('tiles are not buttons yet: the only button is "How this is worked out"', async () => {
+  it('tiles are buttons (PR-C): four tiles with their full label, and "How this is worked out"', async () => {
     await render(<HealthSection health={FAIR} />);
-    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getAllByRole('button')).toHaveLength(5);
     expect(screen.getByRole('button', { name: HOW })).toBeOnTheScreen();
-    for (const name of ['Cash', 'Margin', 'Collections', 'Stock']) expect(tile(name).props.accessibilityRole).not.toBe('button');
+    // The one item read out for each tile is the button itself.
+    for (const name of ['Cash', 'Margin', 'Collections', 'Stock']) {
+      expect(screen.getByRole('button', { name: new RegExp(`^${name}\\b`) })).toBe(tile(name));
+    }
+    const cash = screen.getByRole('button', { name: /^Cash\b/ });
+    expect(cash.props.accessibilityLabel).toContain('Act now');
+    expect(cash.props.accessibilityLabel).toContain('₹47.7L');
+    expect(cash.props.accessibilityLabel).toContain(CASH_ACT);
+    expect(screen.getByRole('button', { name: /^Collections\b/ }).props.accessibilityLabel).toContain(COLL_LINE);
+  });
+
+  it.each([
+    ['Cash', '/health/cash'],
+    ['Margin', '/health/margin'],
+    ['Collections', '/health/collections'],
+    ['Stock', '/health/stock'],
+  ])('pressing the %s tile opens %s', async (name, href) => {
+    jest.clearAllMocks();
+    await render(<HealthSection health={FAIR} />);
+    await fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${name}\\b`) }));
+    expect(opened()).toEqual([href]);
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  it('a tile whose vital has an open card shows "On your list" and reads it out last (06b D4)', async () => {
+    await render(<HealthSection health={FAIR} listLines={{ cash: 'On your list, due Thu' }} />);
+    expect(screen.getByText('On your list, due Thu')).toBeOnTheScreen();
+    expect(label('Cash')).toMatch(/On your list, due Thu$/);
+    expect(label('Stock')).not.toMatch(/On your list/);
+  });
+
+  it('a tile that is not rated is a button too, with its reason in the label, and opens its page', async () => {
+    jest.clearAllMocks();
+    const h = as({ ...FAIR, vitals: [CASH_OK, MARGIN_STEADY, COLL_OK, notRated('stock', 'being_checked')], score: { value: 100, band: 'healthy', previous: null }, rated: 3 });
+    await render(<HealthSection health={h} />);
+    const stock = screen.getByRole('button', { name: /^Stock\b/ });
+    expect(stock.props.accessibilityLabel).toContain('Being checked against Tally');
+    await fireEvent.press(stock);
+    expect(opened()).toEqual(['/health/stock']);
   });
 });
 
@@ -305,5 +351,22 @@ describe('cash short of bills (review): two amounts that read the same short for
     await render(<HealthSection health={withScore({ vitals: [cash, MARGIN_STEADY, COLL_WATCH, STOCK_OK] })} />);
     expect(within(tile('Cash')).getByText(SAME_SHORT)).toBeOnTheScreen();
     expect(label('Cash')).toContain(SAME_SHORT);
+  });
+});
+
+// ---------------------------------------------------------------- review fix I (PR-C, tester, 2026-12-25)
+
+describe('tile label on Android (review fix I)', () => {
+  // On the web the tile's name becomes its visible words in visible order (axe label-content-name-mismatch; proved by
+  // e2e/a11y-health.spec.ts). On Android the spoken label stays as it is: the exact rupee amount, in sentences.
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('keeps the exact rupee amount and the full sentences', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(<HealthSection health={FAIR} />);
+    expect(label('Cash')).toBe(`Cash: Act now. ₹47,73,350. From your books. ${CASH_ACT}`);
+    expect(label('Margin')).toBe(`Margin: Healthy. 9.2%. ${MARGIN_LINE}`);
   });
 });

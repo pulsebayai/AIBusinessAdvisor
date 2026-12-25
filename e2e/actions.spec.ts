@@ -77,7 +77,7 @@ test.describe('action cards on Today', () => {
     expect(ctl.tapBodies).toHaveLength(1);
     expect(ctl.tapBodies[0]).toMatchObject({ p_action_id: SUPPLIER.id, p_tap: 'done' });
     expect((ctl.tapBodies[0] as Record<string, unknown>).p_reason ?? null).toBeNull();
-    await expect(page.getByLabel(/^Cash\b/)).toHaveAttribute('aria-label', /Act now/); // no rating changes
+    await expect(page.getByRole('button', { name: /^Cash\b/ })).toHaveAccessibleName(/Act now/); // no rating changes
     await expect(page).toHaveURL(/\/$/);
   });
 

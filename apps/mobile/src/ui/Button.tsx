@@ -1,5 +1,5 @@
 import { useState, type Ref } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 
 import { useReducedMotion } from './a11y';
 import { Text } from './Text';
@@ -14,6 +14,10 @@ export type ButtonProps = {
   disabled?: boolean;
   /** Spoken name when it differs from the visible label. */
   accessibilityLabel?: string;
+  /** A choice among buttons: the current one (selected; `aria-pressed` on the web). */
+  selected?: boolean;
+  /** Opens or closes something below it (`aria-expanded` on the web). */
+  expanded?: boolean;
   /** The pressable's host element, e.g. to move focus back to it. */
   ref?: Ref<HostInstance>;
 };
@@ -26,6 +30,8 @@ export function Button({
   loading = false,
   disabled = false,
   accessibilityLabel,
+  selected,
+  expanded,
   ref,
 }: ButtonProps) {
   const [focused, setFocused] = useState(false);
@@ -33,12 +39,21 @@ export function Button({
   const reducedMotion = useReducedMotion();
   const inactive = disabled || loading;
   const primary = variant === 'primary';
+  // react-native-web ignores accessibilityState, so the web gets the ARIA attributes too.
+  const web: object =
+    Platform.OS === 'web'
+      ? {
+          ...(selected === undefined ? {} : { 'aria-pressed': selected }),
+          ...(expanded === undefined ? {} : { 'aria-expanded': expanded }),
+        }
+      : {};
   return (
     <Pressable
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: inactive, busy: loading }}
+      accessibilityState={{ disabled: inactive, busy: loading, selected, expanded }}
+      {...web}
       disabled={inactive}
       onPress={() => {
         if (!inactive) onPress();
