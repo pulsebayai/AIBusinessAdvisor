@@ -1,6 +1,6 @@
 /**
  * 04b step 8 (A1-2): Today leads to Data connection. "Check your Tally connection" when nothing has synced yet, or when
- * consent or the link is missing; otherwise "Data details". No extra request.
+ * consent or the link is missing, and the same words otherwise. No extra request.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -48,11 +48,11 @@ it.each([
   ['not_synced', 'none', 'no_consent', CHECK],
   ['fresh', 'none', 'no_consent', CHECK],
   ['fresh', 'none', 'no_link', CHECK],
-  ['fresh', 'passed', null, 'Data details'],
-  ['stale', 'being_checked', 'too_old', 'Data details'],
+  ['fresh', 'passed', null, CHECK],
+  ['stale', 'being_checked', 'too_old', CHECK],
 ])('%s / %s / %s → "%s"', async (freshness, checks_status, reason, label) => {
   await open(freshness, { checks_status, reason });
-  for (const l of [CHECK, 'Data details']) expect(screen.queryAllByRole('button', { name: l })).toHaveLength(l === label ? 1 : 0);
+  expect(screen.getAllByRole('button', { name: label })).toHaveLength(1);
   await fireEvent.press(screen.getByRole('button', { name: label }));
   expect(push.mock.calls).toEqual([['/data-connection']]);
   expect(rpc.mock.calls.map((c) => c[0])).toEqual(freshness === 'not_synced' ? ['today_header'] : ['today_header', 'today_checks']);
