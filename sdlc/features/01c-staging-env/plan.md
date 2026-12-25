@@ -9,10 +9,10 @@ Spec: ./spec.md · Status: approved (Raja, 2026-12-25, default recommendations) 
 None.
 
 ## Steps
-- [ ] 1. SQL scripts (AC-1 to AC-6). Proof: `08_release_scripts_test.sql` and all `05_*` files.
-- [ ] 2. Target guards (AC-7 to AC-11). Proof: the named Jest files.
-- [ ] 3. Workflows (AC-12, AC-13). Proof: `workflows.test.ts`.
-- [ ] 4. Release script (AC-14 to AC-17). Proof: `release-migrate.test.ts`.
+- [x] 1. SQL scripts (AC-1 to AC-6). Proof: `08_release_scripts_test.sql` and all `05_*` files.
+- [x] 2. Target guards (AC-7 to AC-11). Proof: the named Jest files.
+- [x] 3. Workflows (AC-12, AC-13). Proof: `workflows.test.ts`.
+- [x] 4. Release script (AC-14 to AC-17). Proof: `release-migrate.test.ts`.
 - [ ] 5. README, full suite, review, PR.
 - [ ] 6. PR 2: Android app builds (`staging`, `production` profiles, `check-eas-env` per target, `app` job in deploy-staging). Merge after the EAS quota resets.
 - [ ] 7. After Raja creates staging: first deploy, full run green, evidence stored.
@@ -64,3 +64,16 @@ None.
 - Open / untested: nothing ran against a hosted project (staging does not exist yet); `npm run test:hosted` under `E2E_TARGET=staging` may hold dev-only expectations (found at the first staging full run, step 7); `migrate.mjs` real Supabase CLI push and the history query untested against a real DB; hidden prompt checked in a Linux pty (no echo), not on macOS.
 - Next: orchestrator full suite, then step 5 (review, PR).
 
+#### reviewer · steps 1–5 · 2026-12-25
+- Verdict: no path found from a staging run to an advisor-core production database; the two readers cannot see each other's companies.
+- I-1 (Important) `migrate.mjs --target prod` accepted any non-dev, unmarked project, including the Tally sync DB. Fixed: `project-kind.sql` (AC-16).
+- I-2 (Important) `mark-staging.sql` could mark any project without `app`/`src_tally`. Fixed: same query (AC-6).
+- N-1 hosted tests ran after a failed guard or marker. Fixed (step ids and condition). N-2 staging purge from a terminal with production values. Fixed: Actions only (AC-10). N-3 two concurrent reader scripts could miss each other's list. Fixed: table lock (AC-3).
+- N-4 open: nothing stops the production reader's connection string being put in dev's Vault. Needs a check in `src_tally.source_dsn()`, so a migration (schema lock: 05). Follow-up.
+- N-5 accepted: the staging ref can appear in public Actions logs (workflow `env:`), as dev's does. It is not a secret (the app's API URL contains it); it still stays out of the repo.
+- N-6 `_template.md` note now says Maestro is proposed 01d (its table row keeps "not run (01c)", which an existing test asserts). N-7 README: check that no staging run is in progress before a terminal migration.
+
+#### orchestrator · review fixes · 2026-12-25
+- Written in the main session, not by the role agents (small, specified by the review), in separate `test:` and `build:` commits; new Jest tests seen failing first (15). The 08 changes were first run after the code, so not seen red.
+- `origin/main` (04b PR-A, 07 PR-A, 01b A19 and A20) merged into the branch, no conflicts.
+- Next: PR 1; then step 6 (waits for the EAS quota and the web thread's `app.json` lines) and step 7 (waits for Raja's staging project).
