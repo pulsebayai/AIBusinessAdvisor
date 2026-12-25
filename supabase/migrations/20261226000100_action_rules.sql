@@ -142,7 +142,7 @@ language sql stable security definer set jit = off set search_path = '' as $$
            'version', a.version)) filter (where a.status = 'ok'), '{}'::jsonb) as j, max(a.as_of_date) as as_of, min(a.source_as_of) as src from a),
   j as (select x.* from d cross join vj cross join aj cross join lateral metrics.judge_actions(d.definition, vj.j, aj.j) x),
   bad as (select distinct on (n.rule) n.rule, coalesce(a.reason, a.status, 'not_certified') as reason from need n left join a on a.code = n.code
-           where a.status is distinct from 'ok' order by n.rule, a.status, a.reason)
+           where a.status is distinct from 'ok' order by n.rule, array_position(array['not_certified','no_data','being_checked','pending','off','no_value'], coalesce(a.status, 'not_certified')), a.reason)
   select j.rule, j.vital, case when o.ok then j.state else 'unknown' end,
          case when not o.ok then 'not_certified' when j.state = 'unknown' then coalesce(bad.reason, v.reason, v.status, 'hidden') end,
          case when o.ok then j.rating end, case when o.ok then j.amount end, case when o.ok then j.amount_soon end, j.kind, j.confidence,
@@ -365,7 +365,7 @@ begin
               and (s.link_id is null or (s.run_id, s.planned_on, s.method_version) is distinct from (c.run_id, v_today, m.version)
                    or (s.some_hidden and extract(minute from clock_timestamp())::int % 10 = 0
                        and s.seen is distinct from (select metrics.states_seen(array_agg(x.rule || ':' || x.state)) from metrics.action_answer(l.business_id) x)))
-            order by s.planned_at nulls first loop
+            order by random() loop   -- so a business that fails slowly every minute cannot keep the others waiting
     exit when clock_timestamp() - v_start > interval '5 seconds';
     begin
       perform metrics.plan_actions(v.link_id, v.run_id, v_today);
