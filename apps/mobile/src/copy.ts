@@ -311,11 +311,16 @@ export const copy = {
     loadFailed: "We couldn't load this. Try again.",
     saveFailed: "We couldn't confirm that. Try again.",
     textUpdated: 'The text was updated. Please read it again.',
+    codeTitle: 'Confirm it is you',
+    codeSent: (email: string) =>
+      `We sent a 6-digit code to ${email}. Enter it to agree. It can take a minute to arrive. Check your spam folder too.`,
     buttons: {
       read: 'Read and decide',
       giveAgain: 'Give consent again',
       agree: 'I agree, start copying',
       notNow: 'Not now',
+      confirmAgree: 'Confirm and agree',
+      goBack: 'Go back',
       withdraw: 'Withdraw consent',
       keep: 'Keep my data',
       confirmWithdraw: 'Withdraw and delete',

@@ -45,7 +45,7 @@ Button: **I agree, start copying** · Second button: **Not now**
 ## Facts still to confirm before use
 - The contact address comes from the app build, not from the stored text. Before the reviewed version is published, write the final address into the wording itself, so that what an owner agreed to never depends on a build.
 - How many days backups are kept. It depends on the production database plan, and the final text must state it.
-- `{contact}`: a monitored address, chosen by Raja. It is a setting, not stored in this public repository.
+- `{contact}`: chosen by Raja on 2026-12-25; a setting, not stored in this public repository. The reviewed wording holds the final address itself. Changing it later means a new version of the wording by a migration. Earlier agreements stay on record with their version, so the old address must keep working or forward. Question for the lawyer: must existing owners be told of a new address, or agree again?
 - "Our own staff" and "do not share": Raja must confirm that these are true of the company, not only of the software.
 - Claude's access (Raja's decision, 2026-12-25: production stays in an organisation that Claude is connected to). Confirm before use: which Anthropic plan and terms apply, how long Anthropic keeps what Claude reads, whether it may be used for training, and where it is handled. "May be handled outside India" is a cautious assumption, not a checked fact.
 - The connector's own list of what it sends is not in this repository. We checked only what we copy from its database. What it collects may be wider, so this text may need to say more.

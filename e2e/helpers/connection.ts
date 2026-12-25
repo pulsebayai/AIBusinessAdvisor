@@ -12,26 +12,47 @@ import { BUSINESS, createUser, isLocalSupabase } from './users';
  * - `routeConnection` answers every call of the two screens for the fixture owner, for any target.
  */
 
-/** A linked sample business without consent for a new user. Local stack only. */
-export async function localBusiness(email: string, name: string): Promise<void> {
+/** Runs SQL on the local stack only; `vars` reach it as psql variables. */
+function localSql(what: string, input: string, vars: Record<string, string>): void {
   const db = process.env.DB_URL ?? '';
   if (!isLocalSupabase() || !['127.0.0.1', 'localhost'].includes(db && new URL(db).hostname)) {
-    throw new Error('localBusiness needs the local stack: export `supabase status -o env` (DB_URL).');
+    throw new Error(`${what} needs the local stack: export \`supabase status -o env\` (DB_URL).`);
   }
-  const owner = await createUser(email);
   const { hostname, port, username, password, pathname } = new URL(db);
-  const res = spawnSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', `owner=${owner}`, '-v', `name=${name}`, '-f', '-'], {
+  const args = Object.entries(vars).flatMap(([k, v]) => ['-v', `${k}=${v}`]);
+  const res = spawnSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', ...args, '-f', '-'], {
     encoding: 'utf8',
     env: { ...process.env, PGHOST: hostname, PGPORT: port, PGUSER: username, PGPASSWORD: password, PGDATABASE: pathname.slice(1) },
-    input: `begin;
+    input,
+  });
+  if (res.status !== 0) throw new Error(`${what}: psql failed (${res.status ?? res.error?.name})`);
+}
+
+/** A linked sample business without consent for a new user. Local stack only. */
+export async function localBusiness(email: string, name: string): Promise<void> {
+  const owner = await createUser(email);
+  localSql(
+    'localBusiness',
+    `begin;
       insert into app.business (name, sector, business_type, state_code, is_sample)
         values (:'name', 'electronics', 'retailer', 'KA', true) returning id as business \\gset
       insert into app.membership (business_id, user_id, role) values (:'business', :'owner', 'owner');
       insert into app.source_link (business_id, source_system, source_company_id, sector)
         values (:'business', 'tally', gen_random_uuid(), 'electronics');
       commit;`,
-  });
-  if (res.status !== 0) throw new Error(`localBusiness: psql failed (${res.status ?? res.error?.name})`);
+    { owner, name },
+  );
+}
+
+/** Makes every sign-in and emailed code of this user an hour old (04b A2); the next token refresh carries that time. Local stack only. */
+export function ageSignIns(email: string): void {
+  localSql(
+    'ageSignIns',
+    `update auth.mfa_amr_claims c set created_at = c.created_at - interval '1 hour', updated_at = c.updated_at - interval '1 hour'
+       from auth.sessions s join auth.users u on u.id = s.user_id where s.id = c.session_id and u.email = :'email';
+     update auth.users set recovery_sent_at = recovery_sent_at - interval '1 hour' where email = :'email';`,
+    { email },
+  );
 }
 
 export type Answers = {

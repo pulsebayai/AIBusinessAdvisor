@@ -1,5 +1,5 @@
 # Architecture: AI Business Advisor
-Status: approved · Updated: 2026-12-25 (06a action cards, architecture lock)
+Status: approved · Updated: 2026-12-25 (04b A2 fresh code before consent, architecture lock)
 
 ## Stack
 - **Mobile app:** Expo (React Native) + TypeScript, Expo Router. Reason: Android + iOS, native push with action buttons (FR-141), which iOS web push does not offer.
@@ -124,3 +124,4 @@ Release sign-off: Raja · Evidence retention: 1 year · Regulated data never in 
 | 2026-12-25 | 06a: card amounts are worked out at each read and follow the metrics' certification rule; the stored record is only for tracing | A figure that stops being trusted takes its card's amount with it at once | 06a |
 | 2026-12-25 | 06a: the owner's taps are written only by `metrics.tap_action` (owner role and open consent checked in the database, each tap an event with who and when) | One audited way in; the tables stay closed to API roles | 06a |
 | 2026-12-25 | 06a: at most 3 cards take a place from Monday to Saturday, chosen on the first working day with readable figures; finishing one early brings no other | Short beats complete. Cost: a new Act now problem can wait until Monday; the health rating shows it at once | 06a |
+| 2026-12-25 | 04b A2 (Raja): `metrics.give_consent` needs an emailed code entered in the last 10 minutes (newest `otp` time in the token's `amr` claim), else `AIB56`; withdrawing needs none | An unlocked phone or an open browser must not be enough to agree in the owner's name; the app only asks when the server says so. Limit: someone who also reads the owner's email can still agree | 04b |

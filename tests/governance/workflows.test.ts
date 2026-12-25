@@ -842,6 +842,7 @@ describe('A19: deploy-dev web job publishes the web build of the dev app', () =>
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '${{ vars.SUPABASE_PUBLISHABLE_KEY }}',
       EXPO_PUBLIC_APP_ENV: 'dev',
       EXPO_PUBLIC_SENTRY_DSN: '${{ vars.SENTRY_DSN }}',
+      EXPO_PUBLIC_SUPPORT_CONTACT: '${{ vars.SUPPORT_CONTACT }}',
     });
     const secrets = [...JSON.stringify(web()).matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]);
     expect(secrets).toEqual(['EXPO_TOKEN']);

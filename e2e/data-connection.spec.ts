@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-import { CUSTOMERS, NO_CONSENT, localBusiness, routeConnection, withProblem } from './helpers/connection';
+import { ageSignIns, CUSTOMERS, NO_CONSENT, localBusiness, routeConnection, withProblem } from './helpers/connection';
+import { seenIds, waitForOtp } from './helpers/mailpit';
 import { expect, test } from './helpers/test';
 import { BUSINESS, STATE, editSession, mintSession, uniqueEmail, type StorageState } from './helpers/users';
 
@@ -50,6 +51,49 @@ test('@local-only an owner agrees, withdraws and agrees again, against the real 
   await button('Give consent again').click();
   await button('I agree, start copying').click();
   await expect(page.getByText(/^You agreed on /)).toBeVisible();
+  await context.close();
+});
+
+test('@local-only A2: an old sign-in needs a fresh emailed code before agreeing; withdrawing does not', async ({ browser, baseURL, secrets }) => {
+  const email = uniqueEmail('fresh');
+  secrets.add(email);
+  await localBusiness(email, `Fresh Code Test ${email.split('@')[0].slice(-8)}`);
+  const session = await mintSession(email);
+  ageSignIns(email);
+  // An expired access token makes the app refresh at start, and the new token keeps the old sign-in time.
+  const old = { ...session, expires_at: Math.floor(Date.now() / 1000) - 10 };
+  const state = editSession(JSON.parse(readFileSync(STATE.owner, 'utf8')) as Exclude<StorageState, undefined>, () => old);
+  const context = await browser.newContext({ storageState: state, baseURL });
+  const page = await context.newPage();
+  const button = (label: string) => page.getByRole('button', { name: label, exact: true });
+  const title = (t: string) => page.getByRole('heading', { name: t, exact: true });
+  const user = () =>
+    page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)) ?? '';
+      return (JSON.parse(localStorage.getItem(key) ?? '{}') as { user?: { id?: string } }).user?.id;
+    });
+
+  await page.goto('/consent');
+  const seen = await seenIds(email);
+  const before = await user();
+  expect(before).toBeTruthy();
+  await button('I agree, start copying').click();
+  await expect(title('Confirm it is you')).toBeVisible();
+  const code = await waitForOtp(email, seen);
+  secrets.add(code);
+
+  await page.getByLabel('6-digit code').fill(code === '000000' ? '000001' : '000000');
+  await button('Confirm and agree').click();
+  await expect(page.getByText('Code is wrong or expired. Request a new one.')).toBeVisible();
+  await page.getByLabel('6-digit code').fill(code);
+  await button('Confirm and agree').click();
+  await expect(page.getByText('Thank you. The first copy usually takes a few minutes.')).toBeVisible();
+  expect(await user()).toBe(before);
+
+  ageSignIns(email);
+  await button('Withdraw consent').click();
+  await button('Withdraw and delete').click();
+  await expect(title('Deleting our copy')).toBeVisible();
   await context.close();
 });
 
