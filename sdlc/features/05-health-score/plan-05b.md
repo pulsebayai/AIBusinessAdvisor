@@ -62,7 +62,7 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - [x] 3. Browser tests, all commands, reviewer, PR-A.
 - [x] 4. PR-B: tests first (AC-10, 13 to 15, 18), then the migration.
 - [x] 5. PR-C: page, feedback, business type (AC-9 to AC-14, 17).
-- [ ] 6. Live on dev with the sample company; TalkBack check with Raja; then close 05.
+- [ ] 6. Live on dev with the sample company; TalkBack check with Raja; then close 05. (Live on dev and regression green, 2026-12-25; TalkBack check open.)
 
 ## Risks
 - **The section arrives after the header.** The empty box stays until the first health answer, so existing tests hold and nothing blocks; the change is announced politely.
@@ -203,3 +203,12 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - Orchestrator, small change made directly after the browser run (one code file, two 05b browser test files, separate commits): the web tile name, see Deviations.
 - Proof: 28 browser tests (health, a11y-health) passed on the web build with stubbed answers; axe finds nothing on Today or the vital page.
 - Next: migration when the schema lock arrives: number it, generate types, remove the local rpc typing, full suite, pull request.
+
+#### orchestrator · step 6 · 2026-12-25
+- PR #61 merged (c9d8eb1) with main up to date and every check green on that commit; dev deploy run 51777923913 green.
+- First run on Postgres 17 failed one 05b database test: it compared the raw grant text, and Postgres 17 gives the owner one more letter (maintain). The test now compares which roles hold a grant; the table was right.
+- One browser-check job was re-run once: its database could not start (port in use) and no test had run.
+- One 06b browser check (`e2e/actions.spec.ts`) now finds the Cash tile as a button by its visible words, because the web tile has no `aria-label` any more. It still requires "Act now".
+- Dev, read only: the migration is applied, only the owner holds a grant on `health_feedback`, the three functions are open to signed-in users only, the sample company's four ratings and its points (70) are as before.
+- Full dev regression run 51781566909 on 314a60b: green.
+- Next: TalkBack check with Raja on an Android phone, then close 05. Raja has not reviewed spec-05b or plan-05b.
