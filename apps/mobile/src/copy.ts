@@ -92,6 +92,119 @@ export const copy = {
     signOutHelper: "You'll need a new code to sign in again",
   },
 
+  /** 04b spec "Screens" and "Texts for each problem" (as amended by A1). */
+  connection: {
+    rows: {
+      sales_purchases: 'Sales and purchases',
+      cash_bank: 'Cash and bank',
+      money_owed: 'Money owed',
+      overdue: 'Overdue money',
+      stock: 'Stock',
+      profit: 'Profit',
+      expenses: 'Expenses',
+    },
+    /** Icon and word per row state; the word carries the meaning. */
+    states: {
+      on: { icon: '✓', word: 'On', line: 'Checked against Tally.' },
+      partly: { icon: '◐', word: 'Partly on', line: 'Some of these figures are off for now.' },
+      updating: { icon: '◷', word: 'Updating', line: 'New data arrived. This takes about a minute.' },
+      checking: { icon: '◷', word: 'Being checked', line: 'We show these only once they match Tally.' },
+      waiting: {
+        icon: '○',
+        word: 'Waiting for sign-off',
+        line: 'Your data passes. Our accountant still has to sign off these figures.',
+      },
+      none: { icon: '○', word: 'No data yet', line: 'Waiting for your Tally data.' },
+      off: { icon: '○', word: 'Off', line: 'See “What to do next”.' },
+    },
+    /** Checks that do not apply to this business. */
+    notApplicable: {
+      G1_no_credit_sales:
+        'No bill-by-bill credit sales in the last 6 months, so there is nothing overdue to show.',
+      G3_no_stock_items: 'Tally has no stock items for this business.',
+      G4_no_stock_items: 'Tally has no stock items for this business.',
+      G4_no_recent_sales: 'No sales in the last 90 days.',
+    } as Record<string, string>,
+    duplicates: (n: number) =>
+      n === 1 ? '1 group of entries looks like duplicates.' : `${n} groups of entries look like duplicates.`,
+    problems: {
+      noCreditPeriod: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some customers have no credit period'
+            : n === 1
+              ? '1 customer has no credit period'
+              : `${n} customers have no credit period`,
+        body: 'Without one we cannot tell when their bills are due, so overdue figures are off.',
+        step: 'In Tally, open the customer’s ledger, set Default Credit Period (for example 30 Days) and save. Their older bills without a due date will get one too, so overdue money can rise.',
+      },
+      noBillTracking: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some customers are not tracked bill by bill'
+            : n === 1
+              ? '1 customer is not tracked bill by bill'
+              : `${n} customers are not tracked bill by bill`,
+        body: 'They owe a large part of your money, so overdue figures would be incomplete.',
+        step: 'Ask us before you change this in Tally.',
+      },
+      negativeStock: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some items show less than zero stock'
+            : n === 1
+              ? '1 item shows less than zero stock'
+              : `${n} items show less than zero stock`,
+        body: 'Usually a purchase was entered late or not at all.',
+        step: 'Check these items in Tally for missing purchase entries.',
+      },
+      costCoverage: {
+        title: (pct: number | null) =>
+          pct === null
+            ? 'Many of your sales are for items without a known cost'
+            : `Only ${pct}% of your sales are for items with a known cost`,
+        body: 'Without the cost we cannot work out your profit.',
+        step: 'In Tally, enter the purchase, or the opening value, for items that have none.',
+      },
+      openingBills: {
+        title: 'Some customers or suppliers had unpaid bills when your books began',
+        body: 'We cannot read those bills yet, so bill figures are off.',
+        step: 'We are working on it. Nothing for you to do.',
+      },
+      stockMethod: {
+        title: 'Some items use units or a costing method we do not support yet',
+        body: 'Stock and profit figures are off until we do.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      areas: {
+        title: 'We could not confirm some figures against Tally yet',
+        body: (areas: string) => `${areas}. We show them only once they match.`,
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      tooOld: {
+        title: (when: string) => `Tally last synced ${when}`,
+        titleUnknown: 'Tally has not synced for more than 48 hours',
+        body: 'We hide figures older than 48 hours.',
+        step: 'Open Tally on the computer that has the connector, and check its internet connection.',
+      },
+      copyFailed: {
+        title: 'We could not copy your data safely',
+        body: 'Your figures are hidden until the copy is right again.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      onItsWay: {
+        title: 'Your data is on its way',
+        body: 'We copy it from Tally and check it before we show any figure.',
+        step: 'Nothing for you to do.',
+      },
+      unknown: {
+        title: 'Some figures are not ready',
+        body: 'We show them only once they are right.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+    },
+  },
+
   errors: {
     /** E1 */
     invalidEmail: 'Enter a valid email, like name@business.com.',
