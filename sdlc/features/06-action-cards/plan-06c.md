@@ -1,0 +1,134 @@
+# Spec and plan: All insights and All tasks (06c)
+Intent: ./intent.md (approved 2026-12-25; decisions 2, 3, 11, 12; "06c") · Status: in use under Raja's standing approval of default recommendations (2026-12-25); the choices are reported to Raja and can be changed · Updated: 2026-12-25
+Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Size: about 6 working days in 3 PRs. **Cut line:** All tasks ships first on its own. All insights can slip without holding anything else.
+
+## Scope
+- **All tasks** (PR-E, no migration): every action 06a's `metrics.actions` returns, grouped by day.
+- **All insights** (PR-F database, PR-G screen): up to 5 watch items and 4 good-news items, judged in SQL from certified figures and ratings that already exist. Plus a short "On your list" block that reuses the cards.
+- **Out:** filters, owners and follow-ups (FR-171/172; assigning is R2, and 06a has no follow-ups). Taps on an insight. History of past weeks. Credit limits and GSTR-2B (R3). Expense rises per ledger. "Accessory"-style item or category news (needs per-subject reads). Hindi.
+
+## Decisions (defaults chosen under the standing approval; reason · cost)
+1. **Insights are judged in the database by a versioned rules file the accountant reviews,** `packages/metrics/r1-insights.yaml`, certified like the cards. Provisional = sample business only. *Reason:* principles 1 and 4. Architecture places rules in SQL or Edge Functions, not in the app. *Cost:* a migration, so the schema lock (05b holds it). A real business sees no insights until the accountant certifies them.
+2. **Good news uses the health method's own limits** (margin +0.5 points, debtor days −15%, stock days −20%), read from the current `health_method` like `classic_dashboard` does. Good news needs its vital to be rated Healthy. *Reason:* 05b's tile then says "Up 0.8 points" and "faster than" in exactly the same cases, so no contradiction is possible. *Cost:* modest improvements get no praise.
+3. **No rupee promise and no new figure.** An item quotes certified figures with their comparison and "Figures to {date}" (principle 5). It never says "free", "save", "gain" or "worth". No record table: the inputs are `metric_snapshot` rows (versioned) plus the method version that `insights` returns. *Reason:* short. Nothing is computed beyond the stored figures. *Cost:* you cannot rebuild which items showed on a past day. Taps on insights are not measured.
+4. **All tasks needs no migration.** `metrics.actions` already returns open, held, done and dismissed actions, plus actions closed in the last 7 days [Certain, `20261226000301_action_rules.sql` lines 381–402]. Period = this Monday–Saturday week, plus anything still live from earlier weeks. *Cost:* no history beyond 7 days after closing (`action_event` is not readable by the app).
+5. **Held cards live in All tasks under "Waiting for a place" and open their "Why?" page.** Today's line "1 more is waiting for a place" links to All tasks. *Reason:* a held card is an action. `readable_action` and `tap_action` already allow `held` [Certain]. *Cost:* 06b's `ActionScreen` sends a type with no open card back to Today. It must also accept `held`, so the tester amends one 06b test (extends it, does not weaken it). spec-06b says "All insights shows them". All insights then only links to them.
+6. **No filters, no cap.** At most 9 insight rows, in the rules file's fixed order, Watch before Good news. Empty sections get one honest line, never "all is well".
+7. **Small bill amounts are not insights.** Only unsold stock appears "below the card line" (intent names it). Overdue customer and supplier bills already sit on the Cash and Collections tiles. Repeating them every week would be noise (principle 3).
+
+8. **Possible duplicate entries stay on Data connection only,** where step 4b shows them. *Reason:* one place per message.
+
+## Items (method version 1; limits [Uncertain], no source, Nexa cannot calibrate them)
+| Code | Kind | Metric(s) via `metric_answer` | Shows when | Text (sketch) |
+|---|---|---|---|---|
+| `supplier_share` | watch | `top_supplier_share_pct` | ≥ 60%, or up ≥ 10 points on its comparison | "73% of your purchases over 90 days came from one supplier, up from 58%." |
+| `customer_share` | watch | `top3_customer_share_pct` | ≥ 60%, or up ≥ 10 points | "Your 3 biggest customers made 63% of sales over 90 days." |
+| `buying_ahead` | watch | `net_purchases_90d`, `net_sales_90d`, `stock_days` | purchases growth − sales growth > 10 points **and** stock days up more than the health stock Watch limit (20%) | "Purchases are up 16% over 90 days and sales 7%, and stock lasts 25% longer. Check whether you are buying ahead of sales." |
+| `expenses_up` | watch | `expenses_mtd` | up > 20% on its comparison, from the 10th of the as-of month | "Running costs this month are ₹X, 25% more than {comparison}." |
+| `unsold_stock` | watch | `stock_unsold_90d`; stock vital rated; card rule `unsold_stock` quiet in `action_answer` | > 0 | "₹3.3L of stock, at cost, has had no sale in 90 days." |
+| `sales_up` | good | `net_sales_90d` | > 10% above comparison (mirror of the sales-fall card) | "Sales over 90 days are up 12% on {comparison}." |
+| `margin_up` | good | `gross_margin_pct_90d`; margin vital Healthy | up > 0.5 points (health limit) | "Gross margin is up 0.8 points on {comparison}." |
+| `collections_faster` | good | `debtor_days`; collections vital Healthy | down > 15% (health limit) | "Customers pay 18% faster than {comparison}." |
+| `stock_faster` | good | `stock_days`; stock vital Healthy | down > 20% (health limit) | "Stock is moving 22% faster than {comparison}." |
+
+**How the items avoid contradicting the rating and the cards:**
+- (a) Good news only for a Healthy vital, using the vital's own limit.
+- (b) A watch item never re-tests a vital's headline measure with a looser limit. `buying_ahead` uses the stock Watch limit itself. `unsold_stock` shows only while its card rule is quiet with readable figures.
+- (c) `sales_up` and the sales-fall card cannot both fire.
+- (d) Any hidden input → the item is `unknown`, never shown. The page then says "Some figures are being checked, so this list may be incomplete."
+
+## Interfaces
+**PR-F migration** (`supabase/migrations/<ts>_insights.sql`, the generated `<ts>_insight_seed.sql`, rollbacks in `supabase/rollbacks/`). The architect writes the exact SQL.
+- Tables `metrics.insight_method` (version, definition jsonb, definition_sha, is_current; checks that every limit is > 0) and `metrics.insight_certification` (as `action_certification`). RLS on, all privileges revoked from API roles, select for `metrics_job` only.
+- `metrics.judge_insights(p_def jsonb, p_health jsonb, p_vit jsonb, p_fig jsonb, p_cards jsonb) returns table (code text, kind text, state text, figures jsonb)`: immutable, invoker, pure. `state` is one of `shows`, `quiet`, `unknown`.
+- `metrics.insight_answer(p_business_id uuid)`: internal definer, `jit = off`, no API grant. It reads figures only from `metric_answer`, ratings only from `vital_answer`, card states only from `action_answer`, and health limits from the current `health_method`. Not certified, or provisional on a business that is not a sample → every row `unknown` with reason `not_certified`.
+- `metrics.insights(p_business_id uuid) returns table (code text, kind text, state text, hidden_reason text, figures jsonb, method_version int, provisional boolean, as_of_date date, source_as_of timestamptz)`: definer. Rows only for owner or accountant with `consent_open`. `quiet` rows are left out. `figures` = `{code: {value, cmp, basis, version}}` for `shows` rows only, never names. EXECUTE to `authenticated` only.
+- Generator `scripts/metrics/build-insights.mjs` (same CLI and lock as `build-health.mjs`), `packages/metrics/{r1-insights.yaml,insights.lock.json}`.
+
+**App.**
+- `packages/shared/src/tasks.ts`: `toTasks(actions: Actions, today) → { groups: { key: 'overdue'|ISODate|'waiting'|'earlier', items: Task[] }[] }`. Groups: Overdue (open, overdue) · each Mon–Sat day of this week that has an item (due that day, any state) · Waiting for a place (held) · Earlier (done, dismissed or closed with a due day before this week). Uses 06b's `toActions` and `weekDays`.
+- `packages/shared/src/insights.ts`: `toInsights(rows) → { watch, good, someHidden, provisional, notCertified } | null`. An unknown code is dropped.
+- `apps/mobile/app/(app)/tasks.tsx` → `features/tasks/TasksScreen.tsx`. `app/(app)/insights.tsx` → `features/insights/{InsightsScreen,useInsights}.tsx`. Both reuse `useActions(…, { names: false })`, `PageHeader`, `FreshnessLine`, `Chip`, `actionText` (title, status, due and hidden texts) and `/action/[type]`.
+
+## Screens
+- **Menu** (`MENU_PAGES`, in PRD order): Classic dashboard · All insights · All tasks · Data connection. Each page is added in the PR that builds it.
+- **All tasks:**
+  - Header "All tasks", "This week, Monday to Saturday", freshness line.
+  - Each group starts with a heading.
+  - A row is a button to "Why?": title · amount (or the hidden reason) · status in words with an icon (Open, due Wed · Overdue since Mon · Done, we check Tally until … · Dismissed: not relevant · Confirmed by Tally · No longer needed · Waiting for a place).
+  - Rows are read-only. The taps stay on the card and the Why page, so there is one audited way in. The accountant sees the same rows.
+  - States: loading, error with Try again, empty ("No actions this week from the figures we could check."). Sales staff get the empty state.
+- **All insights:**
+  - "On your list": open and held cards, one line each, linking to "Why?".
+  - Then "Watch", then "Good news", each with "Figures to {date}".
+  - Empty lines: "Nothing to watch from the figures we could check." · "No good news to report from the figures we could check."
+  - Provisional: "Rules awaiting an accountant's review". Not certified: "Insights appear once an accountant has reviewed the rules."
+- **Accessibility:**
+  - State never shown by colour alone (Watch and Good news chips have words and an icon).
+  - Each row has one spoken label, e.g. "Wednesday 30 December. Collect overdue customer bills. ₹43.7 lakh. Open, due today."
+  - Group headings have the header role. Focus goes to the page title.
+  - No sideways scroll at 320 px and 200% text. Targets are at least 44 px. axe finds nothing serious. TalkBack is checked by hand.
+
+## Acceptance criteria (short)
+- **AC-1 Groups** Given open, overdue, held, answered and recently closed actions, then All tasks groups them as above, in the server's rank order within a day.
+- **AC-2 Tap through** Tapping a row opens "Why?". A held card's page says "Waiting for a place" and offers Done and Dismiss to the owner.
+- **AC-3 Hidden card** Given a card's figure is hidden, its row shows no amount, only the reason.
+- **AC-4 Rules** Each item has a case on each side of its limit. Exactly on the limit does not show. The state equals the tester's hand-worked answer.
+- **AC-5 No contradiction** Given a vital is Watch or Act now, its good news never shows. Given `unsold_stock`'s card rule fires, the watch item does not show.
+- **AC-6 Hidden or uncertified** Any hidden input → `unknown`, no figures. Uncertified or provisional on a business that is not a sample → nothing shows. Revoking takes effect at the next read.
+- **AC-7 No promise** No insight text contains a ₹ gain, save or free wording. Amounts appear only as the quoted certified figure (Jest scan of `copy.insights`).
+- **AC-8 Isolation** Owner and accountant, own business only. Sales staff, non-members and `anon` get no rows or `42501`. API roles have no privilege on the 2 tables or the internal functions. Withdrawn consent → no rows.
+- **AC-9 Definitions** Changing the rules file without a new version fails the unit tests. The seeded method equals the file.
+- **AC-10 Speed** `insights` < 100 ms p95 server-side at Nexa ×20.
+- **AC-11 Every code has a text**, and an unknown one is dropped.
+- **AC-12 Accessibility and privacy** As in the Screens section. No name, amount or id in logs or addresses.
+- **AC-13 Menu** Both pages are reachable from Today's menu in one tap, with back to Today.
+
+## Steps (tests first; per PR all 6 commands on its last code commit; at most 3 builder attempts)
+- [ ] 1. **PR-E shared** `tasks.ts` + `index.ts`. **T** `packages/shared/src/tasks.test.ts` (AC-1, 3). Proof: `npx jest packages/shared`.
+- [ ] 2. **PR-E screen:**
+  - **Files:** route `tasks.tsx`, `features/tasks/TasksScreen.tsx`, `copy.ts` (`tasks` block), `menuItems.ts`, `ActionScreen.tsx` (accept `held`), `ActionsSection.tsx` (the waiting line links to `/tasks`).
+  - **T:** `TasksScreen.test.tsx`; the held cases in `ActionScreen.test.tsx`; `e2e/tasks.spec.ts`; `e2e/a11y-tasks.spec.ts`; the exact menu list in `e2e/a11y.spec.ts` line 374 gains "All tasks" (AC-1–3, 12, 13).
+  - **Proof:** jest on the features, then `npm run lint && npm run typecheck && npm run test && npm run test:db && npm run test:e2e && npm run build`. Then the reviewer, then PR-E.
+- [ ] 3. **PR-F rules file (no lock needed to write it):**
+  - **Files:** `r1-insights.yaml`, `insights.lock.json`, `build-insights.mjs`.
+  - **T:** `tests/scripts/insight-definitions.test.ts` (AC-9).
+- [ ] 4. **PR-F database (needs the schema lock and the architecture lock after 05b PR-B):**
+  - **Files:** migrations, rollbacks, regenerated types.
+  - **T:** `supabase/tests/10_insights_test.sql` (AC-4–6), `10_insights_access_test.sql` (AC-8), `10_insights_perf_test.sql` (AC-10). Exact name lists in `07_metrics_access_test.sql` gain this step's names, if it lists them. No new cron job, so `06_cdm_shape_test.sql` is untouched.
+  - **Proof:** all 6 commands. Then the reviewer, PR-F, and the architect's rows in architecture.md.
+- [ ] 5. **PR-G screen:**
+  - **Files:** `insights.ts`, route `insights.tsx`, `features/insights/*`, `copy.ts` (`insights` block), `menuItems.ts`.
+  - **T:** `insights.test.ts`, `tests/scripts/insight-codes.test.ts` (codes read from the merged migration), `InsightsScreen.test.tsx`, `e2e/insights.spec.ts`, `e2e/a11y-insights.spec.ts`, and the menu list again (AC-5–7, 11–13).
+  - **Proof:** all 6 commands, then the reviewer.
+- [ ] 6. **Live on dev:** Nexa's pages by hand on the web app and on a phone. TalkBack with Raja. One green dev regression run.
+
+## Risks and conflicts
+- **05b holds the schema lock** (its PR-B `health_screens`). PR-F waits; PR-E does not. Migration timestamps must sort after 05b's.
+- **05b's vital pages** (`/health/[vital]`, PR-C) show the same figures. Good news shares their limits through `health_method`, so a new health version changes both together. Both edit `copy.ts` and the menu test lists; whoever merges second rebases.
+- **06b's `ActionScreen` and `ActionsSection`** change (decision 5). Their tests are amended by the tester, which needs this plan's approval.
+- **A watch item every week is noise:** Nexa's supplier share would show every week. It is one line, not a card; the pilot judges it.
+- **Limits are unproven,** as for the cards. They are versioned.
+
+## Sample company (Nexa) — expected, from repo docs
+- **All tasks** shows the two cards from 06b, supplier bills (₹47.1L overdue, ₹7.9L due in 7 days) and collections (₹43.7L) [Certain, 06 intent]. Nothing is held. Their due days this week are not recorded in the docs [Uncertain].
+- **Watch:**
+  - `supplier_share`, 73% up from 58% [Certain, 06 intent, 24 Dec; 72.1% at 15 Dec, 04a A4].
+  - `unsold_stock`, ₹3.3L. The stock vital is Healthy at 3.2% unsold, so the card rule is quiet [Certain, 05a step-7 log].
+  - `customer_share` unknown: the audit gives 63.1% over 30 days, not 90 [Uncertain].
+  - `expenses_up` not found in the docs [Uncertain].
+  - `buying_ahead` does not show: 16 − 7 = 9 points, and stock days are down 14% [Certain].
+- **Good news:** none.
+  - Sales are up 7% (under 10%).
+  - Margin 9.19% against 9.25%.
+  - Collections are Watch.
+  - Stock days are down 14% (under 20%) [Certain].
+  - So the good-news cases are tested with made-up data, as 06b did.
+
+## Deviations from plan
+(none yet)
+
+## Session log
+#### planner · 2026-12-25
+- Read: intent, 06a, 06b, the metric definitions, the menu and pages of 04b and 07, the prototype.
+- State: ready. Next: tester, steps 1 and 2 (PR-E, All tasks).
