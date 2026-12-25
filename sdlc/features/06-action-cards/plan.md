@@ -40,7 +40,7 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 - [x] 4. **Weekly plan** (AC-8 to 13, 20). `09_action_plan_test.sql` calls `plan_actions` with fixed dates over at least five weeks: five firing rules; done early; overdue into the next week; displaced; returned after 14 days; reopened within 14; hidden on a Monday; first run on a Friday and a Saturday; 26 January.
 - [x] 5. **Reading, tapping and hiding** (AC-6, 7, 14, 18, 19). Each needed figure hidden in turn; every role; privileges on all new objects; every tap from every state; a tap while the job holds the business. The tester proves that each hiding test can fail with a planted, uncommitted fault.
 - [x] 6. **"Why?" and trace** (AC-15 to 17, 23). A fixture with a real margin fall and a real sales fall, both comparison kinds, a freight remainder, a split bill and a bill without a voucher. One failing business leaves the others planned.
-- [ ] 7. **Speed and hosted checks** (AC-22, 24), then the 6 commands. **Reviewer, then open PR-B.**
+- [x] 7. **Speed and hosted checks** (AC-22, 24), then the 6 commands. **Reviewer, then open PR-B.**
 - [ ] 8. **Live on dev.** Nexa's planned cards match a hand calculation from its figures; one green regression run on dev; architecture rows; locks released.
 
 ## Decisions
@@ -110,3 +110,9 @@ All 24 ACs map to tests in spec §Test strategy and are green; the full suite is
 
 #### reviewer + orchestrator · PR-B · 2026-12-25
 - Reviewer: nothing Important, nothing that needs a superuser. Three of 4 Nits fixed: businesses are planned in random order, so one that fails slowly cannot block the rest; the reason for a hidden card is ranked as in 05a, not alphabetical; the seed rollback also clears the plan state. Left as is: a rare deadlock with a purge, which Postgres ends and the next pass repeats (04a has the same).
+
+#### orchestrator · PR-B on current main · 2026-12-25
+- Locks taken after 03c. Merged main (04b, 03c, 05b, 07); migrations renumbered to 20261226000301 and 302; architecture rows added; generated types unchanged after a fresh run.
+- 03c's opening bills are counted by "Why?" and the entries, because both read allocations by bill and date; such an entry has no voucher.
+- Proof: 290 new database checks and the two exact lists on the scratch database; lint, typecheck, 2,644 unit tests. The draft was already green on Postgres 17 before the merge.
+- Next: merge when green on this commit; step 8 on dev; then pass both locks to 04b.
