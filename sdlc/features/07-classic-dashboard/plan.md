@@ -20,7 +20,8 @@ M1 `_classic_dashboard.sql`: verbatim copy of `design/m1-classic_dashboard.sql`,
 - `formatRupees(value: number)` → `{ short, exact }`. `short` as in AC-8; `exact` = whole rupees with Indian commas. Throws on a value that is not finite.
 - `toDashboard(rows)` → `{ asOfDate, figures: Record<code, Figure>, months, ageing, hiddenReason }`. `Figure` = `{ status: 'ok', value, comparison } | { status: 'hidden', text }`. `hiddenReason` is set only when all 13 figures are hidden with the same text. No rows → `null`. A missing or repeated code, or an `ok` row without a number, is hidden as "Not available right now", never 0.
 - `comparisonText(value, comparison, unit)` and `reasonText(status, reason)` as in the spec.
-- `useDashboard(businessId)` → `{ state: 'loading' | 'ready' | 'none' | 'error', dashboard, retry }`; timing constants from `useTodayHeader`.
+- `useDashboard(businessId, refreshKey)` → `{ state: 'loading' | 'ready' | 'none' | 'error', dashboard, retry }`. It loads again when `refreshKey` (Today's `lastSuccessAt`) changes; 'none' = no rows.
+- `formatFigureDate('2026-12-24')` → `{ day: '24 Dec 2026', month: 'December' }`.
 
 ## Steps
 Per step: the tester commits failing tests; the builder makes them pass; the verifier runs the proof. While fixing, only failed checks are re-run. All 6 commands run once on each PR's last code commit.
