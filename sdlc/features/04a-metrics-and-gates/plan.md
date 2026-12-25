@@ -88,7 +88,8 @@ Per step: the tester commits failing tests and logs the reason they fail; the bu
    2. In an inner block: calculate all dates, check completeness, write changed rows, delete rows that no longer apply, then re-read. If the run id or the IST date moved, raise and roll back the inner block.
    3. Update the run row: `superseded`, or `failed` with SQLSTATE, and `finished_at`.
    4. `run_refresh` wraps each company in an outer block. If the company was purged at that moment (`23503`), it skips that company and continues.
-   5. **Time limit.** Dev cancels any statement after 120 seconds, and `when others` does not catch that, so one overrun would undo every company in the run. `run_refresh` starts no new company after 30 seconds (as step 3's job does) and takes the company whose last run is oldest first, never-run ones before all others, so none is starved. The rest wait for the next minute.
+   5. **Time limit.** Dev cancels any statement after 120 seconds, and `when others` does not catch that, so one overrun would undo every company in the run. `run_refresh` starts no new company after 30 seconds (as step 3's job does) and takes the company whose last run is oldest first, never-run ones before all others, so none is starved. The rest wait for the next minute. `refresh_link` also catches `query_canceled` (57014) and records `failed`; after one, the run starts no further company.
+   6. **Query plans.** Step 3 measured mapping runs up to four times slower when Postgres reused a plan made for a small company. M4 therefore sets `plan_cache_mode = force_custom_plan` for the transaction, and step 10's speed test runs the ×20 company after two small ones in the same session.
 4. **Two calculation migrations (M2a, M2b)** instead of the spec's one, so each can be reviewed and rolled back alone.
 5. **Spec amendment A1.** The architect review found rules that could be read two ways. The one change to what an owner can see: **margin, cost of goods sold and stock days are hidden when item costs cover less than 80% of sales** (G4). The approved spec measured this but hid nothing.
 
@@ -147,3 +148,8 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - PR-A merged (#26). Step 3 reports no change to the Contract for 04; its first database PR (#28) awaits Raja's merge.
 - Added: the 30-second limit and oldest-first order (Decision 3.5), its test in step 9, and the past-stock risk. `item_valuation` will also return no cost when an item's inward value is negative; amendment A1's `no_cost_basis` rule already covers it, and company M gets such an item in step 6.
 - Next: step 3 (contract recheck) once both step 3 database PRs are merged and the locks are free.
+#### architect · contract recheck, part 1 (03a as merged, #28) · 2026-12-25
+- Checked by reading: tables, views, `area_status`, `consent_open` and `mapping_state` on main equal step 3's design files that M1 was built on. M1 needs no change for them. Not run against the merged migrations yet; that is step 3's proof.
+- **Conflict found:** `06_cdm_shape_test.sql` pins the exact policy list of every cdm table, `app.mapping_state` and `app.area_result`, so M1's `metrics_job_read` policies would fail 3 existing checks. Asked step 3 to accept exactly that one extra policy in its stock PR. Changing an existing test needs Raja's approval, there or in PR-B.
+- Added: Decision 3.5 (57014 handling) and 3.6 (query plans), from step 3's measurements.
+- Next: part 2 of the recheck (`cdm.item`, `stock_movement`, `item_valuation`) after step 3's stock PR merges and the locks are free.
