@@ -1,5 +1,5 @@
 # Plan: 04b data-connection
-Spec: ./spec.md (approved 2026-12-25; amendment A1 is approved with this plan) · Status: draft · Branch: `claude/project-thread-vj148j`, restarted from main for each pull request
+Spec: ./spec.md (approved 2026-12-25; amendment A1 is approved with this plan) · Status: approved (Raja, 2026-12-25, decision card: "Approve plan and test line") · Branch: `claude/project-thread-vj148j`, restarted from main for each pull request
 
 **Order**
 | Part | Needs | Can start |
