@@ -81,6 +81,9 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - PR-C wording not fixed by spec or tests (all in `copy.health.page`): limit lines as the orchestrator gave them (stock: "more than 25% of stock value with no sale in 90 days"); "How sure: Likely", "Source: …", "Period: …"; history labels "30 Nov 2026" and "24 Dec 2026, latest"; a business set as both: "Your business is set as both a distributor and a retailer."; "What kind of business is this?" above the three type choices. The cash page has no business-type line (no range for cash); a not-rated page shows the reason only (no provisional line, no type). Choosing the current type closes the choices without a call.
 - PR-C review fixes A to J: `apps/mobile/src/ui/Button.tsx` (not in the file list) gains optional `selected` and `expanded` (in `accessibilityState`, and `aria-pressed` / `aria-expanded` on the web only, since react-native-web ignores `accessibilityState`), used by the type choices and "Change". `reload()` also settles when a newer load overtakes its own (with that load's result); a server null counts as not good. The feedback radios are disabled only after `AIB71` until the new rating arrives (not during an ordinary save, which stays one request at a time); "Try again" there reloads and, when good, shows "This rating has just changed. Please look again.". The radio group is named by its heading (`aria-labelledby` on the web, `accessibilityLabelledBy` on Android); on the web the tab stop is the checked answer, else the one last focused, else the first. The margin "you" ends in "points" ("You: down 0.8 points."); a change that rounds to 0 at its decimals stays "no change". Fix F changes the limit lines only; `health.ts`'s Today reason is unchanged (a Watch/Act now share at a total of 0 stays malformed there).
 
+- On the web a tile has no `aria-label`: the browser names it by its visible words. A label with the same words still failed axe, which joins neighbouring texts without a space ("47.7LFrom"). Android keeps the exact rupee amount. The 05b browser tests find tiles by accessible name instead of the attribute.
+- PR-B and PR-C go in one pull request: both are ready, and `deploy-dev` applies migrations before the app, so the page never meets a database without its functions.
+
 ## Session log
 #### planner · 2026-12-25
 - Read: spec, Today's code and tests, 07's dashboard screen and hook, 05a's functions.
@@ -194,3 +197,9 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - Assumptions: see the last "Deviations from plan" item (radios disabled only after `AIB71`, labelled by heading, tab stop rule, "points", overtaken reloads).
 - Open issues: none found in the tests.
 - Next: orchestrator: `npm run test:e2e` (a11y-health incl. H, I, G), full suite, reviewer; step 5 stays unticked.
+
+#### reviewer, then orchestrator · step 5 · 2026-12-25
+- Reviewer: 2 Important (reload resolved too early; limits left out "zero or below") and 8 nits. All taken except N8 (a narrow owner role for the three functions): the access checks sit inside the functions and are tested.
+- Orchestrator, small change made directly after the browser run (one code file, two 05b browser test files, separate commits): the web tile name, see Deviations.
+- Proof: 28 browser tests (health, a11y-health) passed on the web build with stubbed answers; axe finds nothing on Today or the vital page.
+- Next: migration when the schema lock arrives: number it, generate types, remove the local rpc typing, full suite, pull request.

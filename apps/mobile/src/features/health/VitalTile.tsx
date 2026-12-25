@@ -36,10 +36,9 @@ export function VitalTile({ vital, minWidth }: VitalTileProps) {
   const spoken = [`${name}: ${rating ? text.ratings[rating] : reason}`, figure?.spoken, fromBooks, rating ? reason : null]
     .filter(Boolean)
     .join('. ');
-  // Web: the name is the visible words in visible order, so voice control matches it (axe label-content-name-mismatch);
-  // Android keeps the exact rupee amount (fix I).
-  const visible = [name, rating ? text.ratings[rating] : null, figure?.shown, fromBooks, reason].filter(Boolean).join(' ');
-  const label = Platform.OS === 'web' ? visible : spoken;
+  // Android reads the exact rupee amount. On the web no label is set: the browser names the button by its visible words,
+  // so voice control matches them.
+  const label = Platform.OS === 'web' ? undefined : spoken;
 
   return (
     <Card style={[styles.tile, { minWidth }, focused && focusRing]}>
