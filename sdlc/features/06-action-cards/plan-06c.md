@@ -171,3 +171,19 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
   3. An open card that is not overdue and is due outside this week gets its own day heading in date order, never Earlier.
 - Kept: "Done, we check Tally until {date}" is Today's own wording.
 - Next: tester.
+
+#### tester · PR-E review items 1–3, tests first · 2026-12-25
+- Read: plan-06c (reviewer · PR-E), tasks.ts, actions.ts, tasks.test.ts, actions.test.ts, TasksScreen.test.tsx.
+- Produced (commit "test: 06c All tasks review: earlier answers, answered day, days after this week", branch wip/06c, local): 6 new cases in `actions.test.ts`, 6 in `tasks.test.ts`, 2 in `TasksScreen.test.tsx`; choices T1, T3, T4, T5, T7, K2, K6, C2, C6 updated.
+- How toTasks learns the answered day: every answer gains `on` (India date of `acted_at`); a closed card already has `closed.on`. `Actions` gains `earlier: Action[]` (done or dismissed with `acted_at` before Monday 00:00 IST, server order, `answer.canUndo` false); an answer without a readable `acted_at` stays in no list. Today ignores `earlier` (test: the other lists and `waiting` are equal with and without earlier answers).
+- Changed assertions (old → new):
+  - actions.test "no rows → empty lists": `{…, held: [], waiting: 0}` → `+ earlier: []`.
+  - actions.test "the answer has no total": keys `+ 'earlier'`.
+  - actions.test dismissed `answer` toEqual `{how, returnsOn, canUndo: true}` → `+ on: '2026-12-22'`.
+  - actions.test "an answer from an earlier week is in no list" → "…in none of Today's lists, only in `earlier`"; adds `held` to the empty check and `earlier` = that card.
+  - tasks.test "a held card that was answered or closed has no due day: Earlier" → under `2026-12-22` (done Tue) and `2026-12-23` (closed Wed).
+  - tasks.test "an answer from an earlier week is not listed" (`groups` empty) → listed under Earlier, the card itself.
+  - TasksScreen.test "only an answer from an earlier week: the empty line" → no empty line, heading Earlier, its label, not a button.
+- Red run (`npx jest` on the 3 files): 19 new or changed tests fail for the expected reasons (`earlier` undefined, `answer.on` undefined, cards placed under Earlier instead of their day, the empty line shown). 87 others pass. Green before code (guard): tasks.test "no due day, answered or closed on Sunday, or closed before Monday: Earlier". ESLint: 0 on the 3 files. tsc: only `earlier`/`on` missing.
+- Builder must match: Earlier order = this week's answers, then `earlier`, then closed; day groups in date order including days after this Saturday (open cards only); a no-due-day answered/closed card goes under `answer.on`/`closed.on` only when it is Monday to Saturday of this week; open status after this week reads "Open, due Mon" (K4 unchanged); earlier rows are not buttons.
+- Next: builder.

@@ -8,8 +8,14 @@
  *   06c (plan-06c decision 5, tester 2026-12-25): Actions also has `held: Action[]`, the held cards in the server's
  *   order, built like open ones (no due day, no answer); `waiting` stays their number. Two exact assertions gain
  *   `held` (marked "06c: + held"); nothing else changes.
+ *   06c review (plan-06c reviewer · PR-E, item 1 and 2; tester 2026-12-25): Actions also has `earlier: Action[]`, the
+ *   cards answered (done, dismissed) before this week's Monday that the server still returns, in the server's order;
+ *   Today ignores it. Every answer gains `on`, the India day of `acted_at` (YYYY-MM-DD), so All tasks can place a card
+ *   with no due day. Assertions extended: the two exact ones above (marked "06c review: + earlier"), the dismissed
+ *   `answer` toEqual (+ `on`), and "an answer from an earlier week" (now listed in `earlier`, still in none of Today's
+ *   lists).
  *   Action = { id, type, vital, status: 'ok'|'hidden'|'updating', reason, rating, amount, amountSoon, kind, estimate,
- *              due, overdue, since, comparison, answer: { how, returnsOn, canUndo } | null,
+ *              due, overdue, since, comparison, answer: { how, returnsOn, canUndo, on } | null,
  *              closed: { on, how: 'confirmed'|'cleared' } | null, asOf }.
  *   An unknown type is left out; an unknown reason becomes `other`.
  *   weekDays(today) → the dates Monday to Saturday of today's week.
@@ -21,13 +27,16 @@
  *     second week) and Undo need it, and `metrics.actions` returns no `week_start`. [reported as a contradiction]
  *  C2 open = state `open`; answered = state `done` or `dismissed` with `acted_at` in today's IST week (Mon 00:00 IST
  *     onwards); closed = state `closed` (the server already keeps only the last 7 days); waiting = number of `held`
- *     rows. Anything else (an answer from an earlier week, an unknown state) is in no list.
+ *     rows. Anything else (an unknown state, an answer without a readable `acted_at`) is in no list.
+ *     06c review: an answer with `acted_at` before Monday 00:00 IST → `earlier` (was: in no list).
  *  C3 `type` is the rule code as in SQL (`supplier_bills`); the page address turns `_` into `-` (PR-D).
  *  C4 `since` = `first_on` when it is before today's Monday, else null.
  *  C5 `estimate` is true for kind `profit_month` (margin and sales falls), false otherwise.
  *  C6 `answer.how` = `done` for state done, else the dismiss reason; an unknown dismiss reason gives `other` (the plan's
  *     union gains `other`, read "Dismissed."). `returnsOn` = `returns_on`; `canUndo` is true for every answered card
  *     (it is answered this week; a week change is caught by the server's AIB61).
+ *     06c review: `on` = the India date of `acted_at` (a Monday 00:30 IST answer is on Monday). A card in `earlier`
+ *     has the same `answer` with `canUndo` false (Undo is for this week only; AIB61 would refuse it).
  *  C7 `closed.how` = `close_reason`; an unknown close reason reads as `cleared` (claims nothing).
  *  C8 `reason` is null for status `ok`/`updating`; for `hidden` it is one of 05b's not-rated codes (so the card reads
  *     the health section's text for the same cause) or `other`. Raw reasons map as in health-codes.test.ts: area reasons
@@ -170,7 +179,7 @@ describe('AC-1: open cards with their figures, in the server order', () => {
 
 describe('AC-3: no card is still an answer', () => {
   it('no rows → empty lists, not null', () => {
-    expect(run([])).toEqual({ open: [], answered: [], closed: [], held: [], waiting: 0 }); // 06c: + held
+    expect(run([])).toEqual({ open: [], answered: [], closed: [], held: [], earlier: [], waiting: 0 }); // 06c: + held; 06c review: + earlier
   });
 
   it.each<[string, unknown]>([
@@ -230,7 +239,7 @@ describe('AC-5: estimates, and amounts never added', () => {
   });
 
   it('the answer has no total of any kind', () => {
-    expect(Object.keys(run([SUPPLIER, COLLECT])!).sort()).toEqual(['answered', 'closed', 'held', 'open', 'waiting']); // 06c: + held
+    expect(Object.keys(run([SUPPLIER, COLLECT])!).sort()).toEqual(['answered', 'closed', 'earlier', 'held', 'open', 'waiting']); // 06c: + held; 06c review: + earlier
   });
 });
 
@@ -270,7 +279,7 @@ describe('answered this week', () => {
     ['not_relevant', '2027-01-21'],
     ['figure_looks_wrong', null],
   ])('dismissed %s → its reason and return day', (reason, returnsOn) => {
-    expect(run([dismissed(COLLECT, reason, returnsOn)])!.answered[0].answer).toEqual({ how: reason, returnsOn, canUndo: true });
+    expect(run([dismissed(COLLECT, reason, returnsOn)])!.answered[0].answer).toEqual({ how: reason, returnsOn, canUndo: true, on: '2026-12-22' }); // 06c review: + on
   });
 
   it('an unknown dismiss reason → other (C6)', () => {
@@ -282,10 +291,54 @@ describe('answered this week', () => {
     expect(run([done(SUPPLIER, { acted_at: '2026-12-20T19:00:00+00:00' })])!.answered).toHaveLength(1);
   });
 
-  it('an answer from an earlier week is in no list', () => {
+  it('an answer from an earlier week is in none of Today\'s lists, only in `earlier` (06c review: was "in no list")', () => {
     const a = run([done(SUPPLIER, { acted_at: '2026-12-10T05:00:00+00:00' })])!;
-    expect([...a.open, ...a.answered, ...a.closed]).toEqual([]);
+    expect([...a.open, ...a.answered, ...a.closed, ...a.held]).toEqual([]);
     expect(a.waiting).toBe(0);
+    expect(a.earlier.map((x) => x.id)).toEqual(['a-supplier_bills']); // 06c review: + earlier
+  });
+});
+
+// ---------------------------------------------------------------- 06c review: the day of an answer, earlier answers
+
+describe('06c review: the day of an answer, and answers from earlier weeks', () => {
+  it('an answer carries the India day of acted_at', () => {
+    expect(run([done(SUPPLIER)])!.answered[0].answer?.on).toBe('2026-12-22');
+    // 23:30 IST Wednesday is still Wednesday; 00:30 IST Monday is Monday
+    expect(run([done(SUPPLIER, { acted_at: '2026-12-23T18:00:00+00:00' })])!.answered[0].answer?.on).toBe('2026-12-23');
+    expect(run([done(SUPPLIER, { acted_at: '2026-12-20T19:00:00+00:00' })])!.answered[0].answer?.on).toBe('2026-12-21');
+    expect(run([dismissed(COLLECT, 'not_relevant', '2027-01-21')])!.answered[0].answer?.on).toBe('2026-12-22');
+  });
+
+  it('a card answered before Monday 00:00 IST is in `earlier`, with its answer, its day and no Undo', () => {
+    const a = run([
+      SUPPLIER,
+      dismissed(COLLECT, 'already_handled', '2027-01-05'),
+      done(STOCK, { acted_at: '2026-12-20T18:00:00+00:00', returns_on: '2026-12-31' }), // 23:30 IST Sunday 20 Dec
+      { ...dismissed(MARGIN, 'not_relevant', '2027-01-14'), acted_at: '2026-12-15T05:00:00+00:00' },
+    ])!;
+    expect(a.earlier.map((x) => x.id)).toEqual(['a-unsold_stock', 'a-margin_fall']);
+    expect(a.earlier[0].answer).toEqual({ how: 'done', returnsOn: '2026-12-31', canUndo: false, on: '2026-12-20' });
+    expect(a.earlier[1].answer).toEqual({ how: 'not_relevant', returnsOn: '2027-01-14', canUndo: false, on: '2026-12-15' });
+    expect(a.earlier[0]).toMatchObject({ type: 'unsold_stock', status: 'ok', amount: 330000, closed: null });
+  });
+
+  it('an answer without a readable acted_at is in no list', () => {
+    const a = run([done(SUPPLIER, { acted_at: null }), done(COLLECT, { acted_at: 'yesterday' })])!;
+    expect([...a.open, ...a.answered, ...a.closed, ...a.held, ...a.earlier]).toEqual([]);
+  });
+
+  it('Today is unchanged by `earlier`: every other list and the count are the same without the earlier answers', () => {
+    const live = [SUPPLIER, MARGIN, done(SALES), closed(COLLECT, 'cleared'), held(STOCK)];
+    const old = [
+      done({ ...COLLECT, id: 'e-collect' }, { acted_at: '2026-12-14T05:00:00+00:00' }),
+      { ...dismissed({ ...STOCK, id: 'e-stock' }, 'not_relevant', '2027-01-07'), acted_at: '2026-12-18T05:00:00+00:00' },
+    ];
+    const { earlier: none, ...without } = run(live)!;
+    const { earlier, ...withOld } = run([...live.slice(0, 2), old[0], ...live.slice(2), old[1]])!;
+    expect(none).toEqual([]);
+    expect(earlier.map((x) => x.id)).toEqual(['e-collect', 'e-stock']);
+    expect(withOld).toEqual(without);
   });
 });
 

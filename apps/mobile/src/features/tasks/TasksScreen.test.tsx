@@ -15,6 +15,8 @@
  *     then the freshness line as on the dashboard ("Data status: …"); "Back to Today" → router.replace('/').
  *  K2 Group headings (header role), in toTasks' order: "Overdue" · each day as "Thursday 24 December" (full weekday,
  *     day, full month; no "today" in the heading) · "Waiting for a place" · "Earlier".
+ *     06c review: a day outside this week gets the same heading ("Monday 28 December"): an open card due after
+ *     Saturday (T4), and a card with no due day answered or closed this week sits under that day (T5).
  *  K3 A row shows: the card's title (06b's titles) · its amount in exact rupees as on the "Why?" rows, so the shown and spoken text agree ("₹47,09,245";
  *     an estimate "about ₹70,000 less profit a month") or, when the figure is hidden, only the reason in the health
  *     section's words ("Waiting for Tally to sync again"); a closed card shows neither · the status in words, as its
@@ -36,6 +38,8 @@
  *     owner and the accountant alike; hidden ones too (the page then shows the reason). Rows of answered and closed
  *     cards are not buttons (ActionScreen sends a card answered elsewhere, or closed, back to Today), but keep the
  *     same one spoken label. No Done, Dismiss or Undo on this page.
+ *     06c review: a card answered in an earlier week (still live) is listed under Earlier like any answered row: not
+ *     a button, the same one label (no day), its answer's status; the page is then not empty.
  *  K7 States: loading "Loading your figures"; a failed cards or Today request "We couldn't load your figures. Try
  *     again." with "Try again" that asks again; empty "No actions this week from the figures we could check." (no
  *     group heading). Sales staff: the empty line, with no `actions` request. No business or access removed (Today
@@ -352,6 +356,28 @@ describe('AC-2: a row opens "Why?"', () => {
   });
 });
 
+// ---------------------------------------------------------------- 06c review: days without a due day, days outside the week
+
+describe('06c review: where a card without a due day, or due after this week, is listed', () => {
+  it('a held card done this week sits under the day it was done, not a button', async () => {
+    actionsAnswer = answer(ok([done(STOCK, { due_on: null })]));
+    await open();
+    expect(headers()).toEqual([PAGE, 'Tuesday 22 December']);
+    expect(
+      screen.getByLabelText("Tuesday 22 December. Decide what to do with stock that isn't selling. ₹3,30,000. Done, we check Tally until Tue 5 Jan."),
+    ).toBeOnTheScreen();
+    expect(buttons(/Decide what to do with stock/)).toHaveLength(0);
+  });
+
+  it('an open card due next Monday has its own day heading and opens "Why?"', async () => {
+    actionsAnswer = answer(ok([SUPPLIER, { ...COLLECT, due_on: '2026-12-28' }]));
+    await open();
+    expect(headers()).toEqual([PAGE, 'Thursday 24 December', 'Monday 28 December']);
+    await fireEvent.press(button('Monday 28 December. Collect overdue customer bills. ₹43,70,000. Open, due Mon.'));
+    expect(push.mock.calls).toEqual([['/action/overdue-collections']]);
+  });
+});
+
 // ---------------------------------------------------------------- AC-3: hidden
 
 describe('AC-3: a hidden figure: no amount, only the reason', () => {
@@ -407,10 +433,14 @@ describe('states (K7)', () => {
     none(/all is well|all good|nothing to worry/i);
   });
 
-  it('only an answer from an earlier week: the empty line', async () => {
+  it('06c review: only an answer from an earlier week: listed under Earlier, not the empty line', async () => {
+    // was: the empty line
     actionsAnswer = answer(ok([done(SUPPLIER, { acted_at: '2026-12-10T05:00:00+00:00', due_on: '2026-12-10' })]));
     await open();
-    expect(screen.getByText(EMPTY)).toBeOnTheScreen();
+    none(EMPTY);
+    expect(headers()).toEqual([PAGE, 'Earlier']);
+    expect(screen.getByLabelText('Decide which supplier bills to pay first. ₹47,09,245. Done, we check Tally until Tue 5 Jan.')).toBeOnTheScreen();
+    expect(buttons(/Decide which supplier bills/)).toHaveLength(0);
   });
 
   it('sales staff: the empty line, without asking for the cards', async () => {

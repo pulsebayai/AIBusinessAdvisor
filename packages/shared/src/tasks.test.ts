@@ -8,16 +8,24 @@
  * Choices (tester, 2026-12-25; the plan is silent or cannot work as written):
  *  T1 `Actions` only counted held cards (`waiting: number`), so `toActions` gains `held: Action[]` (the held cards in
  *     the server's order, built like open ones; `waiting` stays their number). See actions.test.ts "06c".
+ *     06c review (reviewer · PR-E, items 1 and 2): `toActions` also gains `earlier: Action[]` (answers from before this
+ *     week's Monday, server order; Today ignores it) and every answer gains `on` (India day of `acted_at`). That is how
+ *     toTasks learns the day a card was answered; a closed card already has `closed.on`.
  *  T2 A Task is the card itself (`Task = Action`), unchanged: same fields, same values.
- *  T3 Group order: Overdue · each day Monday to Saturday of today's week (weekDays) that has an item, in date order ·
- *     Waiting for a place · Earlier. A group with no item is left out; no actions → `{ groups: [] }`.
+ *  T3 Group order: Overdue · each day that has an item, in date order (Monday to Saturday of today's week, plus the
+ *     due day of an open card outside this week, T4) · Waiting for a place · Earlier. A group with no item is left
+ *     out; no actions → `{ groups: [] }`.
  *  T4 Overdue = open cards the server marks overdue, whatever their due day. Every other open card goes under its
- *     due day.
- *  T5 Answered (done, dismissed) and closed cards go under their due day when it is in this week; with a due day before
- *     this Monday, or with no due day at all (a held card that was answered or closed has none), under Earlier.
+ *     due day, also when that day is outside this week (06c review item 3: its own day heading, never Earlier).
+ *  T5 (06c review, replaces "no due day → Earlier") Answered (done, dismissed) and closed cards go under their due day
+ *     when it is in this week; with a due day outside this week, under Earlier. With no due day (a held card that was
+ *     answered or closed has none): under the day it was answered (`answer.on`) or closed (`closed.on`) when that is
+ *     Monday to Saturday of this week, else Earlier (a Sunday is not on the page; a day before Monday is earlier).
+ *     Every card in `earlier` (answered in an earlier week) goes under Earlier, whatever its due day (review item 1).
  *  T6 Held cards → Waiting for a place, in the server's order. A held card has no due day.
  *  T7 Within a group: open cards first, then answered, then closed, each in the server's order (`toActions` keeps
- *     the server's order inside each list; the server ranks open cards first).
+ *     the server's order inside each list; the server ranks open cards first). In Earlier: this week's answers, then
+ *     those of earlier weeks (`earlier`), then closed cards.
  *  T8 A hidden card keeps its place and its reason, with no amount (AC-3): toTasks never changes a card.
  */
 import { toActions, type Actions } from './actions';
@@ -114,10 +122,34 @@ describe('AC-1: All tasks groups the week by day', () => {
     ]);
   });
 
-  it('a held card that was answered or closed has no due day: Earlier (T5)', () => {
+  it('06c review: a held card answered or closed this week has no due day: the day it was answered or closed (T5)', () => {
+    // was: both under Earlier
     expect(shape([done(STOCK, { due_on: null }), closed(COLLECT, { due_on: null })])).toEqual([
-      ['earlier', ['a-unsold_stock', 'a-overdue_collections']],
+      ['2026-12-22', ['a-unsold_stock']],
+      ['2026-12-23', ['a-overdue_collections']],
     ]);
+  });
+
+  it('06c review: the answered day is the India day; with an open card on that day, open first (T5, T7)', () => {
+    const rows = [
+      SUPPLIER, // open, due today
+      dismissed(STOCK, { due_on: null, acted_at: '2026-12-23T18:31:00+00:00' }), // 00:01 IST Thu 24 Dec (UTC: Wed 23)
+      closed(COLLECT, { due_on: null, closed_on: '2026-12-21' }),
+    ];
+    expect(shape(rows)).toEqual([
+      ['2026-12-21', ['a-overdue_collections']],
+      ['2026-12-24', ['a-supplier_bills', 'a-unsold_stock']],
+    ]);
+  });
+
+  it('06c review: no due day, answered or closed on Sunday, or closed before Monday: Earlier (T5)', () => {
+    // today Sunday 27 Dec: the page lists Mon 21 to Sat 26
+    const sunday = [
+      done(STOCK, { due_on: null, acted_at: '2026-12-27T05:00:00+00:00' }),
+      closed(COLLECT, { due_on: null, closed_on: '2026-12-27' }),
+    ];
+    expect(shape(sunday, '2026-12-27')).toEqual([['earlier', ['a-unsold_stock', 'a-overdue_collections']]]);
+    expect(shape([closed(COLLECT, { due_on: null, closed_on: '2026-12-19' })])).toEqual([['earlier', ['a-overdue_collections']]]);
   });
 
   it('held cards keep the server order and have no due day (T6)', () => {
@@ -156,8 +188,45 @@ describe('AC-1: All tasks groups the week by day', () => {
     ]);
   });
 
-  it('an answer from an earlier week is not listed (toActions leaves it out)', () => {
-    expect(tasks([done(SUPPLIER, { acted_at: '2026-12-10T05:00:00+00:00', due_on: '2026-12-10' })]).groups).toEqual([]);
+  it('06c review: an answer from an earlier week is listed under Earlier, the card itself (T5)', () => {
+    // was: not listed (`groups` empty)
+    const rows = [done(SUPPLIER, { acted_at: '2026-12-10T05:00:00+00:00', due_on: '2026-12-10' })];
+    expect(shape(rows)).toEqual([['earlier', ['a-supplier_bills']]]);
+    const a = actionsOf(rows);
+    expect(toTasks(a, TODAY).groups[0].items[0]).toEqual(a.earlier[0]);
+  });
+
+  it('06c review: an earlier-week answer goes under Earlier whatever its due day; Earlier order is this week, earlier weeks, closed (T5, T7)', () => {
+    const rows = [
+      closed(SALES, { due_on: '2026-12-16' }), // due last week, closed this week
+      done(STOCK, { acted_at: '2026-12-18T05:00:00+00:00', due_on: TODAY }), // answered last week, due today
+      dismissed(MARGIN, { acted_at: '2026-12-17T05:00:00+00:00', due_on: null }), // answered last week, no due day
+      dismissed(COLLECT, { due_on: '2026-12-18' }), // due last week, dismissed this week
+    ];
+    expect(shape(rows)).toEqual([['earlier', ['a-overdue_collections', 'a-unsold_stock', 'a-margin_fall', 'a-sales_fall']]]);
+  });
+
+  it('06c review: an open card due after this Saturday gets its own day, in date order, never Earlier (T3, T4)', () => {
+    const rows = [
+      MARGIN, // overdue
+      { ...SALES, due_on: '2027-01-04' },
+      SUPPLIER, // today
+      { ...COLLECT, due_on: '2026-12-28' },
+      held(STOCK),
+      closed(SUPPLIER, { id: 'c-supplier', due_on: '2026-12-17' }),
+    ];
+    expect(shape(rows)).toEqual([
+      ['overdue', ['a-margin_fall']],
+      ['2026-12-24', ['a-supplier_bills']],
+      ['2026-12-28', ['a-overdue_collections']],
+      ['2027-01-04', ['a-sales_fall']],
+      ['waiting', ['a-unsold_stock']],
+      ['earlier', ['c-supplier']],
+    ]);
+  });
+
+  it('06c review: on a Sunday, an open card due the next Monday is under that Monday, not Earlier (T4)', () => {
+    expect(shape([{ ...COLLECT, due_on: '2026-12-28' }], '2026-12-27')).toEqual([['2026-12-28', ['a-overdue_collections']]]);
   });
 
   it('each card is listed once, as the card itself (T2)', () => {
