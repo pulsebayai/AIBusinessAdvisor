@@ -9,6 +9,7 @@ Requested by Raja 2026-12-25 ("we will use PWA as another channel of access"). D
 - **W4 No embedding.** Needs a response header, because a `<meta>` policy cannot carry `frame-ancestors`. Expo writes headers only with `web.output: static` or `server`, not `single` [Certain, tried 2026-12-25]. So the export is `static`: one HTML page per route, headers `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` from the `expo-router` plugin in `app.json`, and the page itself moves from `public/index.html` to `app/+html.tsx`. The policy (W1) is written into every page, and each page's own inline script is allowed by its hash. `deploy-dev` checks the header on the live address. It edits `app.json` and moves the native fingerprint, so it merges together with the production thread's `app.json` change (one Android build). **Built, not merged.**
   - **For later screens:** static export writes one page per fixed route. A route with a parameter (`[id]`) needs a check that opening its address directly works on the live site.
 - **W5 Right environment.** `scripts/web/check-web-build.mjs --target … --expected-ref … --dist …` refuses a build whose policy or scripts name any Supabase project but the target's, a dev ref for staging or prod, and any missing argument. `deploy-dev` runs it before publishing.
+- **W6 Publish step.** `scripts/web/publish-web.mjs --target staging|prod --expected-ref … --dist …` publishes a finished build: W5 check, bundle secrets check, app name for the target, `eas deploy` to the target's own alias, then the live check (this build, and W4's header). No default target; it runs only in GitHub Actions on `main`. `prod` is refused until Raja approves its address. No workflow calls it yet; a test asserts that, and the release workflow's PR changes that test.
 
 ## Copy
 - Menu: "Sign out everywhere" · "Use this if a phone or computer is lost. Other devices sign out within an hour"
@@ -20,7 +21,7 @@ Requested by Raja 2026-12-25 ("we will use PWA as another channel of access"). D
 - Raja (2026-12-25): the web app gets every feature the Android app has. Features that send messages or assign work first need a stronger web sign-in (session in an HttpOnly cookie held by our own server, plus a fresh code per sensitive action). Reminder buttons do not work on iPhone web apps.
 
 ## Tests
-`apps/mobile/src/lib/webSession.test.ts` (W2 rules) · `TodayScreen.test.tsx` (W3) · `tests/scripts/web-build.test.ts` (W1, W5) · `tests/governance/workflows.test.ts` (W5 in the deploy) · `e2e/web-channel.spec.ts` (W1–W3 in a browser against a real auth server).
+`apps/mobile/src/lib/webSession.test.ts` (W2 rules) · `TodayScreen.test.tsx` (W3) · `tests/scripts/web-build.test.ts` (W1, W5) · `tests/governance/web-install.test.ts` (W4) · `tests/scripts/publish-web.test.ts` (W6) · `tests/governance/workflows.test.ts` (W5 in the deploy) · `e2e/web-channel.spec.ts` (W1–W3 in a browser against a real auth server).
 
 ## Architecture notes for the lock holder (05)
-Decision rows to add: 01b A19, A20; 08 W1–W5.
+Decision rows to add: 01b A19, A20; 08 W1–W6.
