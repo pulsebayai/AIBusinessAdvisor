@@ -1,0 +1,62 @@
+# R1 action card rules (06a). This is the text an accountant reviews and certifies, with r1-metrics.yaml and r1-health.yaml.
+# The SQL function metrics.judge_actions is what runs; it reads every number below from here.
+# A changed number or text under `method` needs a new version, and a new version needs a new certification.
+method:
+  version: 1
+  provisional_ref: OWNER-1
+  provisional_on: "2026-12-25"
+  summary: >-
+    A card suggests one thing to do and gives its amount in rupees from the business's own Tally books. Except for a fall
+    in sales, a card appears only when the health rating it belongs to is Watch or Act now. It disappears when that rating
+    is Healthy again or the amount is gone. No card appears while a figure it needs is hidden or missing. The cards never
+    tell the owner to pay, stop supplying or write off anything; they say what to look at and decide.
+  rules:
+    supplier_bills: >-
+      Appears when the cash rating is Watch or Act now. The amount is supplier bills past their due date. Bills due in the
+      next 7 days are shown beside it as a second amount and are not included in the first. The smallest-amount test and the
+      order of the cards use the two together. Payments to suppliers not yet
+      matched to a bill are not taken off. It is money to pay, never money to gain.
+    overdue_collections: >-
+      Appears when the collections rating is Watch or Act now. The amount is customer bills past their due date, in full.
+      It is what is owed, not a forecast of what will be collected.
+    unsold_stock: >-
+      Appears when the stock rating is Watch or Act now. The amount is the cost value of items in stock with no sale in the
+      last 90 days. Stock that was bought more than 90 days ago but is still selling is not included.
+    margin_fall: >-
+      Appears when the margin rating is Watch or Act now. The amount is an estimate per month: the fall in gross margin
+      over the last 90 days, in points, times one third of the last 90 days' sales. When the margin is
+      zero or below, the fall is counted from zero, or from the comparison if that is higher. A margin of exactly zero with
+      no higher comparison has no amount, so it has no card.
+    sales_fall: >-
+      Appears when sales of the last 90 days are more than 10% below the comparison. The amount is an estimate per month:
+      one third of the missing sales, times the current gross margin. It does not appear when the margin is zero or below.
+  amounts: >-
+    A card for bills or stock appears only when its amount is at least 1% of the last 90 days' sales. This test is left out
+    while the sales figure is hidden. The two estimates per month have no smallest amount, because their own limits set one.
+    One-off sums, monthly profit and money to pay are never added together.
+  confidence: >-
+    High when the amount is added up from bills or stock records. Medium when it is an estimate.
+  order: >-
+    Cards at Act now come before cards at Watch. Within each group the larger amount comes first, after multiplying by 1 for
+    High confidence and 0.6 for Medium.
+  week: >-
+    At most 3 cards take a place on Today from Monday to Saturday. They are chosen on the first working day
+    of the week with figures that can be shown.
+    The first is due that day and the others 2 and 4 days later, so no two new cards are due on one day. A card not finished
+    stays, marked overdue, unless more important cards take its place when the next week's cards are chosen. Finishing one early does not bring another before the next week. Sundays, 26 January, 15 August
+    and 2 October are not working days.
+  after: >-
+    A card marked done or already handled leaves Today for 14 days. If the rule no longer applies by then, it closes as
+    confirmed by Tally. If it still applies, the same card returns. A card marked not relevant stays away for 30 days. A
+    card marked as a wrong figure stays away until the figure has been checked. A card that closes and comes back within
+    14 days is the same card.
+  weights: { high: 1, medium: 0.6 }
+  holidays: ["01-26", "08-15", "10-02"]
+  limits:
+    min_amount_pct: 1
+    sales_fall_pct: 10
+    max_per_week: 3
+    day_gap: 2
+    wait_days: 14
+    not_relevant_days: 30
+    reopen_days: 14
