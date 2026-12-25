@@ -7,14 +7,15 @@
 -- commit nothing) and removes anything it left with the stored down script at the end.
 -- Readers are exercised with `set role` in the admin session (the admin created both roles, so it may grant
 -- itself membership inside the rolled-back transaction); never with a login.
--- AC-5 runs `link-business.sql` on the advisor DB inside this file's transaction (rolled back).
+-- AC-5 runs `link-business.sql` on the advisor DB inside this file's transaction (rolled back); AC-23 runs
+-- `setup-production-sample.sql` there after emptying the tenancy tables in the same transaction.
 -- AC-6 runs `mark-staging.sql` on the stub (refused while it holds the Tally tables, accepted once emptied in a
 -- rolled-back transaction) and asserts its refusal on the advisor DB. AC-16 runs `project-kind.sql` in the same states.
 -- Hosted (`app.test_target = 'hosted'`): everything is skipped (never touches Vault, the stub or tenancy rows).
 -- Stub companies A/B/C/X/Y = 5c000000-0000-4000-8000-00000000000{1..5}; dev's list is A, C, F, X, Y (B is not on
 -- it), so the production reader gets B. 5c…a7 is a synthetic id on no list. Voucher ids of company N start 5e00000N.
 begin;
-select plan(83);
+select plan(101);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -84,6 +85,10 @@ create function pg_temp.prod(p_ids text) returns text language sql as $$
 -- No error, and the last message (if any) names no id.
 create function pg_temp.no_id_in_msg() returns boolean language sql stable as $$
   select coalesce(current_setting('t08.msg', true), '') !~ '5c000000|5e00000|[0-9a-f]{8}-[0-9a-f]{4}-' $$;
+
+-- 01c AC-22: the same with a declared sample company.
+create function pg_temp.prod(p_ids text, p_sample text) returns text language sql as $$
+  select pg_temp.src('t08_adm', replace(replace(pg_temp.body('prod'), '__SAMPLE_COMPANY_ID__', p_sample), '__COMPANY_IDS__', p_ids), true) $$;
 
 -- link-business.sql with its 6 placeholders filled, run on the advisor DB. A null argument leaves its placeholder.
 create function pg_temp.link(p_email text, p_company text, p_name text, p_type text, p_state text, p_version text)
@@ -217,6 +222,7 @@ select set_config('t08.prod', coalesce(pg_temp.src('admin', $$select body from s
        set_config('t08.prod_down', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'tally-reader-prod.down.sql'$$), ''), true),
        set_config('t08.dev', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'tally-reader.sql'$$), ''), true),
        set_config('t08.link', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'link-business.sql'$$), ''), true),
+       set_config('t08.sample', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'setup-production-sample.sql'$$), ''), true),
        set_config('t08.mark', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'mark-staging.sql'$$), ''), true),
        set_config('t08.kind', coalesce(pg_temp.src('admin', $$select body from stub_admin.reader_script where name = 'project-kind.sql'$$), ''), true),
        set_config('t08.base_all', pg_temp.src('admin', pg_temp.snap('true')), true),
@@ -497,6 +503,73 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
        || '|' || pg_temp.src('admin', $$select count(*)::text from pg_roles where rolname = 'aiba_tally_reader_prod'$$),
        'clean|0', 'no production reader role is left in the cluster'),
     is(pg_temp.src('admin', $$select 'reset' from stub_admin.reset()$$), 'reset', 'stub reset at the end')
+  ) end;
+
+-- ============================================================================================================
+-- AC-22: the synthetic sample company may be on both readers' lists; no other company may (rolled back)
+-- ============================================================================================================
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 9)
+  else collect_tap(
+    is(pg_temp.open('t08_adm') || pg_temp.src('t08_adm', 'begin', true), 'OKBEGIN', 'AC-22 admin: new remote transaction'),
+    ok(coalesce(pg_temp.prod('5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000002', '5c000000-0000-4000-8000-000000000001'), 'ERROR null') !~ '^ERROR',
+       'AC-22 tally-reader-prod.sql accepts dev''s company A when it is named as the sample, beside B'),
+    is(pg_temp.src('t08_adm', pg_temp.pol('aiba_prod_reader_only', 'aiba_tally_reader_prod', 'RESTRICTIVE',
+         '{5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000002}', '{5c000000-0000-4000-8000-000000000003}')),
+       '6/6', 'AC-22 the production reader sees A and B only'),
+    ok(coalesce(pg_temp.src('t08_adm', replace(pg_temp.body('dev'), '__COMPANY_IDS__', '5c000000-0000-4000-8000-000000000001'), true), 'ERROR null') !~ '^ERROR',
+       'AC-22 dev''s script still runs for A, which was on dev''s list already'),
+    is(pg_temp.src('t08_adm', 'savepoint s', true), 'SAVEPOINT', 'AC-22 savepoint'),
+    ok(pg_temp.raised(pg_temp.src('t08_adm', replace(pg_temp.body('dev'), '__COMPANY_IDS__',
+         '5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000002'), true), 'company is on the production reader list'),
+       'AC-22 dev''s script still refuses B, which is on the production list only'),
+    is(pg_temp.close('t08_adm') || pg_temp.open('t08_adm') || pg_temp.src('t08_adm', 'begin', true), 'closedOKBEGIN', 'AC-22 fresh transaction'),
+    ok(pg_temp.raised(pg_temp.prod('5c000000-0000-4000-8000-000000000001,5c000000-0000-4000-8000-000000000003', '5c000000-0000-4000-8000-000000000001'), 'company is on the dev reader list'),
+       'AC-22 a second dev company is refused, although the sample is named'),
+    is(pg_temp.close('t08_adm'), 'closed', 'AC-22 admin: rolled back, session closed')
+  ) end;
+
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 2)
+  else collect_tap(
+    ok(pg_temp.open('t08_adm') = 'OK' and pg_temp.src('t08_adm', 'begin', true) = 'BEGIN'
+         and pg_temp.raised(pg_temp.prod('5c000000-0000-4000-8000-000000000002', '5c000000-0000-4000-8000-000000000002'), 'the sample company is not on the dev reader list'),
+       'AC-22 a company that dev does not hold (a real one) cannot be named as the sample'),
+    is(pg_temp.close('t08_adm'), 'closed', 'AC-22 admin: session closed')
+  ) end;
+
+-- ============================================================================================================
+-- AC-23: setup-production-sample.sql on the advisor DB (this file's transaction is rolled back)
+-- ============================================================================================================
+create function pg_temp.sample(p_email text, p_company text) returns text language plpgsql as $$
+begin
+  execute replace(replace(pg_temp.body('sample'), '__OWNER_EMAIL__', coalesce(p_email, '__OWNER_EMAIL__')),
+                  '__SAMPLE_COMPANY_ID__', coalesce(p_company, '__SAMPLE_COMPANY_ID__'));
+  return 'ok';
+exception when others then
+  perform set_config('t08.msg', sqlerrm, true);
+  return 'ERROR ' || sqlstate;
+end $$;
+
+select case when pg_temp.hosted() then skip('hosted: never writes tenancy rows', 1)
+  else collect_tap(
+    ok(pg_temp.raised(pg_temp.sample('owner@nexa.test', '5c000000-0000-4000-8000-0000000000c1'), 'already holds a business'),
+       'AC-23 refused where any business exists, so never beside a real one')
+  ) end;
+
+-- an empty advisor database, as production is before its first business (rolled back with the file)
+do $$ begin if not pg_temp.hosted() then truncate app.business cascade; end if; end $$;
+
+select case when pg_temp.hosted() then skip('hosted: never writes tenancy rows', 6)
+  else collect_tap(
+    is(pg_temp.sample(null, '5c000000-0000-4000-8000-0000000000c1'), 'ERROR 22023', 'AC-23 a placeholder left raises 22023'),
+    is(pg_temp.sample('nobody-08@nexa.test', '5c000000-0000-4000-8000-0000000000c1'), 'ERROR P0002', 'AC-23 an unknown owner raises P0002'),
+    is(pg_temp.q('select count(*) from app.business'), '0', 'AC-23 the refused runs created nothing'),
+    is(pg_temp.sample('Owner@nexa.test', '5c000000-0000-4000-8000-0000000000c1'), 'ok', 'AC-23 runs for the first business'),
+    is(pg_temp.q($$select string_agg(concat_ws('|', b.name, b.is_sample, b.sector, m.role, u.email, l.source_company_id, l.unlinked_at is null, c.consent_text_version, c.revoked_at is null), ',')
+          from app.business b join app.membership m on m.business_id = b.id join auth.users u on u.id = m.user_id
+          join app.source_link l on l.business_id = b.id join app.source_consent c on c.business_id = b.id$$),
+       'Nexa live sample|t|electronics|owner|owner@nexa.test|5c000000-0000-4000-8000-0000000000c1|t|sample-setup-1|t',
+       'AC-23 one business, marked as sample, with its owner, link and a consent version that no real owner ever gets'),
+    ok(pg_temp.raised(pg_temp.sample('owner@nexa.test', '5c000000-0000-4000-8000-0000000000c2'), 'already holds a business'), 'AC-23 a second run is refused')
   ) end;
 
 select * from finish();
