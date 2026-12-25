@@ -6,3 +6,7 @@ drop index metrics.metric_snapshot_run_idx;
 drop function metrics.maintain();
 drop function metrics.run_refresh();
 drop function metrics.refresh_link(uuid);
+-- M2a's text.
+create or replace function metrics.books_start(p_link_id uuid) returns date
+language sql stable security definer set search_path = '' as $$
+  select min(v.date) from cdm.voucher v where v.link_id = p_link_id and v.posts_ledgers $$;
