@@ -1,10 +1,17 @@
 # Spec: Data connection and consent screens (04b)
-Intent: ./intent.md (approved by Raja, 2026-12-25, decision card: "Approve as recommended") · Consent wording: ./consent-text.md · Status: draft · Date: 2026-12-25
+Intent: ./intent.md (approved by Raja, 2026-12-25, decision card: "Approve as recommended") · Consent wording: ./consent-text.md · Status: approved (Raja, 2026-12-25, decision card: "Approve as written") · Date: 2026-12-25
 
 ## Changes from the approved intent
 - **C1 A "Data details" link instead of a tappable sync line.** The link sits under the "Tally synced" line. A line of text that is secretly a button is easy to miss, and three existing tests rightly say that the line is not a button. The result is the same, and no old test changes.
 - **C2 A real business cannot give consent until the wording is reviewed.** The database refuses, as it does for uncertified figures. Only a sample business can use an unreviewed text.
 - **C3 For customers without bill-by-bill tracking, the screen says "Ask us before you change this".** By our own rules, a customer's older entries carry no bill details, so switching tracking on could fail the bill check and hide **all** bill figures for the business. [Likely; needs one trial in Tally] Setting a credit period has no such risk and is explained in full.
+
+## Amendments found while planning (A1, approved with the plan)
+- **A1-1 One line of one existing test must change.** `e2e/a11y.spec.ts:374` lists the only names allowed in the open menu: "Sign out" and "Close menu". Any new menu entry breaks it, so AC-15's "unedited" was wrong. The line gets the new names; the check itself stays.
+- **A1-2 Today does not ask for the consent state.** An existing test allows Today one request before the first sync. So Today shows a button "Check your Tally connection" when nothing has synced yet, or when consent or the link is missing. The Data connection screen then says exactly what is needed. One more tap, no extra waiting on Today.
+- **A1-3 Simpler database part.** No `cdm.area_causes` function and no stored text hash: the read functions already may read the check results, and a trigger refuses any change to a published text. `data_connection` also returns `can_give`.
+- **A1-4 A failed check is not always the owner's data.** Step 3 found that the newest sync app stops sending closing balances, which fails our checks with nothing wrong in Tally. The text now says "could not confirm" instead of "do not match".
+- **A1-5 No contact, no consent.** If the contact setting is empty, the app shows no consent button. This replaces the failing production build, because there is no production build yet.
 
 ## Acceptance criteria
 - **AC-1 Consent first.** Given a linked business without consent, no source query runs and nothing is copied. After the owner agrees, the next pull copies it.
@@ -24,14 +31,14 @@ Intent: ./intent.md (approved by Raja, 2026-12-25, decision card: "Approve as re
 - **AC-15 Unchanged.** Today's wording, sign-in and the sample company's consent stay as they are. All earlier tests pass unedited.
 
 ## Data model (one migration; needs the schema lock)
-- **`app.consent_text`**: `version` (key), `source_system`, `body` (JSON: headings and paragraphs), `body_sha`, `is_current` (one per source), `reviewed_by_ref` and `reviewed_on` (both null until reviewed, no names), `published_at`. Rows are added only by migration. A trigger refuses a change to `body` or a delete.
+- **`app.consent_text`**: `version` (key), `source_system`, `body` (JSON: headings and paragraphs), `is_current` (one per source), `reviewed_by_ref` and `reviewed_on` (both null until reviewed, no names), `published_at`. Rows are added only by migration. A trigger refuses a change to `body` or a delete.
 - **`app.source_consent`**: no new column. Version and person already exist.
 - **Role `consent_writer`** (no login): insert on `app.source_consent`, update of `revoked_at` and `revoked_by` only, read on the business, link, consent and text tables. It owns the two write functions. No other role gains a write right.
 
 ## Interfaces (Data API, schema `metrics`; signed-in users only)
 | Function | Returns | Who |
 |---|---|---|
-| `data_connection(business)` | `linked`, `consent_state` (`not_given`, `given`, `withdrawn_deleting`, `withdrawn_deleted`), `agreed_at`, `withdrawn_at`, `deleted_at`, `can_manage`, `last_tally_sync` | any member |
+| `data_connection(business)` | `linked`, `consent_state` (`not_given`, `given`, `withdrawn_deleting`, `withdrawn_deleted`), `agreed_at`, `withdrawn_at`, `deleted_at`, `can_manage`, `can_give`, `last_tally_sync` | any member |
 | `consent_text()` | current version, body, `reviewed` | any signed-in user |
 | `give_consent(business, version)` | new `consent_state` | owner |
 | `withdraw_consent(business)` | new `consent_state` | owner |
@@ -47,7 +54,7 @@ Errors: `not_allowed`, `not_linked`, `old_version`, `text_not_reviewed`. They na
 | `opening_bills` | the opening-bill check (B2) failed | none |
 | `stock_method` | the unit, costing or voucher-kind check (S2, S4, S5) failed | none |
 
-The first two use the same inputs and date as gate G1, so the list cannot disagree with it. Both can appear together. The last two read step 3's published check results through one new function, `cdm.area_causes(link)`, owned by `cdm_mapper`. If step 3's opening bills fix ships first, `opening_bills` covers only what is left.
+The first two use the same inputs and date as gate G1, so the list cannot disagree with it. Both can appear together. The last two read step 3's published check results. If step 3's opening bills fix ships first, `opening_bills` covers only what is left.
 
 ## Screens
 ### Data connection (`/data-connection`), from the menu and "Data details"
@@ -79,7 +86,7 @@ Every one of the 35 metrics belongs to exactly one row, except `possible_duplica
 | `stock_method` | **Some items use units or a costing method we do not support yet.** | We are looking into it. |
 | G3 `negative_stock` | **{n} items show less than zero stock.** Usually a purchase was entered late or not at all. | Check these items in Tally for missing purchase entries. |
 | G4 `cost_coverage_low` | **Only {p}% of your sales are for items with a known cost.** | Enter the purchase, or the opening value, for items that have none. |
-| `check_failed` (others) | **Our {area} figures do not match Tally yet.** | We are looking into it. We show them only once they match. |
+| `check_failed` (others) | **We could not confirm our {area} figures against Tally yet.** | We are looking into it. We show them only once they match. |
 | `too_old` | **Tally last synced on {date}.** We hide figures older than 48 hours. | Open Tally on the computer with the connector and check the internet. |
 | `replica_untrusted`, `replica_disconnected` | **We could not copy your data safely.** Your last figures are hidden. | We are looking into it. |
 | `not_yet_pulled`, `not_yet_mapped`, `no_tally_sync` | **Your data is on its way.** | Nothing to do. |
@@ -88,7 +95,7 @@ Every one of the 35 metrics belongs to exactly one row, except `possible_duplica
 
 ### Consent (`/consent`)
 Full text from the server, then "I agree, start copying" and "Not now". No tick box. Until the text has loaded, the button is disabled. After agreeing: Data connection, with "Thank you. The first copy usually takes a few minutes."
-- **Owner, linked, no consent:** Today shows one card, "Let us read your Tally data", with "Read and decide".
+- **Owner, linked, no consent:** Today shows the button "Check your Tally connection" (A1-2). Data connection then shows one card, "Let us read your Tally data", with "Read and decide".
 - **Not the owner:** "Ask the owner of {business} to allow access." No button.
 - **Unreviewed text, real business:** "We are still preparing this step. We will contact you."
 - **Old version:** the text reloads with "The text was updated. Please read it again."
@@ -101,7 +108,7 @@ Loading: page header and "Loading". Error: "We couldn't load this. Try again." N
 
 ## Non-functional
 - Names from `data_problems` are kept in memory only and cleared on sign-out. They are never in a URL, a log or an error report.
-- `{contact}` is a public app setting. If it is empty, a production build fails.
+- `{contact}` is a public app setting. If it is empty, the consent button is not shown (A1-5).
 - Withdrawal needs no network call to the source, so it works while the source is down.
 
 ## Test strategy
@@ -124,7 +131,7 @@ No migration, so it does not wait for the schema lock.
 - **Focus:** the page title gets focus on open, as Today's title does.
 
 ## Existing code affected
-`TodayScreen` (link, consent card), `AppMenu` items, two new routes, `packages/shared` types and texts. A new admin script `setup-business.sql` creates a business, its owner and its link without consent. `link-tally-company.sql` stays for the sample only and refuses on production.
+`TodayScreen` (link or button), `AppMenu` items, two new routes, `packages/shared` types and texts. A new admin script `setup-business.sql` creates a business, its owner and its link without consent. `link-tally-company.sql` stays for the sample only and refuses on production.
 
 ## Proposed architecture changes (when 04b holds the lock)
 The app may write, but only through named definer functions that check the owner; role `consent_writer`; consent wording is versioned in the database and needs a legal review before a real business can agree.
@@ -133,7 +140,7 @@ The app may write, but only through named definer functions that check the owner
 - **Overdue money jumps after a fix,** and differs from Tally's own report, which leaves old bills undated. [Likely] The text says so beforehand.
 - **The trial in C3 shows tracking is unsafe to switch on.** Then the text stays, and step 3 needs a rule for older entries.
 - **Failing checks we cannot explain** all read "We are looking into it". Someone on our side must then look. R1 has no alert for this; the nightly check covers the sample company only.
-- **Clash on Today** with steps 5b and 6. The change there is one link and one card. Order is agreed in the plan.
+- **Clash on Today** with steps 5b and 6. The change there is one link or button. Order is agreed in the plan.
 
 ## Decisions for Raja (approving this spec accepts them)
 - **D1** C1 to C3 above.

@@ -21,7 +21,7 @@ We never change anything in Tally, and we never contact your customers.
 In a database in Mumbai, India. You see it, and so does anyone you add to your business. Our own staff can open it only to run and repair the service.
 
 **How long**
-Until you withdraw. You can withdraw at any time in ☰ → Data connection. All figures disappear from the app at once. We then delete our copy, usually within 10 minutes and always within a day. Backups are deleted as they expire, within {backup_days} days.
+Until you withdraw. You can withdraw at any time in ☰ → Data connection. All figures disappear from the app at once. We then delete our copy, usually within 10 minutes and always within a day. Backups are deleted as they expire.
 
 **One more copy**
 The connector on your computer sends Tally data to a separate database first. Withdrawing here does not stop the connector or delete that copy. Write to {contact} and we will do both within 7 days.
@@ -42,7 +42,7 @@ Button: **I agree, start copying** · Second button: **Not now**
 5. Does the person who agrees need to confirm that they may act for the business?
 
 ## Facts still to confirm before use
-- `{backup_days}`: depends on the production database plan. (production setup thread)
+- How many days backups are kept. It depends on the production database plan, and the final text must state it.
 - `{contact}`: a monitored address, chosen by Raja. It is a setting, not stored in this public repository.
 - "Our own staff" and "do not share": Raja must confirm that these are true of the company, not only of the software.
 - The connector's own list of what it sends is not in this repository. We checked only what we copy from its database. What it collects may be wider, so this text may need to say more.
