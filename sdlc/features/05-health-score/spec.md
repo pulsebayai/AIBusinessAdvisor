@@ -14,7 +14,7 @@ Built on 04a's approved spec. If 04a changes a name listed under "Input contract
 
 This does not block 05a, and Nexa is unaffected. It does block R1's exit test on a real business. The fix is a separate piece of work in step 3: copy the opening bill details and map them. [readiness_check.sql](readiness_check.sql) counts how many companies are affected. **Recommendation:** run it after this weekend's sync, and add that work to the roadmap if any pilot company is affected.
 
-## Amendment A1 (2026-12-25, approved together with plan.md)
+## Amendment A1 (approved by Raja 2026-12-25 with plan.md)
 - **Two existing tests need one added name each.** `06_cdm_shape_test` rejects any unknown `aiba-*` job, so it must allow `aiba-health-record`. `hosted-config.test` lists the hosted check files exactly, so it must list `health.hosted.ts`. Both stay as strict as before.
 - **The reviewed text exists:** [design/r1-health.yaml](design/r1-health.yaml), copied unchanged into `packages/metrics/`.
 - **Retested on 04a's real calculations** (its merged code plus its open PR 34, on its example company): figures flow through, old data hides every rating, the record is idle on a second pass, and re-rating stored inputs gives the same answers. [Certain]

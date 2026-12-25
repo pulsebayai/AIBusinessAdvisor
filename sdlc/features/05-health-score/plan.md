@@ -1,5 +1,5 @@
 # Plan: Health rating rules (05a)
-Spec: ./spec.md (approved 2026-12-25) · Status: draft · Branch: `claude/project-thread-1n813w` for every PR, restarted from main after each merge
+Spec: ./spec.md (approved 2026-12-25) · Status: approved (Raja, 2026-12-25, decision card: "Approve plan and test edits") · Branch: `claude/project-thread-1n813w` for every PR, restarted from main after each merge
 
 **What can start when**
 | Part | Needs | Can start |
