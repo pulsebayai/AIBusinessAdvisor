@@ -89,7 +89,7 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Next: tester fixes the 3 asserts; at G-a builder copies the design files into migrations/rollbacks and the verifier runs step 8.
 #### tester · 06_cdm_opening #14, #49, #53 corrected · 2026-12-25
 - Read: CLAUDE.md and imports, spec (AC-7, AC-12), 03 spec status table, `20261224000600` (`app.area_status`), `20261224000200` (`cdm.check_issue`), this plan.
-- Produced: <sha> (`supabase/tests/06_cdm_opening_test.sql`, 3 expected literals only); this entry.
+- Produced: b72b264 (`supabase/tests/06_cdm_opening_test.sql`, 3 expected literals only); this entry.
 - Judged: all 3 builder claims right, the expectations were impossible. #14: rank 6 `not_yet_mapped` maps to `no_data` (03 spec table, unchanged by 03c) → `ok no_data/not_yet_mapped 7`. #49, #53: `check_code` NOT NULL and `pg_temp.notes` prints it (as o8's `B3 warn …`); `concat_ws` prints a boolean as `t` → `B4 info f-led-08 | info f-led-08 t t` and `…\nB4 info f-led-08`. Same strictness (exact literals).
 - State: local stack, design files as temp `20261225009000`/`009100`: 06_cdm_opening 77/77 PASS. Copies removed, stack stopped; nothing under `supabase/migrations` committed.
 - Assumptions: the info issue's check code B4 (builder deviation, R7) is accepted; the spec does not name it.
