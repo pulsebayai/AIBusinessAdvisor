@@ -42,10 +42,10 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 - [x] 1. Page header, back to Today, Today's menu from the list, the one test line. Proof: new tests; every existing test passes; Today looks the same.
 
 **PR-B database**
-- [ ] 2. M1 tables, role and rights. Proof: `09_connection_access_test`: every role against every table and function; a published text cannot change or be deleted; `consent_writer` can change nothing but a withdrawal.
-- [ ] 3. Give and withdraw, end to end with the test source. Proof: `09_consent_test`: AC-1 to AC-6. Two sessions agree at once; a second session agrees while the deletion runs.
-- [ ] 4. Lists and speed. Proof: `09_data_problems_test` on Company M and its variants, both limits, over 10 names, another business; p95 under 50 ms on the large company.
-- [ ] 5. M2, setup script, generated types. Proof: the wording equals `consent-text.md`; the script creates a business without consent and stops on a second run.
+- [x] 2. M1 tables, role and rights. Proof: `09_connection_access_test`: every role against every table and function; a published text cannot change or be deleted; `consent_writer` can change nothing but a withdrawal.
+- [x] 3. Give and withdraw, end to end with the test source. Proof: `09_consent_test`: AC-1 to AC-6. Two sessions agree at once; a second session agrees while the deletion runs.
+- [x] 4. Lists and speed. Proof: `09_data_problems_test` on Company M and its variants, both limits, over 10 names, another business; p95 under 50 ms on the large company.
+- [x] 5. M2, setup script, generated types. Proof: the wording equals `consent-text.md`; the script creates a business without consent and stops on a second run.
 - [ ] 6. Review, pull request, merge, check on dev: Nexa still reads "given" and all its figures are unchanged. Architecture rows, then pass the locks on.
 
 **PR-C screens**
@@ -78,6 +78,7 @@ AC-1, 5, 6: step 3 · AC-2, 3, 4, 10: steps 2, 3, 4, 8 · AC-7, 8, 11: step 7 ·
 - `data_problems` was first written with a subquery per voucher and ran into the time limit; it now joins as `calc_gates` does. Worst case on a clean database 35 ms p95 (limit 50). Tables full of deleted rows slow it down: watch this number in CI.
 - Today's button reads "Check your Tally connection" in every state (stronger when something is missing). Two older browser tests require the same keyboard stops by name in every state, so the second name "Data details" was dropped and the tests stay unedited.
 - Review (2026-12-25): the M1 rollback keeps wording that a consent record names; `link-tally-company.sql` refuses on a database without the test users; the buttons to the consent page need a contact address.
+- PR-B and PR-C are one pull request: the screens were finished before the lock came free, and `deploy-dev` applies migrations before it publishes the app, so the order the plan wanted still holds.
 
 ## Session log
 #### planner + architect · plan drafted · 2026-12-25
