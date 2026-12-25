@@ -806,6 +806,16 @@ describe('06c: a held card opened by its address (H1 to H3)', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it('"Figure looks wrong" on a held card is reported too, with the card type only', async () => {
+    actionsAnswer = answer(ok([HELD]));
+    tapAnswer = answer(ok('dismissed'));
+    await open();
+    await press(button(/^Dismiss/));
+    actionsAnswer = answer(ok([dismissed(SUPPLIER, 'figure_looks_wrong', null)]));
+    await press(button('Figure looks wrong'));
+    expect((reportFigureLooksWrong as jest.Mock).mock.calls).toEqual([['supplier_bills']]);
+  });
+
   it('the accountant: the page and the rows, no Done or Dismiss (H2)', async () => {
     role = 'accountant';
     actionsAnswer = answer(ok([HELD]));

@@ -15,7 +15,7 @@
  *     then the freshness line as on the dashboard ("Data status: …"); "Back to Today" → router.replace('/').
  *  K2 Group headings (header role), in toTasks' order: "Overdue" · each day as "Thursday 24 December" (full weekday,
  *     day, full month; no "today" in the heading) · "Waiting for a place" · "Earlier".
- *  K3 A row shows: the card's title (06b's titles) · its amount as on Today's card (bills and stock short, "₹47.1L";
+ *  K3 A row shows: the card's title (06b's titles) · its amount in exact rupees as on the "Why?" rows, so the shown and spoken text agree ("₹47,09,245";
  *     an estimate "about ₹70,000 less profit a month") or, when the figure is hidden, only the reason in the health
  *     section's words ("Waiting for Tally to sync again"); a closed card shows neither · the status in words, as its
  *     own text, with an icon beside it (the icon is not part of the words).
@@ -268,11 +268,11 @@ describe('AC-1: the week grouped by day', () => {
     expect(screen.getByLabelText('Collect overdue customer bills. No longer needed.')).toBeOnTheScreen();
   });
 
-  it('visible: amounts as on Today and the status in words (K3, K4)', async () => {
+  it('visible: amounts in exact rupees and the status in words (K3, K4)', async () => {
     await open();
-    expect(screen.getByText('₹47.1L')).toBeOnTheScreen();
-    expect(screen.getByText('₹43.7L')).toBeOnTheScreen();
-    expect(screen.getByText('₹3.3L')).toBeOnTheScreen();
+    expect(screen.getByText('₹47,09,245')).toBeOnTheScreen();
+    expect(screen.getByText('₹43,70,000')).toBeOnTheScreen();
+    expect(screen.getByText('₹3,30,000')).toBeOnTheScreen();
     expect(screen.getByText('about ₹70,000 less profit a month')).toBeOnTheScreen();
     for (const s of ['Open, due today', 'Open, due Sat', 'Overdue since Tue 22 Dec', 'Done, we check Tally until Tue 5 Jan', 'No longer needed']) {
       expect(screen.getByText(s)).toBeOnTheScreen();
