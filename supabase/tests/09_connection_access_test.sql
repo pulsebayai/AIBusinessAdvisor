@@ -6,7 +6,7 @@ select plan(18);
 create function pg_temp.as(p_role text, p_user text, p_sql text) returns text language plpgsql as $$
 declare r text;
 begin
-  perform set_config('request.jwt.claims', case when p_user is null then '' else json_build_object('sub', p_user, 'role', p_role)::text end, true);
+  perform set_config('request.jwt.claims', case when p_user is null then '' else json_build_object('sub', p_user, 'role', p_role, 'amr', json_build_array(json_build_object('method', 'otp', 'timestamp', floor(extract(epoch from clock_timestamp())))))::text end, true);
   execute format('set local role %I', p_role);
   execute p_sql into r;
   reset role;
