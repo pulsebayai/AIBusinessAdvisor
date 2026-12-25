@@ -46,6 +46,7 @@ describe('npm run test:hosted (01b step 6)', () => {
       'tests/hosted/cdm.hosted.ts',
       'tests/hosted/config.hosted.ts',
       'tests/hosted/fixture.hosted.ts',
+      'tests/hosted/health.hosted.ts',
       'tests/hosted/metrics.hosted.ts',
       'tests/hosted/perf.hosted.ts',
       'tests/hosted/replica.hosted.ts',
