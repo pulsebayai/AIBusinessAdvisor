@@ -495,98 +495,204 @@ select x.variant, date '2026-05-31', x.gate, x.state, x.reason, x.measures::json
   from (values
 -- no_cost_item: G3 counts 5 items; stock value has no value, so pct_no_movement is null (R5). G4: the kit is not sold.
 ('no_cost_item','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('no_cost_item','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('no_cost_item','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('no_cost_item','G3','pass','ok','{"items": 5, "negative_items": 0, "pct_no_movement": null}'),
 ('no_cost_item','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- negative_inward_value: stock value null -> pct_no_movement null; the soundbar has no sales, so G4 is unchanged.
 ('negative_inward_value','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('negative_inward_value','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('negative_inward_value','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('negative_inward_value','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": null}'),
 ('negative_inward_value','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- stock_only_purchase: one more dated supplier bill (1 of 7 = 14.2857%); 5 items; the bracket moved (bought), so
 -- no-movement is still the soundbar: 20,000 / 237,800 = 8.4104%.
 ('stock_only_purchase','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('stock_only_purchase','G2','fail','supplier_due_dates','{"supplier_bills": 7, "without_due_date": 1, "pct_without_due_date": 14.2857, "g1_state": "pass"}'),
+('stock_only_purchase','G2','fail','supplier_due_dates','{"supplier_bills": 7, "without_due_date": 1, "pct_without_due_date": 14.2857, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('stock_only_purchase','G3','pass','ok','{"items": 5, "negative_items": 0, "pct_no_movement": 8.4104}'),
 ('stock_only_purchase','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- books_from_last_year and duplicate_pair: no gate input changes.
 ('books_from_last_year','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('books_from_last_year','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('books_from_last_year','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('books_from_last_year','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('books_from_last_year','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 ('duplicate_pair','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('duplicate_pair','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('duplicate_pair','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('duplicate_pair','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('duplicate_pair','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g1_80pct: 8 of 10 dated = 80% < 90% -> fail too_few_due_dates; G2 then fails on G1 first (bill_check_failed).
 ('g1_80pct','G1','fail','too_few_due_dates','{"credit_sales": 10, "with_due_date": 8, "pct_with_due_date": 80.0000, "pct_untracked": 2.5186}'),
-('g1_80pct','G2','fail','bill_check_failed','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "fail"}'),
+('g1_80pct','G2','fail','bill_check_failed','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "fail", "pct_untracked_suppliers": 0}'),
 ('g1_80pct','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g1_80pct','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g1_untracked_at_10pct: receivables stay 117,130 (Arun 74,737, Eshan 11,713); 11,713 / 117,130 = 10% -> pass.
 ('g1_untracked_at_10pct','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 10.0000}'),
-('g1_untracked_at_10pct','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g1_untracked_at_10pct','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g1_untracked_at_10pct','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g1_untracked_at_10pct','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g1_untracked_over_10pct: 11,714 / 117,130 = 10.0009% > 10% -> fail untracked_customers (checked before due dates).
 ('g1_untracked_over_10pct','G1','fail','untracked_customers','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 10.0009}'),
-('g1_untracked_over_10pct','G2','fail','bill_check_failed','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "fail"}'),
+('g1_untracked_over_10pct','G2','fail','bill_check_failed','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "fail", "pct_untracked_suppliers": 0}'),
 ('g1_untracked_over_10pct','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g1_untracked_over_10pct','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g1_no_credit_sales: no bill-wise customer -> 0 credit-sale bills -> not_applicable; every customer is untracked
 -- (100%). G2: G1 not_applicable is not a failure, so G2 still fails on its own supplier test.
 ('g1_no_credit_sales','G1','not_applicable','no_credit_sales','{"credit_sales": 0, "with_due_date": 0, "pct_with_due_date": null, "pct_untracked": 100.0000}'),
-('g1_no_credit_sales','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "not_applicable"}'),
+('g1_no_credit_sales','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "not_applicable", "pct_untracked_suppliers": 0}'),
 ('g1_no_credit_sales','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g1_no_credit_sales','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 ('g1_bills_not_usable','G1','fail','bills_not_usable','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g1_bills_not_usable','G2','fail','bill_check_failed','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "fail"}'),
+('g1_bills_not_usable','G2','fail','bill_check_failed','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "fail", "pct_untracked_suppliers": 0}'),
 ('g1_bills_not_usable','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g1_bills_not_usable','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g2_at_10pct: 1 of 10 = 10% (not over 10%) and nothing else fails -> needs_confirmation.
 ('g2_at_10pct','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g2_at_10pct','G2','needs_confirmation','needs_owner_confirmation','{"supplier_bills": 10, "without_due_date": 1, "pct_without_due_date": 10.0000, "g1_state": "pass"}'),
+('g2_at_10pct','G2','needs_confirmation','needs_owner_confirmation','{"supplier_bills": 10, "without_due_date": 1, "pct_without_due_date": 10.0000, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g2_at_10pct','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g2_at_10pct','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 ('g2_over_10pct','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g2_over_10pct','G2','fail','supplier_due_dates','{"supplier_bills": 9, "without_due_date": 1, "pct_without_due_date": 11.1111, "g1_state": "pass"}'),
+('g2_over_10pct','G2','fail','supplier_due_dates','{"supplier_bills": 9, "without_due_date": 1, "pct_without_due_date": 11.1111, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g2_over_10pct','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g2_over_10pct','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 ('g2_cash_bank_not_usable','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g2_cash_bank_not_usable','G2','fail','cash_bank_not_usable','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g2_cash_bank_not_usable','G2','fail','cash_bank_not_usable','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g2_cash_bank_not_usable','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g2_cash_bank_not_usable','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g3_negative_item: speaker -1 x 2,000 = -2,000, stock 222,800; no-movement 20,000 / 222,800 = 8.9767%.
 ('g3_negative_item','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g3_negative_item','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g3_negative_item','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g3_negative_item','G3','fail','negative_stock','{"items": 4, "negative_items": 1, "pct_no_movement": 8.9767}'),
 ('g3_negative_item','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g3_zero_item: speaker 0 -> counts 0; stock 224,800; 20,000 / 224,800 = 8.8968%; not negative -> pass.
 ('g3_zero_item','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g3_zero_item','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g3_zero_item','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g3_zero_item','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.8968}'),
 ('g3_zero_item','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 ('g3_stock_not_usable','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g3_stock_not_usable','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g3_stock_not_usable','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g3_stock_not_usable','G3','fail','stock_not_usable','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g3_stock_not_usable','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 90.1639}'),
 -- g3g4_no_stock_items: no items -> both not_applicable; stock value 0 -> pct_no_movement null; nothing covered -> 0%.
 ('g3g4_no_stock_items','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g3g4_no_stock_items','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g3g4_no_stock_items','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g3g4_no_stock_items','G3','not_applicable','no_stock_items','{"items": 0, "negative_items": 0, "pct_no_movement": null}'),
 ('g3g4_no_stock_items','G4','not_applicable','no_stock_items','{"items_sold": 0, "items_with_cost": 0, "pct_sales_covered": 0.0000}'),
 -- g4_at_80pct: 137,500 / (152,500 + 19,375) = 80% -> pass. g4_below_80pct: / 171,876 = 79.9995% -> fail.
 ('g4_at_80pct','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g4_at_80pct','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g4_at_80pct','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g4_at_80pct','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g4_at_80pct','G4','pass','ok','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 80.0000}'),
 ('g4_below_80pct','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g4_below_80pct','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g4_below_80pct','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g4_below_80pct','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g4_below_80pct','G4','fail','cost_coverage_low','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": 79.9995}'),
 -- g4_no_recent_sales: 90-day net sales 152,500 - 152,500 = 0 -> not_applicable; coverage has a zero divisor -> null.
 ('g4_no_recent_sales','G1','pass','ok','{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
-('g4_no_recent_sales','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+('g4_no_recent_sales','G2','fail','supplier_due_dates','{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('g4_no_recent_sales','G3','pass','ok','{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('g4_no_recent_sales','G4','not_applicable','no_recent_sales','{"items_sold": 2, "items_with_cost": 2, "pct_sales_covered": null}')
   ) x(variant, gate, state, reason, measures);
+
+-- ==== Variants added after the PR-B review (spec A3) =================================================================
+-- One item without a cost blanks both ageing figures, whether or not that item is itself aged or unsold.
+insert into company_m_variant (name, about, change_sql)
+select 'no_cost_item_sold', 'As no_cost_item, and one kit went out on a 20 May delivery note: 3 left, no cost, not unsold.',
+  change_sql || $v$
+insert into cdm.stock_movement (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_id, line_no, date, item_name, item_id, movement_kind, quantity, value, unit, godown)
+values ('4a700000-0000-4000-8000-000000000512', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-V51:I2', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30',
+  '4a300000-0000-4000-8000-000000000051', 2, '2026-05-20', 'Wall Mount Kit (M)', '4a200000-0000-4000-8000-000000000005',
+  'delivery_note', -1, -500, 'Nos', 'Main Location');
+$v$ from company_m_variant where name = 'no_cost_item';
+insert into company_m_variant (name, about, change_sql) values
+('no_cost_item_received',
+ 'An item without a cost that is not aged: 5 kits received on 10 May for 5,000, 1 rejected out the same day at 6,000 '
+ '(inward 4 units, -1,000); 4 left, all received in the last 90 days.',
+ $v$
+insert into cdm.item (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at, name,
+  stock_group, base_unit, costing_method, costing_supported, opening_qty, opening_value, tally_closing_qty, tally_closing_value)
+values ('4a200000-0000-4000-8000-000000000005', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-I-5', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', 'Wall Mount Kit (M)', 'Electronics (M)', 'Nos',
+  'Avg. Cost', true, 0, 0, 4, null);
+insert into cdm.voucher (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_type, base_type, voucher_number, date, party_ledger_name, party_ledger_id, amount, is_cancelled, is_optional,
+  posts_ledgers, moves_stock)
+values ('4a300000-0000-4000-8000-000000000051', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-V51', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', 'Receipt Note', 'Receipt Note', 'M-51',
+  '2026-05-10', null, null, 5000, false, false, false, true);
+insert into cdm.stock_movement (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_id, line_no, date, item_name, item_id, movement_kind, quantity, value, unit, godown)
+select ('4a700000-0000-4000-8000-00000000051' || x.ln::text)::uuid, 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-V51:I' || x.ln, '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30',
+  '4a300000-0000-4000-8000-000000000051', x.ln, date '2026-05-10', 'Wall Mount Kit (M)',
+  '4a200000-0000-4000-8000-000000000005', x.kind, x.qty, x.val, 'Nos', 'Main Location'
+from (values (1, 'receipt_note', 5, 5000), (2, 'rejection_out', -1, -6000)) x(ln, kind, qty, val);
+$v$),
+('over_settled_bill',
+ 'Bharat pays 17,080 on 31 May against bill B-4, which owes 7,080, in two parts (5,000 and 12,080). Only the 7,080 '
+ 'that reduced the bill counts in days to pay.',
+ $v$
+insert into cdm.voucher (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_type, base_type, voucher_number, date, party_ledger_name, party_ledger_id, amount, is_cancelled, is_optional,
+  posts_ledgers, moves_stock)
+values ('4a300000-0000-4000-8000-000000000051', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-V51', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', 'Receipt', 'Receipt', 'M-51',
+  '2026-05-31', 'Bharat Retail (M)', '4a100000-0000-4000-8000-000000000022', 17080, false, false, true, false);
+insert into cdm.voucher_line (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_id, line_no, date, ledger_name, ledger_id, amount, is_debit, line_class, is_own_transfer)
+select ('4a400000-0000-4000-8000-00000000051' || x.ln::text)::uuid, 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-V51:L' || x.ln, '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30',
+  '4a300000-0000-4000-8000-000000000051', x.ln, date '2026-05-31', x.lname, x.lid::uuid, x.amount, x.amount < 0, x.cls, false
+from (values (1, 'Cash (M)',          '4a100000-0000-4000-8000-000000000002', -17080.00, 'bank_cash'),
+             (2, 'Bharat Retail (M)', '4a100000-0000-4000-8000-000000000022',  17080.00, 'party')) x(ln, lname, lid, amount, cls);
+insert into cdm.bill_allocation (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_id, voucher_line_id, party_ledger_id, bill_id, kind, bill_name, date, amount, alloc_no)
+select ('4a600000-0000-4000-8000-00000000512' || x.n::text)::uuid, 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-V51:L2:A' || x.n, '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30',
+  '4a300000-0000-4000-8000-000000000051', '4a400000-0000-4000-8000-000000000512', '4a100000-0000-4000-8000-000000000022',
+  '4a500000-0000-4000-8000-000000000008', 'agst_ref', 'B-4', date '2026-05-31', x.amount, x.n
+from (values (1, 5000.00), (2, 12080.00)) x(n, amount);
+$v$),
+('g1_unreadable_balance',
+ 'G1: the opening balance of Eshan (no bill-wise) could not be read, so what untracked customers owe is unknown.',
+ $v$
+update cdm.ledger set opening_balance = null where id = '4a100000-0000-4000-8000-000000000025';
+$v$),
+('g2_untracked_suppliers',
+ 'G2 measure: Tara has no bill-wise tracking and is owed 17,640 of 163,240.',
+ $v$
+update cdm.ledger set is_bill_wise = false where id = '4a100000-0000-4000-8000-000000000032';
+$v$),
+('g2_unreadable_supplier',
+ 'G2 measure: the opening balance of Sigma could not be read, so the untracked share is unknown.',
+ $v$
+update cdm.ledger set opening_balance = null where id = '4a100000-0000-4000-8000-000000000031';
+$v$);
+
+-- Both no-cost variants: the business figures of no_cost_item. Item rows: sold kit = aged (3 - 0 received), not unsold;
+-- received kit = not aged (4 - 5, never below 0: no row), unsold.
+insert into company_m_variant_answer (variant, as_of_date, code, subject_kind, subject_id, value, reason)
+select v, as_of_date, code, subject_kind, subject_id, value, reason
+  from company_m_variant_answer cross join unnest(array['no_cost_item_sold', 'no_cost_item_received']) v
+ where variant = 'no_cost_item'
+   and (subject_kind = 'business' or (v = 'no_cost_item_sold' and code = 'stock_over_90d')
+                                  or (v = 'no_cost_item_received' and code = 'stock_unsold_90d'));
+-- over_settled_bill: M's 4,199,900 / 96,370 plus B-4 7,080 x 19 days (12-31 May) = 134,520
+--   -> 4,334,420 / 103,450 = 41.8987 (counting the whole 17,080 would give 39.8802).
+--   C2: (2,973,600 + 134,520) / (63,720 + 7,080) = 3,108,120 / 70,800 = 43.9.
+insert into company_m_variant_answer (variant, as_of_date, code, subject_kind, subject_id, value, reason) values
+('over_settled_bill','2026-05-31','days_to_pay','business','',41.8987,null),
+('over_settled_bill','2026-05-31','days_to_pay','party','4a100000-0000-4000-8000-000000000022',43.9000,null);
+
+-- Gates: M's rows, with what each variant changes.
+insert into company_m_variant_gate (variant, as_of_date, gate, state, reason, measures)
+select v.name, g.as_of_date, g.gate, coalesce(c.state, g.state), coalesce(c.reason, g.reason), g.measures || coalesce(c.m::jsonb, '{}')
+  from unnest(array['no_cost_item_sold', 'no_cost_item_received', 'over_settled_bill', 'g1_unreadable_balance',
+                    'g2_untracked_suppliers', 'g2_unreadable_supplier']) v(name)
+ cross join company_m_gate g
+  left join (values
+    -- a 5th item with stock and no cost: no stock value, so no share of it
+    ('no_cost_item_sold',      'G3', null, null, '{"items": 5, "pct_no_movement": null}'),
+    ('no_cost_item_received',  'G3', null, null, '{"items": 5, "pct_no_movement": null}'),
+    -- receivables 117,130 - 17,080 = 100,050; Eshan 2,950 = 2.9485%
+    ('over_settled_bill',      'G1', null, null, '{"pct_untracked": 2.9485}'),
+    -- unknown is not 0: G1 fails and shows no share
+    ('g1_unreadable_balance',  'G1', 'fail', 'untracked_customers', '{"pct_untracked": null}'),
+    ('g1_unreadable_balance',  'G2', 'fail', 'bill_check_failed',   '{"g1_state": "fail"}'),
+    -- 17,640 / 163,240 = 10.8062%; a measure only, the state does not change
+    ('g2_untracked_suppliers', 'G2', null, null, '{"pct_untracked_suppliers": 10.8062}'),
+    ('g2_unreadable_supplier', 'G2', null, null, '{"pct_untracked_suppliers": null}')
+  ) c(name, gate, state, reason, m) on c.name = v.name and c.gate = g.gate
+ where g.as_of_date = '2026-05-31';

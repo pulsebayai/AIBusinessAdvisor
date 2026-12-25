@@ -20,7 +20,7 @@
 -- A missing function fails its own named assertions (errors are caught and shown as 'ERROR <sqlstate> <message>').
 -- Hosted dev (`app.test_target = 'hosted'`): the 7 structure checks run; everything that loads Company M skips.
 begin;
-select plan(55);
+select plan(62);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -66,7 +66,7 @@ select is(pg_temp.q($$select has_schema_privilege('metrics_job', 'metrics', 'CRE
 
 select pg_temp.hosted() as hosted \gset
 \if :hosted
-select skip('hosted: Company M is written rows (rolled back); only the structure checks run on hosted', 48);
+select skip('hosted: Company M is written rows (rolled back); only the structure checks run on hosted', 55);
 \else
 set local client_min_messages = warning;
 \ir fixtures/metrics/company-m.psql
@@ -74,7 +74,7 @@ set local client_min_messages = warning;
 \ir fixtures/metrics/company-m.variants.psql
 
 -- ---- Company X: a second business and link sharing nothing with M ---------------------------------------------------
--- One credit sale of 1,000 (no GST) on 20 May to customer XC, bill X-1 due 25 May (overdue at
+-- Books from 1 Mar 2026 (a capital journal that nets to 0). One credit sale of 1,000 (no GST) on 20 May to customer XC, bill X-1 due 25 May (overdue at
 -- 31 May); one item, 5 in opening stock at 100 each, 1 sold. Its own figures at 31 May: sales mtd 1,000, receivables
 -- 1,000, overdue 1,000, stock 400, cash and bank 1,000 (opening cash only).
 insert into app.business (id, name, sector, business_type, state_code, created_at, updated_at) values
@@ -123,7 +123,18 @@ insert into cdm.voucher (id, business_id, link_id, source_system, source_record_
                          is_cancelled, is_optional, posts_ledgers, moves_stock)
 values ('4a310000-0000-4000-8000-000000000001', 'b4a00000-0000-4000-8000-000000000058', '14a00000-0000-4000-8000-000000000058',
         'tally', 'X-V01', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', 'Sales', 'Sales', 'X-01',
-        '2026-05-20', 'Customer (X)', '4a110000-0000-4000-8000-000000000021', 1000, false, false, true, true);
+        '2026-05-20', 'Customer (X)', '4a110000-0000-4000-8000-000000000021', 1000, false, false, true, true),
+       ('4a310000-0000-4000-8000-000000000002', 'b4a00000-0000-4000-8000-000000000058', '14a00000-0000-4000-8000-000000000058',
+        'tally', 'X-V02', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', 'Journal', 'Journal', 'X-02',
+        '2026-03-01', null, null, 100, false, false, true, false);
+insert into cdm.voucher_line (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+                              voucher_id, line_no, date, ledger_name, ledger_id, amount, is_debit, line_class,
+                              is_own_transfer)
+select x.id::uuid, 'b4a00000-0000-4000-8000-000000000058', '14a00000-0000-4000-8000-000000000058', 'tally',
+       'X-V02:L' || x.ln, '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30',
+       '4a310000-0000-4000-8000-000000000002', x.ln, date '2026-03-01', 'Capital (X)',
+       '4a110000-0000-4000-8000-000000000001', x.amount, x.amount < 0, 'other', false
+  from (values ('4a410000-0000-4000-8000-000000000021', 1, -100.00), ('4a410000-0000-4000-8000-000000000022', 2, 100.00)) x(id, ln, amount);
 insert into cdm.voucher_line (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
                               voucher_id, line_no, date, ledger_name, ledger_id, amount, is_debit, line_class,
                               is_own_transfer)
@@ -405,6 +416,14 @@ select is(pg_temp.in_variant('books_from_last_year',
             $$select pg_temp.q($q$select metrics.books_start('14a00000-0000-4000-8000-00000000004d')::text$q$)$$),
   '2025-03-01', 'AC-7 (audit 6): books_start moves back to the 1 Mar 2025 journal (variant books_from_last_year)');
 
+select is(pg_temp.in_variant('over_settled_bill',
+            $$select pg_temp.lf(array['v-os:calc_bills'], '14a00000-0000-4000-8000-00000000004d', '2026-05-31', array['days_to_pay'])
+                     || ' C2 ' || pg_temp.lf(array['v-os2:calc_bills'], '14a00000-0000-4000-8000-00000000004d', '2026-05-31', array['days_to_pay'], 'party',
+                                       '4a100000-0000-4000-8000-000000000022')$$),
+          pg_temp.fmt_want('2026-05-31', array['days_to_pay'], 'over_settled_bill') || ' C2 '
+          || pg_temp.fmt_want('2026-05-31', array['days_to_pay'], 'over_settled_bill', 'party', '4a100000-0000-4000-8000-000000000022'),
+  'A3: a bill paid more than it owed counts only the amount that reduced it in days_to_pay (variant over_settled_bill)');
+
 -- AC-7 last_year: with books from 1 Mar 2025, every value at 31 May 2025 equals the stored last_year comparison;
 -- where the basis is none, the value there is null. (Choosing the basis is M4's; this checks the value at that date.)
 create function pg_temp.ac7_last_year() returns text language plpgsql as $$
@@ -575,7 +594,7 @@ select is(pg_temp.in_variant(v, format('select pg_temp.cmp(%L, %L, %L::date[], %
             (select array_agg(distinct as_of_date) from pg_temp.company_m_variant_answer where variant = v), f, v)), '',
   format('AC-2 variant %s: calc_%s equals M''s answers with the variant''s changes, at %s', v, f,
          (select string_agg(distinct as_of_date::text, ', ') from pg_temp.company_m_variant_answer where variant = v)))
-  from unnest(array['no_cost_item', 'negative_inward_value', 'stock_only_purchase', 'books_from_last_year', 'duplicate_pair'])
+  from unnest(array['no_cost_item', 'no_cost_item_sold', 'no_cost_item_received', 'negative_inward_value', 'stock_only_purchase', 'books_from_last_year', 'duplicate_pair'])
        with ordinality vu(v, vo)
  cross join unnest(array['ledger', 'bills', 'stock']) with ordinality fu(f, fo)
  order by vo, fo;

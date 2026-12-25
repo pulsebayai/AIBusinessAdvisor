@@ -389,6 +389,7 @@ insert into company_m_comparison (as_of_date, code, comparison_basis, comparison
 --   Customers without bill-wise: C5 owes 2,950 of 117,130 = 2.5186% (<= 10%). bills usable -> pass, ok.
 -- G2: supplier New Ref bills dated in the 180 days: T-101, T-102, U-201, S-301, U-202, S-302 = 6 (advance ADV-U1 is
 --   not a New Ref). Without a due date: T-101 -> 1 / 6 = 16.6667% > 10% -> fail, supplier_due_dates.
+--   Every supplier is bill-wise, so none of the 163,240 owed is untracked: 0% (reported only, A3).
 -- G3: 4 items, none negative, stock usable -> pass. No movement of any kind since 3 Mar: I2 (20,000) / 232,800
 --   = 8.5911% (reported only).
 -- G4: items with 'sales' movements since 3 Mar: I1 (30,000 + 30,000 + 45,000 + 15,000 = 120,000) and I4
@@ -398,7 +399,7 @@ insert into company_m_gate (as_of_date, gate, state, reason, measures) values
 ('2026-05-31','G1','pass','ok',
  '{"credit_sales": 10, "with_due_date": 9, "pct_with_due_date": 90.0000, "pct_untracked": 2.5186}'),
 ('2026-05-31','G2','fail','supplier_due_dates',
- '{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass"}'),
+ '{"supplier_bills": 6, "without_due_date": 1, "pct_without_due_date": 16.6667, "g1_state": "pass", "pct_untracked_suppliers": 0}'),
 ('2026-05-31','G3','pass','ok',
  '{"items": 4, "negative_items": 0, "pct_no_movement": 8.5911}'),
 ('2026-05-31','G4','pass','ok',

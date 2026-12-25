@@ -24,7 +24,7 @@
 -- Step 5 (M3 seed) assertions come last: one current version for each of the 35 codes, all provisional OWNER-1.
 -- Ids: business be70…NNN, link de70…NNN, company 5ce7…NNN (not a stub company: nothing is pulled), NNN = case.
 begin;
-select plan(64);
+select plan(65);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -441,6 +441,13 @@ select case when pg_temp.hosted() then skip('hosted: no rows are written', 1)
                     pg_temp.sts(9, array['t_plain'])),
      't_plain:ok/NULL -> date moved -> t_plain:pending/NULL',
      'AC-13 pending: same mapping run, mapped_as_of moves from 23:59:59 to 00:00:00 IST (a new IST date): ok becomes pending') end;
+select case when pg_temp.hosted() then skip('hosted: no rows are written', 1)
+  else is(concat_ws(' -> ',
+    pg_temp.q($$delete from metrics.metric_snapshot where business_id = 'be700000-0000-4000-8000-000000000010' and code = 't_plain'
+                 returning 'row gone'$$),
+    pg_temp.sts(10, array['t_plain'])),
+     'row gone -> t_plain:pending/NULL',
+     'pending: a current definition with no stored row yet is not calculated, which is not the same as no_value') end;
 select case when pg_temp.hosted() then skip('hosted: no rows are written', 1)
   else is(concat_ws(' ', pg_temp.sts(3, array['t_uncert']), pg_temp.sts(3, array['t_prov'])),
      't_uncert:not_certified/NULL t_prov:not_certified/NULL',
