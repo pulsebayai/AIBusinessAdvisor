@@ -9,7 +9,7 @@ Spec: ./spec.md · Status: approved (Raja, 2026-12-25, standing approval: "pleas
 ## Files that change
 **T** = tester-owned; the builder never edits these.
 - **PR-A:** this feature's `sdlc/` folder; `packages/metrics/{r1-actions.yaml,actions.lock.json}`; `scripts/metrics/build-actions.mjs`. **T** `tests/scripts/action-definitions.test.ts`. Roadmap row 06 follows in a docs-only pull request.
-- **PR-B:** migrations M1 and M2 with rollbacks; `packages/shared/src/database.types.ts` (generated); `architecture.md`. **T** `supabase/tests/09_action_{rules,plan,access,why,perf}_test.sql`; `supabase/tests/fixtures/actions/`; `tests/hosted/actions.hosted.ts` with its SQL and report helper; `tests/scripts/action-definitions.test.ts` (seed check); one added name each in the two tests that list allowed names.
+- **PR-B:** migrations M1 and M2 with rollbacks; `packages/shared/src/database.types.ts` (generated); `architecture.md`. **T** `supabase/tests/09_action_{rules,plan,access,why,perf}_test.sql`; `supabase/tests/fixtures/actions/`; `tests/hosted/actions.hosted.ts` with its SQL and report helper; `tests/scripts/action-definitions.test.ts` (seed check); this step's own names in the three tests that list allowed names.
 
 ## Migrations
 Forward-only, numbered above the highest on main when PR-B opens.
@@ -35,11 +35,11 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 - [x] 1. **Rules file and generator** (AC-21). Tests: the file equals the design text; each rejection above; the same input gives the same SQL; a changed limit or sentence without a new version fails; quotes are escaped; every number in the plain-language text matches its value under `limits`, `weights` or `holidays`. *Fails first:* files missing. Proof: `npx jest tests/scripts/action-definitions`, then the 6 commands. **Reviewer, then open PR-A.**
 
 ### PR-B: database (after 05a)
-- [ ] 2. **Recheck the contract** (architect). Apply M1 on main with 05a merged. Compare `vital_answer`'s columns and statuses with `action_answer`. Proof: apply, roll back, re-apply gives an identical schema.
-- [ ] 3. **Rules** (AC-1 to 5). `09_action_rules_test.sql`: each limit on and just past; each vital status; nulls; zero margin; hidden sales; order and ties; a method with a missing number is refused; one seed file equal to the rules file. Build: M1 and M2.
-- [ ] 4. **Weekly plan** (AC-8 to 13, 20). `09_action_plan_test.sql` calls `plan_actions` with fixed dates over at least five weeks: five firing rules; done early; overdue into the next week; displaced; returned after 14 days; reopened within 14; hidden on a Monday; first run on a Friday and a Saturday; 26 January.
-- [ ] 5. **Reading, tapping and hiding** (AC-6, 7, 14, 18, 19). Each needed figure hidden in turn; every role; privileges on all new objects; every tap from every state; a tap while the job holds the business. The tester proves that each hiding test can fail with a planted, uncommitted fault.
-- [ ] 6. **"Why?" and trace** (AC-15 to 17, 23). A fixture with a real margin fall and a real sales fall, both comparison kinds, a freight remainder, a split bill and a bill without a voucher. One failing business leaves the others planned.
+- [x] 2. **Recheck the contract** (architect). Apply M1 on main with 05a merged. Compare `vital_answer`'s columns and statuses with `action_answer`. Proof: apply, roll back, re-apply gives an identical schema.
+- [x] 3. **Rules** (AC-1 to 5). `09_action_rules_test.sql`: each limit on and just past; each vital status; nulls; zero margin; hidden sales; order and ties; a method with a missing number is refused; one seed file equal to the rules file. Build: M1 and M2.
+- [x] 4. **Weekly plan** (AC-8 to 13, 20). `09_action_plan_test.sql` calls `plan_actions` with fixed dates over at least five weeks: five firing rules; done early; overdue into the next week; displaced; returned after 14 days; reopened within 14; hidden on a Monday; first run on a Friday and a Saturday; 26 January.
+- [x] 5. **Reading, tapping and hiding** (AC-6, 7, 14, 18, 19). Each needed figure hidden in turn; every role; privileges on all new objects; every tap from every state; a tap while the job holds the business. The tester proves that each hiding test can fail with a planted, uncommitted fault.
+- [x] 6. **"Why?" and trace** (AC-15 to 17, 23). A fixture with a real margin fall and a real sales fall, both comparison kinds, a freight remainder, a split bill and a bill without a voucher. One failing business leaves the others planned.
 - [ ] 7. **Speed and hosted checks** (AC-22, 24), then the 6 commands. **Reviewer, then open PR-B.**
 - [ ] 8. **Live on dev.** Nexa's planned cards match a hand calculation from its figures; one green regression run on dev; architecture rows; locks released.
 
@@ -64,7 +64,8 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 All 24 ACs map to tests in spec §Test strategy and are green; the full suite is green on each PR's last code commit; one green dev regression run after PR-B; Nexa's cards on dev match a hand calculation.
 
 ## Deviations from plan
-(none yet)
+- The database tests for steps 3 to 7 were written together, red first on a database without M1, while 05a finished. PR-B's migrations were written on a scratch Postgres 16; CI is their first run on Postgres 17.
+- A third exact list needed this step's names: the foreign keys in `07_metrics_access_test.sql`.
 
 ## Session log
 #### planner + architect · scope, spec and plan · 2026-12-25
@@ -94,3 +95,15 @@ All 24 ACs map to tests in spec §Test strategy and are green; the full suite is
 - The rules text was clarified in four places before any version was merged, so it stays version 1.
 - Roadmap edit taken out of this branch; it follows as a docs-only pull request.
 - Next: open PR-A; then step 2 once 05a is live.
+
+#### tester · steps 3 to 7 tests · 2026-12-25
+- Produced: `supabase/tests/09_action_{rules,plan,access,why,perf}_test.sql` (92 + 91 + 63 + 37 + 7), `supabase/tests/fixtures/actions/{why_companies,plan_seed}.psql`, `tests/hosted/actions.hosted.ts` with `actions/actions_checks.sql` and `lib/actions-report{,.test}.ts`, the seed check in `tests/scripts/action-definitions.test.ts`, and this step's names in three exact lists.
+- Red run without M1: every failure is a missing object. 64 faults were planted in scratch copies. Three were not caught at first: a sales return left out of "Why?" (test added, now caught) and two single-layer hiding faults, where a second guard still hides the card.
+- Found: a rules version without a `holidays` list was accepted, and then no day counted as a working day. Fixed in M1.
+- Settled as spec C7 and C8, and AC-20 made exact (which event carries an amount and a due day).
+
+#### builder + architect · steps 2 to 7 · 2026-12-25
+- M1 and M2 with rollbacks on main with 05a merged; types generated from the scratch database. `vital_answer`'s columns and status names are unchanged from the design.
+- Proof on Postgres 16: 290 of 290 new database checks; roll back and apply again gives the same schema; the seed runs twice.
+- Known and accepted: if new figures arrive while a business is being planned, its record can carry the older run number for one minute; the next pass corrects it.
+- Next: reviewer; then this step's turn for the locks, migration numbers above main's highest, architecture rows, the 6 commands, PR-B.

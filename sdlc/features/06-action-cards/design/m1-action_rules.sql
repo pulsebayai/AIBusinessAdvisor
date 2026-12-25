@@ -14,7 +14,7 @@ create table metrics.action_method (
   check (definition @? '$.limits ? (@.min_amount_pct >= 0 && @.sales_fall_pct > 0 && @.max_per_week > 0 && @.day_gap > 0
     && @.wait_days > 0 && @.not_relevant_days > 0 && @.reopen_days > 0)'),
   check (definition @? '$.weights ? (@.high > 0 && @.medium > 0)'),
-  check (jsonb_typeof(definition -> 'holidays') = 'array'));
+  check (coalesce(jsonb_typeof(definition -> 'holidays') = 'array', false)));   -- a missing list would read as "never a working day"
 create unique index action_method_one_current on metrics.action_method (is_current) where is_current;
 
 create table metrics.action_certification (
