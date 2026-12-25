@@ -5,15 +5,157 @@ export type Database = {
   
   "metrics": {
           Tables: {
-            [_ in never]: never
+            "data_gate_status": {
+                  Row: {
+                    "business_id": string,"gate": Database["metrics"]['Enums']["gate"],"measures": NonNullable<Json>,"reason": string,"run_id": number,"state": Database["metrics"]['Enums']["gate_state"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "business_id": string,"gate": Database["metrics"]['Enums']["gate"],"measures": NonNullable<Json>,"reason": string,"run_id": number,"state": Database["metrics"]['Enums']["gate_state"]
+                  }
+                  Update: {
+                    "business_id"?: string,"gate"?: Database["metrics"]['Enums']["gate"],"measures"?: NonNullable<Json>,"reason"?: string,"run_id"?: number,"state"?: Database["metrics"]['Enums']["gate_state"]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "data_gate_status_run_id_fkey"
+      columns: ["run_id"]
+isOneToOne: false
+      referencedRelation: "metric_run"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"metric_certification": {
+                  Row: {
+                    "approved_by_ref": string,"approved_on": string,"code": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_by_ref": string,"approved_on": string,"code": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version": number
+                  }
+                  Update: {
+                    "approved_by_ref"?: string,"approved_on"?: string,"code"?: string,"level"?: Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "metric_certification_code_version_fkey"
+      columns: ["code","version"]
+isOneToOne: false
+      referencedRelation: "metric_definition"
+      referencedColumns: ["code","version"]
+    }
+                  ]
+                },"metric_definition": {
+                  Row: {
+                    "areas": (string)[],"code": string,"definition": NonNullable<Json>,"definition_sha": string,"gates": (Database["metrics"]['Enums']["gate"])[],"is_current": boolean,"label": string,"unit": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "areas": (string)[],"code": string,"definition": NonNullable<Json>,"definition_sha": string,"gates"?: (Database["metrics"]['Enums']["gate"])[],"is_current"?: boolean,"label": string,"unit": string,"version": number
+                  }
+                  Update: {
+                    "areas"?: (string)[],"code"?: string,"definition"?: NonNullable<Json>,"definition_sha"?: string,"gates"?: (Database["metrics"]['Enums']["gate"])[],"is_current"?: boolean,"label"?: string,"unit"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"metric_run": {
+                  Row: {
+                    "as_of_date": string,"business_id": string,"error_sqlstate": string | null,"finished_at": string,"id": number,"link_id": string,"mapping_run_id": number,"source_as_of": string,"started_at": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "as_of_date": string,"business_id": string,"error_sqlstate"?: string | null,"finished_at"?: string,"id"?: never,"link_id": string,"mapping_run_id": number,"source_as_of": string,"started_at": string,"status": string
+                  }
+                  Update: {
+                    "as_of_date"?: string,"business_id"?: string,"error_sqlstate"?: string | null,"finished_at"?: string,"id"?: never,"link_id"?: string,"mapping_run_id"?: number,"source_as_of"?: string,"started_at"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"metric_snapshot": {
+                  Row: {
+                    "as_of_date": string,"business_id": string,"code": string,"comparison_basis": string,"comparison_value": number | null,"inputs": NonNullable<Json>,"run_id": number,"source_as_of": string,"sources": (string)[],"subject_id": string,"subject_kind": string,"value": number | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "as_of_date": string,"business_id": string,"code": string,"comparison_basis"?: string,"comparison_value"?: number | null,"inputs": NonNullable<Json>,"run_id": number,"source_as_of": string,"sources": (string)[],"subject_id"?: string,"subject_kind"?: string,"value"?: number | null,"version": number
+                  }
+                  Update: {
+                    "as_of_date"?: string,"business_id"?: string,"code"?: string,"comparison_basis"?: string,"comparison_value"?: number | null,"inputs"?: NonNullable<Json>,"run_id"?: number,"source_as_of"?: string,"sources"?: (string)[],"subject_id"?: string,"subject_kind"?: string,"value"?: number | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "metric_snapshot_code_version_fkey"
+      columns: ["code","version"]
+isOneToOne: false
+      referencedRelation: "metric_definition"
+      referencedColumns: ["code","version"]
+    },{
+      foreignKeyName: "metric_snapshot_run_id_fkey"
+      columns: ["run_id"]
+isOneToOne: false
+      referencedRelation: "metric_run"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
           }
           Views: {
             [_ in never]: never
           }
           Functions: {
-            "data_status":
+            "books_start":
+{ Args: { "p_link_id": string }; Returns: string
+                           },
+"business_metrics":
+{ Args: { "p_business_id": string,"p_codes"?: (string)[] }; Returns: {
+              "as_of_date": string,"certification": string,"code": string,"comparison_basis": string,"comparison_value": number,"label": string,"reason": string,"source_as_of": string,"status": string,"unit": string,"value": number,"version": number
+            }[]
+                           },
+"calc_bills":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"calc_gates":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "gate": Database["metrics"]['Enums']["gate"],"measures": Json,"reason": string,"state": Database["metrics"]['Enums']["gate_state"]
+            }[]
+                           },
+"calc_ledger":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"calc_stock":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"calc_values":
+{ Args: { "p_at": string,"p_link_id": string }; Returns: {
+              "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"current_run":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"is_current": boolean,"run_id": number
+            }[]
+                           },
+"data_checks":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"gate": string,"is_current": boolean,"measures": Json,"reason": string,"state": string
+            }[]
+                           },
+"data_status":
 { Args: { "p_business_id"?: string }; Returns: {
               "area": string,"as_of": string,"business_id": string,"reason": string,"status": string
+            }[]
+                           },
+"metric_answer":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"certification": string,"code": string,"comparison_basis": string,"comparison_value": number,"label": string,"reason": string,"source_as_of": string,"status": string,"unit": string,"value": number,"version": number
             }[]
                            },
 "today_checks":
@@ -28,7 +170,7 @@ export type Database = {
                            }
           }
           Enums: {
-            [_ in never]: never
+            "cert_level": "provisional"|"certified","gate": "G1"|"G2"|"G3"|"G4","gate_state": "pass"|"partial"|"fail"|"needs_confirmation"|"not_applicable"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -144,7 +286,7 @@ export type CompositeTypes<
 export const Constants = {
   "metrics": {
           Enums: {
-            
+            "cert_level": ["provisional", "certified"],"gate": ["G1", "G2", "G3", "G4"],"gate_state": ["pass", "partial", "fail", "needs_confirmation", "not_applicable"]
           }
         }
 } as const

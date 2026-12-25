@@ -177,11 +177,13 @@ select is(pg_temp.q($$select relrowsecurity::text || ' ' || (select relrowsecuri
                      from pg_class where oid = 'app.mapping_state'::regclass$$),
   'true true', 'RLS is on for app.mapping_state and app.area_result');
 select is(pg_temp.policies('app', 'mapping_state'),
-  'cdm_mapper_all ALL {cdm_mapper} true true;mapping_state_select_member SELECT {authenticated} app.is_member(business_id) ',
-  'app.mapping_state policies: cdm_mapper_all, and members SELECT via app.is_member');
+  'cdm_mapper_all ALL {cdm_mapper} true true;mapping_state_select_member SELECT {authenticated} app.is_member(business_id) ;'
+  'metrics_job_read SELECT {metrics_job} true ',
+  'app.mapping_state policies: cdm_mapper_all, members SELECT via app.is_member, and 04a''s metrics_job_read (SELECT to metrics_job, true)');
 select is(pg_temp.policies('app', 'area_result'),
-  'area_result_select_member SELECT {authenticated} app.is_member(business_id) ;cdm_mapper_all ALL {cdm_mapper} true true',
-  'app.area_result policies: cdm_mapper_all, and members SELECT via app.is_member');
+  'area_result_select_member SELECT {authenticated} app.is_member(business_id) ;cdm_mapper_all ALL {cdm_mapper} true true;'
+  'metrics_job_read SELECT {metrics_job} true ',
+  'app.area_result policies: cdm_mapper_all, members SELECT via app.is_member, and 04a''s metrics_job_read (SELECT to metrics_job, true)');
 select is(pg_temp.q($$select string_agg(t || ' ' || r || ':' || pg_temp.privs(r, 'app.' || t), ', ' order by t collate "C", o)
                      from unnest(array['area_result', 'mapping_state']) t
                     cross join unnest(array['anon', 'authenticated', 'service_role', 'cdm_mapper', 'replica_writer']) with ordinality u(r, o)$$),
@@ -199,8 +201,8 @@ select is(pg_temp.q($$select string_agg(f, '; ' order by f collate "C") from (se
   'foreign keys of the 2 app tables: to app.business and app.source_link, on delete cascade (the purge signal for 04)');
 
 select is(pg_temp.fn('app.cdm_mapping_version()'),
-  ' -> text|i|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,postgres|rw false',
-  'app.cdm_mapping_version(): immutable, invoker, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper, no PUBLIC');
+  ' -> text|i|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,metrics_job,postgres|rw false',
+  'app.cdm_mapping_version(): immutable, invoker, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper + metrics_job (04a), no PUBLIC');
 select is(pg_temp.q($$select case when to_regclass('cdm.item') is null then (app.cdm_mapping_version() = '03a.1')::text
                                   else (app.cdm_mapping_version() in ('03a.1', '03b.1'))::text end$$),
   'true', 'mapping version: ''03a.1'' without M12 (with M12: 03a.1 until step 19, then 03b.1, pinned by 06_cdm_stock_test)');
@@ -388,8 +390,10 @@ select is(pg_temp.q($$select string_agg(t || ':' || coalesce((select relrowsecur
   (select string_agg(t || ':true', ', ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t),
   'AC-4: row level security is on for every cdm base table');
 select is(pg_temp.q($$select string_agg(t || ': ' || pg_temp.policies('cdm', t), '; ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t$$),
-  (select string_agg(t || ': cdm_mapper_all ALL {cdm_mapper} true true', '; ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t),
-  'AC-4: every cdm base table has exactly one policy, cdm_mapper_all (ALL, to cdm_mapper, using/check true)');
+  (select string_agg(t || ': cdm_mapper_all ALL {cdm_mapper} true true'
+                      || case when t = any (pg_temp.record_tables()) then ';metrics_job_read SELECT {metrics_job} true ' else '' end,
+                     '; ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t),
+  'AC-4: every cdm base table has cdm_mapper_all (ALL, to cdm_mapper, using/check true); the record tables also exactly 04a''s metrics_job_read (SELECT to metrics_job, true), the history tables nothing else');
 select is(pg_temp.q($$select string_agg(t || ' ' || r || ':' || pg_temp.privs(r, 'cdm.' || t), ', ' order by t collate "C", o)
                      from unnest(pg_temp.cdm_tables() || array['cash_account', 'party']) t
                     cross join unnest(array['anon', 'authenticated', 'service_role', 'replica_writer']) with ordinality u(r, o)$$),
@@ -499,13 +503,13 @@ select is(pg_temp.as_role('cdm_mapper', $$select cdm.parse_amount(cdm.tally_text
 -- ============================================================================================================
 select has_function('app', 'area_status', array['uuid', 'timestamp with time zone'], 'Function app.area_status(uuid, timestamptz) should exist');
 select is(pg_temp.fn('app.consent_open(uuid)'),
-  'p_business_id uuid -> boolean|s|definer|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,postgres|rw false',
-  'app.consent_open: stable, definer, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper');
+  'p_business_id uuid -> boolean|s|definer|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,metrics_job,postgres|rw false',
+  'app.consent_open: stable, definer, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper + metrics_job (04a)');
 select is(pg_temp.fn('app.area_status(uuid,timestamptz)'),
   'p_business_id uuid, p_at timestamp with time zone DEFAULT now() -> TABLE(area text, status text, reason text, reason_rank integer, '
   'as_of timestamp with time zone, published_at timestamp with time zone, mapping_run_id bigint)'
-  '|s|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,postgres|rw false',
-  'app.area_status: columns, p_at default now(), stable, invoker, search_path '''', owner postgres, EXECUTE authenticated');
+  '|s|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,metrics_job,postgres|rw false',
+  'app.area_status: columns, p_at default now(), stable, invoker, search_path '''', owner postgres, EXECUTE authenticated + metrics_job (04a)');
 select is(pg_temp.fn('metrics.data_status(uuid)'),
   'p_business_id uuid DEFAULT NULL::uuid -> TABLE(business_id uuid, area text, status text, reason text, as_of timestamp with time zone)'
   '|s|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,postgres|rw false',
