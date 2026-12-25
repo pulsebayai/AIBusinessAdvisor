@@ -12,10 +12,12 @@ Updated: 2026-12-25 · Architecture lock: 05 · Schema lock: 05
 | 04a | metrics-and-gates | Certified metric definitions (Ossie YAML), 35 metrics recalculated within about a minute of new data, data gates G1–G4, the 15 Dec audit fixes; no screen | Trust | 03a, 03b | metrics.*, metrics job | yes | — | R1 | shipped (PRs #26, #33, #34, 2026-12-25; figures show only for the sample company until an accountant certifies the definitions) |
 | 04b | data-connection | Data connection screen: per-area checks, gate results and how to fix them in Tally; consent screen | Trust | 04a | Data & team screen, consent | no | — | R1 | planned |
 | 05 | health-score | Score + 4 vitals, drill-down with own history and electronics benchmark ranges, "feels right?" feedback; sector profile onboarding | Health credibility | 04a | health_snapshot, benchmark_range, sector_profile, Today | no | — | R1 | planned |
-| 06 | action-cards | Rules ADV-01–09 (electronics), ₹ impact + ranking, due days, day strip, "Why?", Tally entries, All insights | Habit, Trust | 04a | advisory, action_schedule, Today, All insights | no | — | R1 | planned |
-| 07 | classic-dashboard | Classic dashboard (FR-170) and All tasks | Trust | 04a | Classic, All tasks | no | — | R1 | planned |
+| 06a | action-rules | Card rules ADV-01, 07, 08, 09 and supplier bills, weekly plan, due days, "Why?", Tally entries, done and dismiss; no screen | Habit, Trust | 05 (rating rules) | metrics.action*, job | yes | — | R1 | in-progress |
+| 06b | action-screens | Today cards, day strip, "Why?", entries, done and dismiss with a reason, fix link on each vital | Habit, Trust | 06a, 05 (screens) | Today | no | — | R1 | planned |
+| 06c | insights-and-tasks | All insights (watch items, good news) and All tasks | Habit | 06a, 04b | All insights, All tasks | yes | — | R1 | planned |
+| 07 | classic-dashboard | Classic dashboard (FR-170); All tasks moved to 06c | Trust | 04a | Classic | no | — | R1 | planned |
 
-Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, assign + dismiss, Ask AI with eval set, accountant invite) · R3 X1 reminders, X2 GSTR-2B upload, X3 compliance calendar, X4 credit-limit risk, cash forecast (G2) · then P1/P2 per PRD §17.
+Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, assign, Ask AI with eval set, accountant invite) · R3 X1 reminders, X2 GSTR-2B upload, X3 compliance calendar, X4 credit-limit risk, cash forecast (G2) · then P1/P2 per PRD §17.
 
 ## Releases
 Every release passes the Release & regression policy (architecture.md). Records and evidence live in sdlc/releases/.
