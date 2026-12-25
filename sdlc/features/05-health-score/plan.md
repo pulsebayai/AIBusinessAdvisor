@@ -46,7 +46,7 @@ Per step: the tester commits failing tests and logs why they fail; the builder m
 - [x] 3. **Rules** (AC-1 to AC-6). Tests: `08_health_rules_test.sql`, with every limit exactly on and just past, both tests of a vital firing, null and zero inputs, and each band; a method with any number missing is refused; exactly one `*_health_seed.sql` exists and `build-health.mjs --check` finds it equal to the rules file. *Fails first:* `metrics.rate_vitals` missing. Build: M1 and M2.
 - [x] 4. **Reading and hiding** (AC-7 to AC-10, 12, 14). Fixture H is a business with hand-set figures for today and the last month-end. Tests: each figure hidden in turn; each area failing; supplier measures at 10%, above it and missing; provisional, certified and revoked; last month with a missing vital and with a different comparison; every role; privileges on all new objects. Build: only fixes; M1 already holds the code. The tester proves that each hiding test can fail with a planted, uncommitted fault.
 - [x] 5. **Record** (AC-11, 13, 17). Tests: one row per vital; a second pass writes nothing; a new run rewrites today only; one failing business leaves the others recorded; purge after withdrawn consent; the job exists with its exact command. One end-to-end case runs 04a's company M through `refresh_link`, rating and record. The two one-name test edits are made here.
-- [ ] 6. **Speed and hosted checks** (AC-16, 18). Tests: `08_health_perf_test.sql` on 04a's large companies; `health.hosted.ts`, read-only. Proof: the 6 commands. **Reviewer, then open PR-B.**
+- [x] 6. **Speed and hosted checks** (AC-16, 18). Tests: `08_health_perf_test.sql` on 04a's large companies; `health.hosted.ts`, read-only. Proof: the 6 commands. **Reviewer, then open PR-B.**
 - [ ] 7. **Live on dev.** Check the deploy, one recorded rating for Nexa, and its values against the spec. Then a green regression run on dev, the architecture rows, and the locks released.
 
 ## Decisions (approving this plan accepts them)
@@ -114,3 +114,8 @@ All 18 ACs map to tests in spec §Test strategy and are green; the full suite is
 - The two migrations are copies of the approved design and of the generator's output, so the orchestrator added them itself.
 - Not covered: the order of two tests of the same severity; Postgres 17 and a non-superuser owner (CI covers both).
 - Next: reviewer, PR-B, then step 7.
+
+#### reviewer + orchestrator · PR-B · 2026-12-25
+- Reviewer: no Important findings, 6 Nits. Fixed: a rating could be recorded under the wrong run or date when new figures arrived while the job was running (new test, red on the old function); 5 s lock limit on the job; allowed list for `status`; a stronger privacy test; a note on the lag figure. Left: the 50 ms limit runs on shared CI machines, as step 4's does.
+- `architecture.md` also carries Raja's decision that R1 is Android only.
+- Next: PR-B, then step 7.
