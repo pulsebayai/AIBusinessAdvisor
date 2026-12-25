@@ -154,7 +154,12 @@ function Figures({ dashboard }: { dashboard: Dashboard }) {
       <Section title={text.soFar(date?.month ?? text.thisMonth)}>
         <FigureTile label={text.sales} figure={f.net_sales_mtd} />
         <FigureTile label={text.purchases} figure={f.net_purchases_mtd} />
-        <FigureTile label={text.grossProfit} figure={f.gross_profit_mtd} detail={marginLine(f.gross_margin_pct_mtd)} />
+        <FigureTile
+          label={text.grossProfit}
+          figure={f.gross_profit_mtd}
+          detail={marginLine(f.gross_margin_pct_mtd)}
+          note={text.grossProfitNote}
+        />
         <Note>{text.gstNote}</Note>
         <FigureTile label={text.moneyIn} figure={f.money_in_mtd} />
         <FigureTile label={text.moneyOut} figure={f.money_out_mtd} />
