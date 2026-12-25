@@ -228,6 +228,10 @@ jobs:
         run: npm run build:web
       - name: Bundle holds no server-side key
         run: node scripts/check-bundle-secrets.mjs apps/mobile/dist
+      - name: Build is for dev and carries its content policy
+        env:
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/web/check-web-build.mjs --target dev --expected-ref "$SUPABASE_REF" --dist apps/mobile/dist
       - uses: expo/expo-github-action@v8
         with:
           eas-version: 28.5.0
@@ -244,7 +248,8 @@ jobs:
           if [ -z "$bundle" ]; then echo "::error::No main bundle found in the web build."; exit 1; fi
           for path in / /sign-in; do
             ok=false
-            for attempt in 1 2 3 4 5 6; do
+            # Up to 3 minutes: the first deploy answered 404 for more than a minute.
+            for attempt in $(seq 1 18); do
               if curl -fsS --max-time 20 "https://aibusinessadvisor--dev.expo.app$path" | grep -qF "$bundle"; then ok=true; break; fi
               sleep 10
             done
