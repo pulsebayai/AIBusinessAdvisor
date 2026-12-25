@@ -3,7 +3,8 @@
 -- 2. Run. Re-running replaces the allow-list.
 -- 3. Set the password in a separate query that you do not save: alter role aiba_tally_reader password '<long random>';
 -- 01c: refuses (and changes nothing) if any id is on the production reader's list (tally-reader-prod.sql); the
--- message names no id. This reader serves dev and staging (synthetic companies only).
+-- message names no id. This reader serves dev and staging (synthetic companies only). An id already on this reader's
+-- own list is not refused, because the sample company may be on both (AC-22).
 begin;
 set local lock_timeout = '5s';
 -- one reader script at a time: the other one waits here, then sees this one's list
@@ -11,6 +12,7 @@ lock table public.tally_companies in share row exclusive mode;
 do $$
 declare ids uuid[] := '{__COMPANY_IDS__}'::uuid[];
         prod_ids uuid[];
+        own_ids uuid[];
         lst text;
 begin
   if cardinality(ids) is null or cardinality(ids) = 0 then raise exception 'company_ids is empty'; end if;
@@ -19,7 +21,11 @@ begin
     from pg_policies p
     cross join lateral regexp_matches(coalesce(p.qual, ''), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', 'g') m
    where p.schemaname = 'public' and p.tablename = 'tally_companies' and p.policyname like 'aiba\_prod\_reader\_%';
-  if ids && coalesce(prod_ids, '{}') then
+  select array_agg(m[1]::uuid) into own_ids
+    from pg_policies p
+    cross join lateral regexp_matches(coalesce(p.qual, ''), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', 'g') m
+   where p.schemaname = 'public' and p.tablename = 'tally_companies' and p.policyname like 'aiba\_reader\_%';
+  if array(select unnest(ids) except select unnest(own_ids)) && coalesce(prod_ids, '{}') then
     raise exception 'tally-reader: company is on the production reader list' using errcode = '22023';
   end if;
   lst := quote_literal(ids::text) || '::uuid[]';
