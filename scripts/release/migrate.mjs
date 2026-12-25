@@ -9,7 +9,9 @@
 //   2. ask for the session pooler URL in a hidden prompt (never argv or env) and for the project ref (visible);
 //      refuse a URL that is not a hosted Supabase URL, a dev ref, or a ref other than the one typed;
 //   3. ask the database for the staging marker (psql; connection through PG* environment variables): prod must be
-//      unmarked, staging marked; an unreadable marker refuses;
+//      unmarked, staging marked; an unreadable marker refuses. Then ask what the project is (project-kind.sql):
+//      only a new, empty project or an existing advisor database goes on, so the Tally sync DB or another live
+//      project is refused before the dry run;
 //   4. show `supabase db push --skip-vault --dry-run`, apply only after the exact words `apply to <target>` (always
 //      `--skip-vault`), then check that every migration file is in the target's history.
 // Output never holds the URL or the password (raw or percent-decoded), including the Supabase CLI's own output.
@@ -31,6 +33,7 @@ const REPO = path.join(HERE, '..', '..');
 const REFS_FILE = path.join(REPO, '.claude', 'hooks', 'refs.json');
 const MIGRATIONS = path.join(REPO, 'supabase', 'migrations');
 const TARGETS = ['staging', 'prod'];
+const KIND_FILE = path.join(HERE, 'project-kind.sql');
 const HISTORY_SQL = 'select version from supabase_migrations.schema_migrations order by version';
 const USAGE = 'usage: node scripts/release/migrate.mjs --target <staging|prod>';
 const SUPABASE = ['--no-install', 'supabase'];
@@ -140,7 +143,14 @@ export async function run({ argv = [], env = {}, io, exec, which } = {}) {
     if (target === 'staging' && marker === 'f') {
       throw new Refusal('this database has no staging marker (scripts/admin/mark-staging.sql); it is not staging');
     }
-    say(`migrate: ${target} project checked (ref as typed, ${marker === 't' ? 'staging marker present' : 'no staging marker'}).`);
+    const asked = exec('psql', ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', readFileSync(KIND_FILE, 'utf8')], { env: pgEnv(url) });
+    const kind = asked?.status === 0 ? String(asked.stdout ?? '').trim() : 'unreadable';
+    if (kind === 'other') {
+      throw new Refusal('this project is neither new and empty nor an advisor database (it holds other tables or accounts); check you copied the right connection string');
+    }
+    if (kind !== 'fresh' && kind !== 'advisor') throw new Refusal('could not read what this project holds');
+    const what = kind === 'fresh' ? 'a new, empty project' : 'an existing advisor database';
+    say(`migrate: ${target} project checked: ${what}, ref as typed, ${marker === 't' ? 'staging marker present' : 'no staging marker'}.`);
 
     // 4. dry run, exact confirmation, push, history
     const remote = `--remote=${url}`;

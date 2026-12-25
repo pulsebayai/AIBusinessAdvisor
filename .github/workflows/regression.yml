@@ -170,12 +170,14 @@ jobs:
       # A8 R1: prove the DB URL is the target project (= SUPABASE_REF; dev, or with E2E_TARGET=staging a
       # non-dev ref) and mask its password, before any step that uses it.
       - name: DB target guard (A8)
+        id: guard
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: node scripts/hosted/db-guard.mjs
       # 01c D1/AC-12: on staging, the database must carry the staging marker (exit 0 without a connection otherwise).
       - name: Staging marker (01c)
+        id: marker
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: node scripts/hosted/staging-marker.mjs
@@ -188,8 +190,9 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: scripts/hosted/check-drift.sh
+      # Runs after a failed drift check, never after a failed guard or marker.
       - name: Hosted tests (AC-15–AC-18)
-        if: always()
+        if: always() && steps.guard.outcome == 'success' && steps.marker.outcome == 'success'
         env:
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}

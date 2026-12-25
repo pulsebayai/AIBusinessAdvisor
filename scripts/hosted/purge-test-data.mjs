@@ -57,6 +57,8 @@ function guard(o, env) {
       throw new Refusal('SUPABASE_URL host is not <ref>.supabase.co with a dev ref from .claude/hooks/refs.json');
     }
   } else {
+    // By hand, production's values in the environment would look like staging's: only the guarded workflow may run it.
+    if (env.GITHUB_ACTIONS !== 'true') throw new Refusal('--target staging runs only in GitHub Actions (regression.yml)');
     if ((env.E2E_TARGET ?? '').trim() !== 'staging') throw new Refusal('--target staging needs E2E_TARGET=staging');
     const ref = (env.SUPABASE_REF ?? '').trim();
     if (!ref) throw new Refusal('SUPABASE_REF is empty');

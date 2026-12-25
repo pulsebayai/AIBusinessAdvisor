@@ -6,6 +6,8 @@
 -- message names no id. This reader serves dev and staging (synthetic companies only).
 begin;
 set local lock_timeout = '5s';
+-- one reader script at a time: the other one waits here, then sees this one's list
+lock table public.tally_companies in share row exclusive mode;
 do $$
 declare ids uuid[] := '{__COMPANY_IDS__}'::uuid[];
         prod_ids uuid[];

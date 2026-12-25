@@ -6,6 +6,8 @@
 -- Refuses (and changes nothing) if the list is empty or any id is on dev's reader list; the message names no id.
 begin;
 set local lock_timeout = '5s';
+-- one reader script at a time: the other one waits here, then sees this one's list
+lock table public.tally_companies in share row exclusive mode;
 do $$
 declare ids uuid[] := '{__COMPANY_IDS__}'::uuid[];
         dev_ids uuid[];
