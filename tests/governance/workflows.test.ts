@@ -1638,3 +1638,27 @@ describe('A17 R8: deploy-dev app job checks the EAS development env before eas u
     expect(hits).toEqual([`deploy-dev.yml:app:${STEP}`]);
   });
 });
+
+// ================================================================== A18 R2: a failed needed EAS dev build stays red, loudly
+describe('A18 R2: deploy-dev EAS dev build step fails loud when the build cannot start', () => {
+  const STEP = 'EAS dev build (native fingerprint changed)';
+  const step = () => stepsOf(load('deploy-dev.yml').jobs?.app).find((s) => s.name === STEP);
+
+  test('the step keeps if: steps.gate.outputs.build == \'true\'', () => {
+    expect(step()).toBeDefined();
+    expect(String(step()?.if ?? '').trim()).toBe("steps.gate.outputs.build == 'true'");
+  });
+
+  test('run still holds eas build --profile dev --platform android --non-interactive --no-wait', () => {
+    const run = String(step()?.run ?? '').replace(/\\\n\s*/g, ' ');
+    expect(run).toMatch(/eas build --profile dev --platform android --non-interactive --no-wait/);
+  });
+
+  test('on failure: one ::error line naming the fingerprint, then a non-zero exit', () => {
+    const lines = String(step()?.run ?? '').split('\n');
+    const errors = lines.filter((l) => /::error/.test(l));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/fingerprint/i);
+    expect(lines.some((l) => /\bexit\s+[1-9]\d*\b/.test(l))).toBe(true);
+  });
+});
