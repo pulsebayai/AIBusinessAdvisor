@@ -782,6 +782,43 @@ describe('deploy-dev.yml (AC-3, AC-4)', () => {
   });
 });
 
+// ================================================================== A19: the dev app at a web address
+describe('A19: deploy-dev web job publishes the web build of the dev app', () => {
+  const URL_DEV = 'https://aibusinessadvisor--dev.expo.app';
+  const web = () => load('deploy-dev.yml').jobs?.web;
+  const at = (re: RegExp) => stepsOf(web()).findIndex((s) => re.test(s.run ?? ''));
+
+  test('order: eas set up, build, bundle secrets check, deploy, then the address check', () => {
+    const order = [at(/^npm run build:web$/), at(/check-bundle-secrets\.mjs apps\/mobile\/dist/), at(/\beas deploy\b/), at(/\bcurl\b/)];
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const expo = stepsOf(web()).find((s) => s.uses === 'expo/expo-github-action@v8');
+    expect(String(expo?.with?.['eas-version'])).toBe('28.5.0');
+  });
+
+  test('deploys only to the dev alias, never --prod, and is the only eas deploy in any workflow', () => {
+    const run = String(stepsOf(web())[at(/\beas deploy\b/)]?.run ?? '').trim();
+    expect(run).toBe('eas deploy --dev-domain aibusinessadvisor --alias dev --export-dir dist --non-interactive');
+    const hits = readdirSync(WF)
+      .filter((f) => /\.ya?ml$/.test(f))
+      .flatMap((f) => Object.entries(load(f).jobs ?? {}).flatMap(([j, job]) => stepsOf(job).filter((s) => /\beas (deploy|worker:deploy)\b/.test(s.run ?? '')).map(() => `${f}:${j}`)));
+    expect(hits).toEqual(['deploy-dev.yml:web']);
+    expect(JSON.stringify(web()?.environment)).toContain(URL_DEV);
+  });
+
+  test('the bundle gets public variables only; the only secret in the job is EXPO_TOKEN', () => {
+    const build = stepsOf(web())[at(/^npm run build:web$/)];
+    expect(build?.env).toEqual({
+      EXPO_PUBLIC_SUPABASE_URL: '${{ vars.SUPABASE_URL }}',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '${{ vars.SUPABASE_PUBLISHABLE_KEY }}',
+      EXPO_PUBLIC_APP_ENV: 'dev',
+      EXPO_PUBLIC_SENTRY_DSN: '${{ vars.SENTRY_DSN }}',
+    });
+    const secrets = [...JSON.stringify(web()).matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]);
+    expect(secrets).toEqual(['EXPO_TOKEN']);
+  });
+});
+
 // ================================================================== hygiene across both workflows
 describe('hosted workflows: hygiene', () => {
   test.each(['deploy-dev.yml', 'regression.yml'])('%s: every uses: is pinned to a ref; no set -x; secrets only via env/with (never echoed)', (file) => {
@@ -1661,42 +1698,5 @@ describe('A18 R2: deploy-dev EAS dev build step fails loud when the build cannot
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/fingerprint/i);
     expect(lines.some((l) => /\bexit\s+[1-9]\d*\b/.test(l))).toBe(true);
-  });
-});
-
-// ================================================================== A19: the dev app at a web address
-describe('A19: deploy-dev web job publishes the web build of the dev app', () => {
-  const URL_DEV = 'https://aibusinessadvisor--dev.expo.app';
-  const web = () => load('deploy-dev.yml').jobs?.web;
-  const at = (re: RegExp) => stepsOf(web()).findIndex((s) => re.test(s.run ?? ''));
-
-  test('order: eas set up, build, bundle secrets check, deploy, then the address check', () => {
-    const order = [at(/^npm run build:web$/), at(/check-bundle-secrets\.mjs apps\/mobile\/dist/), at(/\beas deploy\b/), at(/\bcurl\b/)];
-    expect(order.every((i) => i >= 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    const expo = stepsOf(web()).find((s) => s.uses === 'expo/expo-github-action@v8');
-    expect(String(expo?.with?.['eas-version'])).toBe('28.5.0');
-  });
-
-  test('deploys only to the dev alias, never --prod, and is the only eas deploy in any workflow', () => {
-    const run = String(stepsOf(web())[at(/\beas deploy\b/)]?.run ?? '').trim();
-    expect(run).toBe('eas deploy --dev-domain aibusinessadvisor --alias dev --export-dir dist --non-interactive');
-    const hits = readdirSync(WF)
-      .filter((f) => /\.ya?ml$/.test(f))
-      .flatMap((f) => Object.entries(load(f).jobs ?? {}).flatMap(([j, job]) => stepsOf(job).filter((s) => /\beas (deploy|worker:deploy)\b/.test(s.run ?? '')).map(() => `${f}:${j}`)));
-    expect(hits).toEqual(['deploy-dev.yml:web']);
-    expect(JSON.stringify(web()?.environment)).toContain(URL_DEV);
-  });
-
-  test('the bundle gets public variables only; the only secret in the job is EXPO_TOKEN', () => {
-    const build = stepsOf(web())[at(/^npm run build:web$/)];
-    expect(build?.env).toEqual({
-      EXPO_PUBLIC_SUPABASE_URL: '${{ vars.SUPABASE_URL }}',
-      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '${{ vars.SUPABASE_PUBLISHABLE_KEY }}',
-      EXPO_PUBLIC_APP_ENV: 'dev',
-      EXPO_PUBLIC_SENTRY_DSN: '${{ vars.SENTRY_DSN }}',
-    });
-    const secrets = [...JSON.stringify(web()).matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]);
-    expect(secrets).toEqual(['EXPO_TOKEN']);
   });
 });
