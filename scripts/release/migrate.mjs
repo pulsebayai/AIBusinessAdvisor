@@ -10,7 +10,7 @@
 //      refuse a URL that is not a hosted Supabase URL, a dev ref, or a ref other than the one typed;
 //   3. ask the database for the staging marker (psql; connection through PG* environment variables): prod must be
 //      unmarked, staging marked; an unreadable marker refuses;
-//   4. show `supabase db push --dry-run`, apply only after the exact words `apply to <target>` (always
+//   4. show `supabase db push --skip-vault --dry-run`, apply only after the exact words `apply to <target>` (always
 //      `--skip-vault`), then check that every migration file is in the target's history.
 // Output never holds the URL or the password (raw or percent-decoded), including the Supabase CLI's own output.
 // "Nothing was applied" is said only for refusals and cancellations before the push.
