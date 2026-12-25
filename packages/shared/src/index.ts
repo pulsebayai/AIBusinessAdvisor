@@ -23,6 +23,7 @@ export {
   AGEING_GROUPS,
   DASHBOARD_CODES,
   comparisonText,
+  formatFigureDate,
   reasonText,
   toDashboard,
   type AgeingGroup,

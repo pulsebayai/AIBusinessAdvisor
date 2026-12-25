@@ -7,6 +7,7 @@ export type MenuPage = { key: string; label: string; helper: string; href: Href 
 
 /** Pages in Today's menu, in menu order. A page is listed only once it exists. */
 export const MENU_PAGES: MenuPage[] = [
+  { key: 'dashboard', label: copy.dashboard.title, helper: copy.dashboard.menuHelper, href: '/dashboard' },
   {
     key: 'data-connection',
     label: copy.connection.title,
