@@ -19,6 +19,10 @@ This does not block 05a, and Nexa is unaffected. It does block R1's exit test on
 - **The reviewed text exists:** [design/r1-health.yaml](design/r1-health.yaml), copied unchanged into `packages/metrics/`.
 - **Retested on 04a's real calculations** (its merged code plus its open PR 34, on its example company): figures flow through, old data hides every rating, the record is idle on a second pass, and re-rating stored inputs gives the same answers. [Certain]
 
+## Amendment A2 (2026-12-25, under Raja's approval of all recommended options)
+- **A third existing test gains names:** `07_metrics_access_test` lists every foreign key in the `metrics` schema; it now includes 05a's four and stays an exact list.
+- **One gap in the rules closed.** With no open bills, or no stock value, `rate_vitals` rated a vital Healthy even when the overdue or unsold figure itself was missing. It now gives no rating, as the reviewed text says. No limit or text changes, so the method stays version 1. The app could not have shown this, because `vital_answer` hides the vital first.
+
 ## Acceptance criteria
 - **AC-1 Rules** For each limit there is a case exactly on it and one just past it, and the rating equals the tester's hand-worked answer. Exactly on a limit gives the milder rating.
 - **AC-2 Worst first** Given two tests of a vital fire, then the worse rating is given, with the test that caused it.
@@ -98,7 +102,7 @@ Run on Postgres 16 with all merged migrations and 04a's M1; the figures were ent
 - **Accessibility:** no user interface in 05a.
 
 ## Existing code affected
-New: 2 migrations and rollbacks, `r1-health.yaml`, an extension of the definitions generator, tests, regenerated types. No existing table or function changes. Two existing tests that list allowed names each gain one entry (A1).
+New: 2 migrations and rollbacks, `r1-health.yaml`, an extension of the definitions generator, tests, regenerated types. No existing table or function changes. Three existing tests that list allowed names gain 05a's entries (A1, A2).
 
 ## Test strategy
 | AC | Level · file |
