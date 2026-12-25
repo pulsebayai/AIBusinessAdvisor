@@ -4,7 +4,7 @@
 -- Before running, replace the 6 placeholders in a local copy (never commit the filled-in copy):
 --   __OWNER_EMAIL__        the owner's login email (the owner must have signed in to the app once)
 --   __SOURCE_COMPANY_ID__  the source company's id (uuid) in the Tally sync DB
---   __BUSINESS_NAME__      the name the owner sees in the app
+--   __BUSINESS_NAME__      the name the owner sees in the app; may not contain "sample"
 --   __SECTOR__             electronics, liquor or edible_oil
 --   __BUSINESS_TYPE__      distributor, retailer or distributor_retailer
 --   __STATE_CODE__         two letters, e.g. KA
@@ -26,6 +26,9 @@ begin
   if exists (select from unnest(array[v_email, v_company, v_name, v_sector, v_type, v_state]) x where x = '' or x like '\_\_%\_\_') then
     raise exception 'setup-business: replace every __PLACEHOLDER__ before running' using errcode = '22023';
   end if;
+  if position('sample' in lower(v_name)) > 0 then
+    raise exception 'setup-business: a real business name may not contain "sample"' using errcode = '22023';
+  end if;
   v_company_id := v_company::uuid;   -- 22P02 if not a uuid
 
   select u.id into v_user from auth.users u where lower(u.email) = lower(v_email);
@@ -37,8 +40,8 @@ begin
     raise exception 'setup-business: that source company already has an active link' using errcode = '23505';
   end if;
 
-  insert into app.business (name, sector, business_type, state_code)
-    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state) returning id into v_business;
+  insert into app.business (name, sector, business_type, state_code, is_sample)
+    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state, false) returning id into v_business;
   insert into app.membership (business_id, user_id, role) values (v_business, v_user, 'owner');
   insert into app.source_link (business_id, source_system, source_company_id, sector)
     values (v_business, 'tally', v_company_id, v_sector::app.sector);
