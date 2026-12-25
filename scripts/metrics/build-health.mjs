@@ -94,7 +94,7 @@ function checkMethod(m) {
 }
 
 function checkRanges(ranges) {
-  if (!Array.isArray(ranges)) fail('ranges', 'must be a list');
+  if (!Array.isArray(ranges) || ranges.length === 0) fail('ranges', 'invalid range: at least one is needed');
   const seen = new Set();
   ranges.forEach((r, i) => {
     const where = `ranges[${i}]`;
