@@ -1,6 +1,15 @@
 // @aiba/shared — shared types for the app and backend.
 export type { Database, Json } from './database.types';
-export { formatAsOf } from './formatAsOf';
+export { formatAsOf, formatDay } from './formatAsOf';
+export {
+  toConsentText,
+  toDataConnection,
+  type ConsentState,
+  type ConsentText,
+  type ConsentTextRow,
+  type DataConnection,
+  type DataConnectionRow,
+} from './connection';
 export {
   toTodayHeader,
   type FreshnessStatus,

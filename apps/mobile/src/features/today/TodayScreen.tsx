@@ -42,6 +42,12 @@ export function TodayScreen() {
     void signOut();
   };
 
+  // 04b A1-2: the way to Data connection, from what Today already knows (no extra request).
+  const connectionMissing =
+    ready?.freshnessStatus === 'not_synced' ||
+    checks?.reason === 'no_consent' ||
+    checks?.reason === 'no_link';
+
   const openPage = (href: Href) => {
     setMenuOpen(false);
     router.push(href);
@@ -82,6 +88,13 @@ export function TodayScreen() {
                 ? copy.today.emptyBody
                 : copy.today.emptyBodyIncoming
             }
+          />
+        ) : null}
+        {ready ? (
+          <Button
+            variant={connectionMissing ? 'primary' : 'ghost'}
+            label={connectionMissing ? copy.connection.checkConnection : copy.connection.details}
+            onPress={() => openPage('/data-connection')}
           />
         ) : null}
         {state === 'error' ? (

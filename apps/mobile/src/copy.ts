@@ -94,6 +94,57 @@ export const copy = {
 
   /** 04b spec "Screens" and "Texts for each problem" (as amended by A1). */
   connection: {
+    title: 'Data connection',
+    readOnly: 'We only read from Tally. We never change anything in it.',
+    menuHelper: 'What we read from Tally, and what to fix',
+    /** On Today: when something is missing, and otherwise. */
+    checkConnection: 'Check your Tally connection',
+    details: 'Data details',
+    lastSync: (when: string) => `Last Tally sync: ${when}`,
+    neverSynced: 'Not yet synced with Tally',
+    agreedOn: (day: string) => `You agreed on ${day}`,
+    agreedOnOther: (day: string) => `The owner agreed on ${day}`,
+    thanks: 'Thank you. The first copy usually takes a few minutes.',
+    next: 'What to do next',
+    nothingToFix: 'Nothing needs fixing.',
+    checkAgain: 'We check again after your next Tally sync.',
+    who: {
+      owner: 'You can fix this',
+      ask: 'Ask us first',
+      us: 'We are on it',
+      wait: 'Nothing to do',
+    },
+    more: (n: number) => `and ${n} more`,
+    figures: 'Your figures',
+    askOwnerDetails: (business: string) => `Ask the owner of ${business} for details.`,
+    notLinkedTitle: 'Tally is not connected yet',
+    notLinkedBody: 'We will set this up with you.',
+    giveTitle: 'Let us read your Tally data',
+    giveBody: 'Read what we copy and why, then decide.',
+    askOwnerAccess: (business: string) => `Ask the owner of ${business} to allow access.`,
+    preparing: 'We are still preparing this step. We will contact you.',
+    deletingTitle: 'Deleting our copy',
+    deletingBody: 'All figures are off. This usually takes 10 minutes, and never more than a day.',
+    deletedTitle: 'You withdrew your consent',
+    deletedBody: (day: string) => `Our copy was deleted on ${day}.`,
+    withdrawTitle: (business: string) => `Withdraw consent for ${business}?`,
+    withdrawBody: 'All figures disappear now, and we delete our copy within a day.',
+    withdrawConnector: (contact: string) =>
+      contact
+        ? `The connector’s own copy is separate. To stop it and delete that copy too, write to ${contact}.`
+        : 'The connector’s own copy is separate. To stop it and delete that copy too, contact us.',
+    loadFailed: "We couldn't load this. Try again.",
+    saveFailed: "We couldn't confirm that. Try again.",
+    textUpdated: 'The text was updated. Please read it again.',
+    buttons: {
+      read: 'Read and decide',
+      giveAgain: 'Give consent again',
+      agree: 'I agree, start copying',
+      notNow: 'Not now',
+      withdraw: 'Withdraw consent',
+      keep: 'Keep my data',
+      confirmWithdraw: 'Withdraw and delete',
+    },
     rows: {
       sales_purchases: 'Sales and purchases',
       cash_bank: 'Cash and bank',
