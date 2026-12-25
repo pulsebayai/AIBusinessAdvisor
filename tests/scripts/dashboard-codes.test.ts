@@ -41,8 +41,11 @@ describe('07 dashboard codes', () => {
 
   it('has words for every reason a check can hide a figure with', () => {
     const gates = body(sql, 'metrics.calc_gates');
+    const definitions = readFileSync(path.join(root, 'packages/metrics/r1-metrics.yaml'), 'utf8');
+    const used = [...new Set([...definitions.matchAll(/"gates": \[(.*?)\]/g)].flatMap((m) => matches(m[1], /"G(\d)"/g)))];
+    expect(used).toEqual(expect.arrayContaining(['1', '3', '4']));
     const found: string[] = [];
-    for (const n of ['1', '3', '4']) {
+    for (const n of used) {
       const re = new RegExp(`s${n} := '(\\w+)'; r${n} := '(\\w+)'`, 'g');
       for (const m of gates.matchAll(re)) if (!['pass', 'partial'].includes(m[1])) found.push(`G${n}_${m[2]}`);
       found.push(`G${n}_not_checked`);

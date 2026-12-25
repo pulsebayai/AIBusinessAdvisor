@@ -127,10 +127,16 @@ describe('toDashboard', () => {
     expect(toDashboard([...rows, month('2026-11', 5)])!.months).toEqual([]);
   });
 
+  it('drops a repeated month, a month after the Tally date and any month before the last six', () => {
+    const rows = [month('2026-10', 1), month('2026-10', 2), month('2027-01', 3), month('2026-06', 4), month('2026-07', 5)];
+    expect(toDashboard([...all(), ...rows])!.months.map((m) => m.month)).toEqual(['2026-07']);
+  });
+
   it('gives the ageing groups in order, only when all six are there and ageing is shown', () => {
     const six = ['no_due_date', 'd90_plus', 'not_due', 'd1_30', 'd61_90', 'd31_60'];
     const rows = six.map((b, i) => age(b, i));
-    expect(toDashboard([...all(), ...rows])!.ageing.map((g) => [g.group, g.value])).toEqual([
+    const shown = replace('receivables_ageing', fig('receivables_ageing', { value: 15 }));
+    expect(toDashboard([...shown, ...rows])!.ageing.map((g) => [g.group, g.value])).toEqual([
       ['not_due', 2],
       ['d1_30', 3],
       ['d31_60', 5],
@@ -138,7 +144,11 @@ describe('toDashboard', () => {
       ['d90_plus', 1],
       ['no_due_date', 0],
     ]);
-    expect(toDashboard([...all(), ...rows.slice(1)])!.ageing).toEqual([]);
+    expect(toDashboard([...shown, ...rows.slice(1)])!.ageing).toEqual([]);
+    // Groups that do not add up to the total (beyond rounding to paise) are not shown.
+    const total = (value: number) => replace('receivables_ageing', fig('receivables_ageing', { value }));
+    expect(toDashboard([...total(15.03), ...rows])!.ageing).toHaveLength(6);
+    expect(toDashboard([...total(15.1), ...rows])!.ageing).toEqual([]);
     const off = replace('receivables_ageing', hidden('receivables_ageing', 'off', 'G1_too_few_due_dates'));
     expect(toDashboard([...off, ...rows])!.ageing).toEqual([]);
   });
