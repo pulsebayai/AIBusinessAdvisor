@@ -30,7 +30,7 @@
 --   Block 4 (A1-17 (a)-(e), PR-3 review; tests first): in-test edits of the stub after load_f('base') (no new variant):
 --     (a) a supported item that ends at quantity 0 with its opening value unreadable ("-1,000.00"), and with it absent
 --     while the opening quantity is 2: S7 fails with the business issue unreadable_balance, expected = Tally's total,
---     actual and difference null; (b) [PENDING RAJA, own block, see its banner] two items off by +200 and −200
+--     actual and difference null; (b) two items off by +200 and −200
 --     (each beyond the tolerance 100.79, totals equal) fail S7 on Σ|item difference|, and v8 / v8x stay at the same
 --     boundary with detail.sum_abs_difference 101.29 (passes) / 101.30; (c) a negative running inward value (V11's
 --     purchase return amount 40,000) gives Widget a null cost and value from 'infinity' (before the return: 21,266.67),
@@ -832,8 +832,7 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
 
 -- ------------------------------------------------------------------------------------------------------------
 -- (b) A1-17(b) S7 on Σ over items of |filed − computed|.
--- *** PENDING RAJA'S DECISION (spec A1-17(b)). If Raja keeps the old rule (difference of the two totals), this block
--- *** (the three assertions up to "end of (b)") is the one to revisit, with his OK; nothing else depends on it.
+-- Approved by Raja 2026-12-25 (spec A1-17(b)).
 -- Hand: Widget filed 17,557.14 vs computed 17,357.14 → |+200.00|; Gadget filed 2,600.00 vs computed 2,800.00 →
 -- |−200.00|; each > tolerance 100.79. Totals: filed 17,557.14 + 2,600.00 = 20,157.14 = computed 20,157.14, so the old
 -- rule passes (difference 0). New rule: Σ|…| = 400.00 > 100.79 → fails; expected and actual stay the totals
@@ -851,17 +850,17 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
             pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S7'], array[]::text[]), pg_temp.s7_sum_abs()),
           concat_ws(E'\n', 'loaded 2 ok|trusted ok|ok|mapped:changed', '17557.1400,2600.0000', pg_temp.ar_stock_only(),
                     'stock S7 stock_value 20157.1400 20157.1400 0.0000', 'S7:1/1/false/0.0000', '400'),
-          'A1-17(b) [pending Raja]: Widget +200.00 and Gadget −200.00 (each beyond 100.79, totals equal) cancel no more: S7 fails on Σ|item difference| 400.00; expected/actual the totals, difference 0') end;
+          'A1-17(b): Widget +200.00 and Gadget −200.00 (each beyond 100.79, totals equal) cancel no more: S7 fails on Σ|item difference| 400.00; expected/actual the totals, difference 0') end;
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(concat_ws(E'\n', pg_temp.lpm('v8'), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S7'], array[]::text[])),
           concat_ws(E'\n', 'loaded|ok|trusted ok|ok|mapped:changed', pg_temp.ar_all(), 'none', 'S7:1/0/true/NULL'),
-          'A1-17(b) [pending Raja]: v8 stays on the passing side: Σ|item difference| 101.29 = tolerance 101.29') end;
+          'A1-17(b): v8 stays on the passing side: Σ|item difference| 101.29 = tolerance 101.29') end;
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(concat_ws(E'\n', pg_temp.lpm('v8x'), pg_temp.ar(), pg_temp.sfails(null, null), pg_temp.achecks('stock', array['S7'], array[]::text[]),
                     pg_temp.s7_sum_abs()),
           concat_ws(E'\n', 'loaded|ok|trusted ok|ok|mapped:changed', pg_temp.ar_stock_only(), 'stock S7 stock_value 20258.4400 20157.1400 101.3000',
                     'S7:1/1/false/101.3000', '101.3'),
-          'A1-17(b) [pending Raja]: v8x stays on the failing side: Σ|item difference| 101.30 > 101.29; detail.sum_abs_difference 101.30') end;
+          'A1-17(b): v8x stays on the failing side: Σ|item difference| 101.30 > 101.29; detail.sum_abs_difference 101.30') end;
 -- end of (b) ---------------------------------------------------------------------------------------------------
 
 -- (c) A1-17(c): V11's purchase return amount 2,000 → 40,000 (Widget 1 out, value −40,000). Hand: by 14 Dec (before

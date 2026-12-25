@@ -97,7 +97,7 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 | 19 | `06_cdm_perf_test`; `cdm-perf.hosted.ts` | 11, 16c |
 | 20 | `06_cdm_stock_test` | 17–19 |
 | 21 | `06_cdm_job_test` | 6 |
-| A1-17 (a)–(e) | `06_cdm_stock_test` block 4 (64–73; (b) = 66–68, pending Raja) | A1-17 build |
+| A1-17 (a)–(e) | `06_cdm_stock_test` block 4 (64–73; (b) = 66–68, approved by Raja 2026-12-25) | A1-17 build |
 | UX-AC-1–6, 9 | `labelsChecks.test.ts`, `todayChecks.test.ts`, `TodayChecks.test.tsx`, `today-checks.spec.ts` | 2, 14, 15 |
 | UX-AC-7 | Raja, 02 build vs 03 server, recorded in PR-2 | 16b |
 | UX-AC-8, 10–13 | `FreshnessLinePartial.test.tsx`, `a11y-checks.spec.ts`; TalkBack manual | 2, 15, 16d |
@@ -436,3 +436,9 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 #### architect + orchestrator · 03b ready · 2026-12-24
 - architecture.md describes 03b as built (4c06e57). Proof on edd7dcd: test:db 1359, e2e 96, both exit 0 (orchestrator); Jest 1411, lint, typecheck, build (builder).
 - Waiting on Raja: merge of PR 28, and the S7 rule in A1-17(b). PR-2 opens after PR 28 merges, PR-3 after that.
+
+#### orchestrator · A1-17(b) approved; PR-1 merged · 2026-12-25
+- Raja approved on decision cards: merge PR 28 (merged as 02415e7, deploy-dev started) and A1-17(b) "Yes, add up item differences".
+- "Pending" wording removed from spec A1-17(b), the M12 comment, the test comments and three test names. No logic, query, expected value or count changed. Edited by the orchestrator because it is wording only.
+- Main merged in; tree unchanged (main equalled 86d0826, already contained).
+- Next: PR-3 opens after PR-2 merges.

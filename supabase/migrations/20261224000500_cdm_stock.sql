@@ -976,11 +976,8 @@ begin
           from t),
       k as (
         select c.*, round(0.005 * abs(c.ev), 2) as tol,
-               -- ===== A1-17(b) PENDING RAJA'S DECISION: the compared amount. =====================================
-               -- New rule (recommended, built): Σ over items of |filed − computed|, so item errors cannot cancel out.
-               -- Old rule, if Raja keeps it: `abs(c.ev - c.av)` here, and drop 'sum_abs_difference' from detail below.
+               -- A1-17(b), approved by Raja 2026-12-25: Σ over items of |filed − computed|, so item errors cannot cancel out.
                c.sum_abs as cmp
-               -- ===== end of A1-17(b) ================================================================================
           from c)
       select 'S7', 'stock', 'fail', case when k.unreadable > 0 then 'unreadable_balance' else 'stock_value' end, 'company',
              'business', null, null, k.ev, k.av, k.ev - k.av,
