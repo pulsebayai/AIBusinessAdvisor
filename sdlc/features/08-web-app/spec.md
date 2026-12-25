@@ -15,7 +15,8 @@ Requested by Raja 2026-12-25 ("we will use PWA as another channel of access"). D
 
 ## Actions on the web
 - Consent (04b): giving and withdrawing both work on the web. Withdrawing never asks for a fresh code (it must be as easy as giving, and the copy is rebuilt from Tally after consent is given again). A fresh code for giving, on web and Android alike, is proposed to Raja as a later change to `metrics.give_consent`.
-- Action cards (06): to be agreed with that feature.
+- Action cards (06): same as Android, no web-only code. Every tap goes through one server function (owner only, consent open, stored as an event); undo works until Sunday night of the same week.
+- Raja (2026-12-25): the web app gets every feature the Android app has. Features that send messages or assign work first need a stronger web sign-in (session in an HttpOnly cookie held by our own server, plus a fresh code per sensitive action). Reminder buttons do not work on iPhone web apps.
 
 ## Tests
 `apps/mobile/src/lib/webSession.test.ts` (W2 rules) · `TodayScreen.test.tsx` (W3) · `tests/scripts/web-build.test.ts` (W1, W5) · `tests/governance/workflows.test.ts` (W5 in the deploy) · `e2e/web-channel.spec.ts` (W1–W3 in a browser against a real auth server).
