@@ -796,6 +796,13 @@ describe('A19: deploy-dev web job publishes the web build of the dev app', () =>
     expect(String(expo?.with?.['eas-version'])).toBe('28.5.0');
   });
 
+  test('the wrong-environment check runs for dev, before the deploy', () => {
+    const i = at(/check-web-build\.mjs --target dev --expected-ref "\$SUPABASE_REF" --dist apps\/mobile\/dist$/);
+    expect(i).toBeGreaterThan(at(/^npm run build:web$/));
+    expect(i).toBeLessThan(at(/\beas deploy\b/));
+    expect(stepsOf(web())[i]?.env).toEqual({ SUPABASE_REF: '${{ vars.SUPABASE_REF }}' });
+  });
+
   test('deploys only to the dev alias, never --prod, and is the only eas deploy in any workflow', () => {
     const run = String(stepsOf(web())[at(/\beas deploy\b/)]?.run ?? '').trim();
     expect(run).toBe('eas deploy --dev-domain aibusinessadvisor --alias dev --export-dir dist --non-interactive');

@@ -7,14 +7,14 @@ export type MenuPage = { key: string; label: string; helper: string; href: Href 
 /** Pages in Today's menu, in menu order. A page is listed only once it exists. */
 export const MENU_PAGES: MenuPage[] = [];
 
-/** Today's menu: every page in list order, then Sign out. */
+/** Today's menu: every page in list order, then the account items (Sign out last). */
 export function menuItems(
   pages: MenuPage[],
   open: (href: Href) => void,
-  signOut: AppMenuItem,
+  ...account: AppMenuItem[]
 ): AppMenuItem[] {
   return [
     ...pages.map(({ label, helper, href }) => ({ label, helper, onPress: () => open(href) })),
-    signOut,
+    ...account,
   ];
 }

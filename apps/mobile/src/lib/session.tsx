@@ -9,9 +9,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { Platform } from 'react-native';
 
 import { lastBusiness } from './lastBusiness';
 import { supabase } from './supabase';
+import { createWebSessionLimits } from './webSession';
 
 export type SessionStatus = 'loading' | 'signedOut' | 'signedIn';
 /** Shown once on Sign-in: 'signedOut' → S9, 'expired' → E8. */
@@ -22,6 +24,8 @@ export type SessionValue = {
   session: Session | null;
   notice: SessionNotice;
   signOut(): Promise<void>;
+  /** Ends every session of this account. False = the server could not be told; still signed in. */
+  signOutEverywhere(): Promise<boolean>;
 };
 
 type State = Pick<SessionValue, 'status' | 'session' | 'notice'>;
@@ -41,6 +45,18 @@ supabase.auth.onAuthStateChange?.((event) => {
   if (watchingRestore && event === 'SIGNED_OUT') restoreDropped = true;
 });
 
+/** Web only: a browser sign-in ends after 7 days unused or 30 days in total (webSession.ts). */
+const webLimits =
+  Platform.OS === 'web'
+    ? createWebSessionLimits({
+        // Read on each call: a browser that blocks storage throws here, which webSession.ts handles.
+        getItem: (key) => window.localStorage.getItem(key),
+        setItem: (key, value) => window.localStorage.setItem(key, value),
+      })
+    : null;
+const CHECK_EVERY_MS = 60_000;
+const USE_EVENTS = ['pointerdown', 'keydown', 'visibilitychange'] as const;
+
 /**
  * Owns the auth session (FR-1, FR-2). Restores the stored session with `getSession()` and
  * follows `onAuthStateChange`. A SIGNED_OUT the app did not start (refresh failed on launch or
@@ -50,18 +66,33 @@ supabase.auth.onAuthStateChange?.((event) => {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: 'loading', session: null, notice: null });
   const sessionRef = useRef<Session | null>(null);
-  const signingOut = useRef<Promise<void> | null>(null);
+  const signingOut = useRef<Promise<unknown> | null>(null);
 
   useEffect(() => {
     let alive = true;
+    // Opening the app counts as use once; later token refreshes in an idle tab do not.
+    let opened = false;
 
     const signedIn = (session: Session) => {
+      if (webLimits?.ended(session.access_token, Date.now())) {
+        endAtLimit();
+        return;
+      }
       sessionRef.current = session;
+      if (webLimits && document.visibilityState === 'visible' && !opened) {
+        opened = true;
+        webLimits.touch(Date.now());
+      }
       setState({ status: 'signedIn', session, notice: null });
     };
     const signedOut = (notice: SessionNotice) => {
       sessionRef.current = null;
       setState({ status: 'signedOut', session: null, notice });
+    };
+    // Deferred: auth-js holds its lock while it notifies listeners, so signing out inside one hangs.
+    const endAtLimit = () => {
+      signedOut('expired');
+      setTimeout(() => void supabase.auth.signOut({ scope: 'local' }).catch(() => undefined), 0);
     };
 
     // Subscribe first, so a SIGNED_OUT emitted while the session is restored is seen.
@@ -103,14 +134,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         },
       );
 
+    // Web: check the limits before counting this as use, so coming back too late ends the session.
+    const checkLimit = () => {
+      const current = sessionRef.current;
+      if (current && webLimits?.ended(current.access_token, Date.now())) endAtLimit();
+    };
+    const used = () => {
+      if (document.visibilityState !== 'visible') return;
+      checkLimit();
+      if (sessionRef.current) webLimits?.touch(Date.now());
+    };
+    const timer = webLimits ? setInterval(checkLimit, CHECK_EVERY_MS) : undefined;
+    if (webLimits) {
+      for (const e of USE_EVENTS) document.addEventListener(e, used);
+    }
+
     return () => {
       alive = false;
       data.subscription.unsubscribe();
+      if (webLimits) {
+        clearInterval(timer);
+        for (const e of USE_EVENTS) document.removeEventListener(e, used);
+      }
     };
   }, []);
 
   const signOut = useCallback((): Promise<void> => {
-    if (signingOut.current) return signingOut.current;
+    if (signingOut.current) return signingOut.current.then(() => undefined);
     const userId = sessionRef.current?.user.id ?? null;
     const run = (async () => {
       try {
@@ -134,7 +184,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return run;
   }, []);
 
-  const value = useMemo<SessionValue>(() => ({ ...state, signOut }), [state, signOut]);
+  // `global` revokes every refresh token; auth-js clears this device only once the server has agreed.
+  // Other devices stop at their next token refresh (up to an hour).
+  const signOutEverywhere = useCallback(async (): Promise<boolean> => {
+    if (signingOut.current) return false;
+    const userId = sessionRef.current?.user.id ?? null;
+    const run = (async () => {
+      try {
+        const { error } = await supabase.auth.signOut({ scope: 'global' });
+        if (error) return false;
+        if (userId) await lastBusiness.clear(userId).catch(() => undefined);
+        sessionRef.current = null;
+        setState({ status: 'signedOut', session: null, notice: 'signedOut' });
+        return true;
+      } catch {
+        return false;
+      } finally {
+        signingOut.current = null;
+      }
+    })();
+    signingOut.current = run;
+    return run;
+  }, []);
+
+  const value = useMemo<SessionValue>(
+    () => ({ ...state, signOut, signOutEverywhere }),
+    [state, signOut, signOutEverywhere],
+  );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
