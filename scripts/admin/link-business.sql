@@ -1,5 +1,8 @@
 -- 01c (spec AC-5): link one Tally sync company to a NEW business with its own name, owner and consent version.
--- Run by Raja in the target project's SQL editor (staging or production). Not a migration; never run in CI.
+-- STAGING ONLY, for made-up companies: it records a consent nobody gave in the app, so it refuses (42501) on a
+-- database without the staging marker (mark-staging.sql). A real company is set up with setup-business.sql, and its
+-- owner gives consent in the app.
+-- Run by Raja in the staging project's SQL editor. Not a migration; never run in CI.
 -- Before running, replace the 6 placeholders in a local copy (never commit the filled-in copy):
 --   __OWNER_EMAIL__           the owner's login email (must already exist in auth.users)
 --   __SOURCE_COMPANY_ID__     the source company's id (uuid) in the Tally sync DB
@@ -27,6 +30,9 @@ begin
   if v_email like '\_\_%\_\_' or v_company like '\_\_%\_\_' or v_name like '\_\_%\_\_'
      or v_type like '\_\_%\_\_' or v_state like '\_\_%\_\_' or v_version like '\_\_%\_\_' then
     raise exception 'link-business: replace every __PLACEHOLDER__ before running' using errcode = '22023';
+  end if;
+  if to_regnamespace('aiba_env_staging') is null then
+    raise exception 'link-business: staging only; set up a real company with setup-business.sql' using errcode = '42501';
   end if;
   if lower(v_version) like 'dev-%' then
     raise exception 'link-business: a dev- consent version is for the dev sample only' using errcode = '22023';

@@ -12,7 +12,8 @@
 //   3. as the stub admin in the stub: load fixtures/source/tally-sync-schema.sql + stub-data.sql, apply
 //      the real scripts/source/tally-reader.sql for the allow-listed companies, set the reader password,
 //      store both reader scripts verbatim in stub_admin.reader_script, plus (01c, 08_release_scripts_test) the
-//      production reader scripts and the release scripts link-business.sql, mark-staging.sql and project-kind.sql;
+//      production reader scripts and the release scripts link-business.sql, mark-staging.sql, setup-production-sample.sql
+//      and project-kind.sql;
 //   4. as the URL's user: Vault secrets tally_source_dsn_ci (reader), tally_source_admin_dsn_ci (stub
 //      admin), tally_advisor_dsn_ci (second session on the advisor DB, AC-10); delete by name, then create.
 // DSN host = the server's own address (`inet_server_addr()`): dblink runs inside the container, where
@@ -44,6 +45,7 @@ const STORED = {
   'tally-reader-prod.down.sql': path.join(REPO, 'scripts', 'source', 'tally-reader-prod.down.sql'),
   'link-business.sql': path.join(REPO, 'scripts', 'admin', 'link-business.sql'),
   'mark-staging.sql': path.join(REPO, 'scripts', 'admin', 'mark-staging.sql'),
+  'setup-production-sample.sql': path.join(REPO, 'scripts', 'admin', 'setup-production-sample.sql'),
   'project-kind.sql': path.join(REPO, 'scripts', 'release', 'project-kind.sql'),
 };
 
