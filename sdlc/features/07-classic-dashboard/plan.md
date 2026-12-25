@@ -24,8 +24,8 @@ M1 `_classic_dashboard.sql`: verbatim copy of `design/m1-classic_dashboard.sql`,
 
 ## Steps
 Per step: the tester commits failing tests; the builder makes them pass; the verifier runs the proof. While fixing, only failed checks are re-run. All 6 commands run once on each PR's last code commit.
-- [ ] 1. `formatRupees` (AC-8). Proof: its tests, including every rounding edge.
-- [ ] 2. `toDashboard`, texts (AC-5, 9, 10). Proof: its tests; every reason in the migrations has a text. **Review, open PR-A.**
+- [x] 1. `formatRupees` (AC-8). Proof: its tests, including every rounding edge.
+- [x] 2. `toDashboard`, texts (AC-5, 9, 10). Proof: its tests; every reason in the migrations has a text. **Review, open PR-A.**
 - [ ] 3. M1 (AC-1 to 6). Proof: `10_dashboard_test`; rollback and re-apply give the same schema.
 - [ ] 4. Speed (AC-7), generated types. **Review, open PR-B.** After merge: compare with `business_metrics` for Nexa on dev; pass the lock to step 6 with the migration number.
 - [ ] 5. Screen, menu entry, states (AC-11, 12).
@@ -45,5 +45,11 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 #### planner, architect, designer, tester · spec and plan · 2026-12-25
 - Read: step 4's merged migrations and tests, 05a's M1, 4b's PR 38.
 - Agreed: step 6 owns tasks, All tasks and All insights; 4b owns the shared page parts; 07 takes the schema lock after 05a, before 06.
-- On a scratch database, `refresh_link` ran over 100 s with just-in-time compilation on and seconds with it off. To raise with step 4; CI and dev are not affected as far as seen. [Uncertain]
+- Scratch databases need `jit = off`, as on dev (checked: off, longest run 0.6 s). With it on, step 4's calculation took over 100 s in compilation. [Certain]
 - Next: step 1.
+
+#### tester, builder · steps 1–2 · 2026-12-25
+- Produced: `formatRupees`, `dashboard` logic and their tests; red first (modules missing), then green.
+- One fix to the new code test before it had ever passed: its pattern stopped at the first line of the figure list.
+- Wording: "No change on …" replaces "Same as …", which read badly with "the same date last year".
+- Next: review, PR-A.

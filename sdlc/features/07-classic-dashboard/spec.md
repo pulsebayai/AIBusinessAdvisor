@@ -60,7 +60,7 @@ Header: back, "Classic dashboard", the same freshness line as Today. Below it: "
 - Supplier bills: "Bills due later, and payments not matched to a bill, are not shown. So this does not add up to 'You owe suppliers'."
 - The last note has no amount on purpose: with unmatched payments, the bill rows can exceed the balance. This happened in the scratch test.
 
-**Comparison texts:** "Up 13% on the average of the last 3 months at this point" · "Down 4% on the same date last year" · "Same as …" · "No comparison yet" · margin: "down 0.4 points on …" · otherwise "Average of the last 3 months at this point: ₹0".
+**Comparison texts:** "Up 13% on the average of the last 3 months at this point" · "Down 4% on the same date last year" · "No change on …" · "No comparison yet" · margin: "down 0.4 points on …" · otherwise "Average of the last 3 months at this point: ₹0".
 
 **Reasons**
 | Status · reason | Text |
