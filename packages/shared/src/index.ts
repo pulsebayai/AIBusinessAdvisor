@@ -53,6 +53,8 @@ export {
 export {
   ACTION_TYPES,
   toActions,
+  toEntries,
+  toWhy,
   weekDays,
   type Action,
   type ActionComparison,
@@ -63,4 +65,7 @@ export {
   type ActionStatus,
   type ActionType,
   type AnswerHow,
+  type Entry,
+  type WhyRow,
+  type WhyRows,
 } from './actions';

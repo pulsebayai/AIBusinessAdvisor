@@ -23,6 +23,8 @@ export type UseActions = {
   /** Id of the card whose tap is being saved. */
   saving: string | null;
   failed: TapFailure | null;
+  /** Asks for the cards again now (the "Why?" page's Try again and its one re-check of rows that do not add up). */
+  reload: () => Promise<'shown' | 'failed' | 'stale'>;
 };
 
 /** The answer on screen: whose, what, and when it was asked for (a good answer is kept 10 minutes from then). */
@@ -202,7 +204,12 @@ export function useActions(businessId: string | null, refreshKey: number | null)
     [load],
   );
 
-  if (!businessId) return { actions: null, largest: {}, today: istToday(), loading: false, tap, saving, failed };
+  const reload = useCallback(async () => {
+    const id = business.current;
+    return id ? load(id) : ('stale' as const);
+  }, [load]);
+
+  if (!businessId) return { actions: null, largest: {}, today: istToday(), loading: false, tap, saving, failed, reload };
   const mine = shown?.businessId === businessId ? shown : null;
   const loading = settled?.businessId !== businessId || settled.refreshKey !== refreshKey;
   return {
@@ -213,5 +220,6 @@ export function useActions(businessId: string | null, refreshKey: number | null)
     tap,
     saving,
     failed,
+    reload,
   };
 }

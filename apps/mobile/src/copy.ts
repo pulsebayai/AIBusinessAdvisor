@@ -251,6 +251,52 @@ export const copy = {
     /** D4: the line on a vital's tile; {day} is the weekday. */
     onList: (day: string) => `On your list, due ${day}`,
     onListOverdue: 'On your list, overdue',
+    /** The "Why?" page of one card (06b PR-D). */
+    why: {
+      loading: 'Loading your figures',
+      loadFailed: "We couldn't load your figures. Try again.",
+      makesUp: 'What makes up this amount',
+      updating: 'These figures are being updated',
+      improved: 'Some items improved, which lowers the total.',
+      /** Spoken after a row's amount: its whole-percent share of the card's amount. */
+      share: (percent: number) => `${percent}% of the amount`,
+      /** A row of an estimate card; an improved item reads "+" (never a minus). */
+      lessProfit: (amount: string) => `${amount} less profit a month`,
+      improvedBy: (amount: string) => `+${amount} a month`,
+      noName: 'No name in Tally',
+      /** The rest row: what is not listed. */
+      others: {
+        supplier: (n: number) => (n === 1 ? '1 other supplier' : `${n} other suppliers`),
+        customer: (n: number) => (n === 1 ? '1 other customer' : `${n} other customers`),
+        item: (n: number) => (n === 1 ? '1 other item' : `${n} other items`),
+      },
+      everythingElse: 'Everything else',
+      how: 'How this is worked out',
+      /** The rule in the accountant's words: packages/metrics/r1-actions.yaml `method.rules`, word for word. */
+      rules: {
+        supplier_bills:
+          'Appears when the cash rating is Watch or Act now. The amount is supplier bills past their due date. Bills due in the next 7 days are shown beside it as a second amount and are not included in the first. The smallest-amount test and the order of the cards use the two together. Payments to suppliers not yet matched to a bill are not taken off. It is money to pay, never money to gain.',
+        overdue_collections:
+          'Appears when the collections rating is Watch or Act now. The amount is customer bills past their due date, in full. It is what is owed, not a forecast of what will be collected.',
+        unsold_stock:
+          'Appears when the stock rating is Watch or Act now. The amount is the cost value of items in stock with no sale in the last 90 days. Stock that was bought more than 90 days ago but is still selling is not included.',
+        margin_fall:
+          "Appears when the margin rating is Watch or Act now. The amount is an estimate per month: the fall in gross margin over the last 90 days, in points, times one third of the last 90 days' sales. When the margin is zero or below, the fall is counted from zero, or from the comparison if that is higher. A margin of exactly zero with no higher comparison has no amount, so it has no card.",
+        sales_fall:
+          'Appears when sales of the last 90 days are more than 10% below the comparison. The amount is an estimate per month: one third of the missing sales, times the current gross margin. It does not appear when the margin is zero or below.',
+      },
+      /** One Tally entry under a row. */
+      entry: {
+        opening: 'Opening balance',
+        noNumber: (type: string) => `${type}, No number in Tally`,
+        voucher: (type: string, number: string) => `${type} ${number}`,
+        bill: (bill: string) => `Bill ${bill}`,
+        due: (day: string) => `Due ${day}`,
+        quantity: (n: number) => `Quantity ${n}`,
+      },
+      showMore: 'Show more',
+      entriesFailed: "We couldn't load these entries.",
+    },
   },
 
   noBusiness: {
