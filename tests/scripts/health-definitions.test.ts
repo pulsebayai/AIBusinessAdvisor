@@ -470,6 +470,7 @@ describe('build-health.mjs (step 1)', () => {
       ['blank source', variant((d) => (d.ranges[4].source = '   '))],
       ['empty basis_note', variant((d) => (d.ranges[5].basis_note = ''))],
       ['blank basis_note', variant((d) => (d.ranges[5].basis_note = '  '))],
+      ['no entries at all', variant((d) => (d.ranges = []))],
     ];
     it.each(badRange)('a range with %s: invalid range', (_c, yamlText) => {
       expectBaseParses();
