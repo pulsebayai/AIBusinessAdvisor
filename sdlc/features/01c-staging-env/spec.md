@@ -30,7 +30,14 @@ Intent: ./intent.md · Status: approved (Raja, 2026-12-25, default recommendatio
 - **AC-16** It refuses prod on a marked database and staging on an unmarked one, and refuses if the marker cannot be read. It then classifies the project read-only with `scripts/release/project-kind.sql`: `fresh` (no tables outside Supabase's own schemas, none of our schemas, no accounts, storage buckets or scheduled jobs) or `advisor` (all four of our schemas, no other tables) go on; anything else, or an unreadable answer, is refused before the dry run. `mark-staging.sql` holds the same query.
 - **AC-17** It shows the dry run, applies only after the exact words `apply to <target>`, passes `--skip-vault`, then checks that every migration file is in the target's history. No output contains the URL or password, including child-process output. It says "nothing was applied" only on refusals and cancellations before the push.
 
+### App releases: Android and the web app (second pull request)
+- **AC-18** `eas.json` gains `staging` (APK, channel `staging`, EAS environment `preview`) and `production` (Play app bundle, channel `production`, EAS environment `production`, version code raised by EAS). `dev` is unchanged. No iOS profile, no store submission, no hosted value in the file.
+- **AC-19** `check-eas-env.mjs --target staging|prod` checks the values a release build will use: right project (never dev), `EXPO_PUBLIC_APP_ENV` `staging`/`production`, publishable key, Sentry DSN and support contact. It prints names, never values. Without `--target` nothing changes.
+- **AC-20** `release-app.yml` is started by hand on `main` with a target, one app (`android` or `web`) and the full commit id, which must be on `main`, so production gets the version tested on staging. It runs in the environment `staging`, or in `prod-app` for production. Android: AC-19 on the pulled EAS environment, then `eas build`, waiting for the result. Web: `build:web` with public values, then `publish-web.mjs` (08 W6). The only secret is `EXPO_TOKEN`.
+- **AC-21** No other workflow builds these profiles, calls the publish step or uses `prod-app`, and none submits to a store.
+
 ## Test strategy
+- Second pull request: `tests/governance/{eas-config,release-app}.test.ts`, `tests/scripts/{check-eas-env,publish-web}.test.ts`. No real EAS build or publish runs before Raja starts one.
 - pgTAP `08_release_scripts_test.sql` (local only; hosted skips all): the four scripts are read verbatim from `stub_admin.reader_script`. Reader scripts run in rolled-back remote transactions of the stub admin (readers exercised with `set role`, never a login); `mark-staging.sql` and `project-kind.sql` run on the stub (refused with its Tally tables, accepted once emptied in a rolled-back transaction) and on the advisor DB (refused, `advisor`); `link-business.sql` runs on the advisor DB inside the test transaction. The AC-3 "changes nothing" probe runs the production script verbatim and cleans up with its down script.
 - Jest: guards through their exported functions and CLIs (synthetic refs, run-time passwords); `staging-marker` and `migrate` through `tests/scripts/helpers/run-with-exec.mjs` (fake `exec`/`io` whose child output carries the URL and password); workflows by parsing YAML and evaluating `if:`/expressions per scenario.
 
@@ -39,10 +46,15 @@ Existing guards for dev stay byte-for-byte equal in behaviour. No new dependency
 
 ## Existing tests changed (planned by 01b: "ships with 01c")
 preflight: staging + full and staging + deploy move from refused to allowed. workflows: full-mode jobs' environment is the target, and purge's target is the run's. Nothing else is relaxed.
+Second pull request (Raja's approval needed): `eas-config.test.ts` said `dev` is the only build profile and now lists exactly three; `publish-web.test.ts` said no workflow calls the web publish step and now names `release-app.yml` as the only one.
 
 ## Proposed architecture changes (flag; the lock is with 05)
 Environments row staging: GitHub `staging`, EAS `preview`; decision rows D1–D3; Maestro to 01d.
+- **D4** New GitHub Environment `prod-app` (branch `main`, required reviewer Raja) with one secret, `EXPO_TOKEN`, for production app releases. `prod` keeps no secrets. An Expo token cannot reach a database, but it can publish an app, hence the reviewer.
+- **D5** Production lives in the existing Supabase organisation that also holds other products and is connected to Claude (Raja, 2026-12-25). Dev and staging stay under the separate dev login, so the access token in GitHub cannot reach production. Agents still never write to production; reading it is technically possible, and the consent wording must say so.
 
 ## Risks
+- Staging and dev Android apps share one package id, so a phone holds one of them at a time.
+- Source maps of staging and production Android builds are not uploaded, so Sentry shows minified names for them.
 - Someone could mark an empty production project as staging. The production release then refuses it, so the mistake is visible before any data exists.
 - The connection string is visible in the local process list while the Supabase CLI runs. Accepted: Raja's own machine, short-lived.

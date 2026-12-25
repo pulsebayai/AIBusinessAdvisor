@@ -26,14 +26,17 @@ GitHub Environments, each restricted to deployment branch `main`, use the same n
 | Environment | Variables | Secrets | Used by |
 |---|---|---|---|
 | `dev` | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `E2E_NATIVE_EMAIL` | `SUPABASE_DB_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_ACCESS_TOKEN`, `EXPO_TOKEN`, `SENTRY_AUTH_TOKEN`, `SENTRY_API_READ_TOKEN` | `deploy-dev.yml`, `regression.yml` (full + smoke) |
-| `staging` (01c) | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `E2E_NATIVE_EMAIL` | `SUPABASE_DB_URL` (session pooler), `SUPABASE_SECRET_KEY`, `SUPABASE_ACCESS_TOKEN` (`EXPO_TOKEN` with the app builds, PR 2) | `deploy-staging.yml`, `regression.yml` (full + smoke) |
+| `staging` (01c) | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `E2E_NATIVE_EMAIL`, `SUPPORT_CONTACT` | `SUPABASE_DB_URL` (session pooler), `SUPABASE_SECRET_KEY`, `SUPABASE_ACCESS_TOKEN`, `EXPO_TOKEN` | `deploy-staging.yml`, `regression.yml` (full + smoke), `release-app.yml` |
 | `prod` (required reviewer: Raja) | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | none, ever | `regression.yml` smoke only |
+| `prod-app` (01c; required reviewer: Raja) | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPPORT_CONTACT` | `EXPO_TOKEN` only | `release-app.yml` with target `prod` |
 
 Repository variables: `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL`, `REGRESSION_ASSIGNEE` (and `DEPLOY_DEV_DRY_RUN` only for the first deploy: repository variable or env `dev` variable; read by `migrate` only). `SENTRY_DSN` must be a repository **variable**, not a secret: workflows read it as `vars.SENTRY_DSN`, and a secret of that name is invisible there (A12; `full` preflight refuses an empty DSN). `REGRESSION_ASSIGNEE` (Raja's GitHub login) must be a repository **variable**, not a secret and not an environment variable: `notify` binds to no environment and reads `vars.REGRESSION_ASSIGNEE`. `full` and `smoke` preflight refuse an empty value; if `notify` still cannot assign, it opens the issue unassigned and fails (A14). Branch protection on `main` requires `ci-gate`. `preflight` refuses a target whose variables are missing and lists the missing names.
 
 The EAS `development` environment must hold `EXPO_PUBLIC_SUPABASE_URL` (`https://<dev ref>.supabase.co`), `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`), `EXPO_PUBLIC_APP_ENV=dev` and `EXPO_PUBLIC_SENTRY_DSN` (https) as Plain text or Sensitive (not Secret, which builds cannot read). `deploy-dev` checks them before every `eas update` and fails naming the variable (A17).
 
-Dev web address (A19): <https://aibusinessadvisor--dev.expo.app>, published by the `web` job of `deploy-dev` after each code merge. It is public and shows dev (sample) data only after sign-in. It is for checking screens, figures and wording; it does not replace the phone check in the release checklist. `eas deploy --prod` is never used.
+The EAS environments `preview` (staging) and `production` hold the same names for that project, with `EXPO_PUBLIC_APP_ENV` = `staging` / `production`, plus `EXPO_PUBLIC_SUPPORT_CONTACT` (the monitored contact address owners see with the consent wording). `release-app.yml` checks them before every Android build.
+
+Dev web address (A19): <https://aibusinessadvisor--dev.expo.app>, published by the `web` job of `deploy-dev` after each code merge. It is public and shows dev (sample) data only after sign-in. It is for checking screens, figures and wording; it does not replace the phone check in the release checklist. Dev never uses `eas deploy --prod`; only the production web release does (below).
 
 ## Prod smoke how-to
 After a prod deploy (Stage 5b, Raja's approval):
@@ -59,7 +62,19 @@ Production migrations are applied only by Raja, from a terminal, after the relea
 4. It refuses a database that carries the staging marker (and, with `--target staging`, one that does not), and any project that is neither new and empty nor an existing advisor database (for example the Tally sync DB).
 5. It shows the dry run (`supabase db push --dry-run --skip-vault`), applies only after you type exactly `apply to prod`, then checks that every migration file is in the production history. Output never shows the connection string or password. "Nothing was applied" is printed only for refusals and cancellations before the push; if the push fails, some migrations may have been applied: check the history before running again.
 6. Then run the prod smoke (above).
-Linking a real company: on the Tally sync DB, `scripts/source/tally-reader-prod.sql` (production reader `aiba_tally_reader_prod`, its own allow-list; refuses a company on dev's list, and dev's script refuses one on the production list; `tally-reader-prod.down.sql` removes it). In the production SQL editor, `scripts/admin/link-business.sql` with its six placeholders filled in a local copy that is never committed (business name, type, state, owner email, company id, consent version; refuses a `dev-` consent version or a name containing "sample").
+
+## App release how-to: Android and the web app (01c)
+Raja starts every app release; agents never do. Release the database first (above), then the apps, staging before production.
+1. Actions → `release-app.yml` → Run workflow on `main`: `target` (`staging` or `prod`), `app` (`android` or `web`) and `commit`, the full id of the commit being released. For production use the commit that passed on staging. Run it once per app. For `prod`, approve the `prod-app` step.
+2. **Android, staging:** open the build on expo.dev on the phone and install it. It replaces the dev app on that phone (same package id).
+3. **Android, production:** download the app bundle from expo.dev and upload it in Play Console → Testing → Internal testing. Nothing is sent to Play automatically.
+4. **Web app:** the run publishes and checks the live address, which can take 10 minutes. Staging: <https://aibusinessadvisor--staging.expo.app>. Production, for the pilot: <https://aibusinessadvisor.expo.app>. Anyone can open these addresses, but data shows only after sign-in.
+5. After a production release run the prod smoke and fill both apps' lines in the release record.
+
+To go back to an earlier version, run it again with the earlier commit. The web app changes within minutes. Android needs a new upload to Play, because Play never accepts a lower version number. A commit from before this workflow existed cannot be released.
+
+## Linking a real company
+On the Tally sync DB, `scripts/source/tally-reader-prod.sql` (production reader `aiba_tally_reader_prod`, its own allow-list; refuses a company on dev's list, and dev's script refuses one on the production list; `tally-reader-prod.down.sql` removes it). In the production SQL editor, `scripts/admin/link-business.sql` with its six placeholders filled in a local copy that is never committed (business name, type, state, owner email, company id, consent version; refuses a `dev-` consent version or a name containing "sample").
 
 ## Purge how-to
 Removes per-run e2e users (`e2e-<run>-…@….test`) from **dev** (and, inside `regression.yml` staging runs, from staging with `--target staging`, which also needs `E2E_TARGET=staging` and `SUPABASE_REF` and refuses outside GitHub Actions; never prod); the fixture users only with `--include-fixture`; a non-`.test` email is never touched.

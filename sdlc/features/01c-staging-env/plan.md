@@ -14,7 +14,7 @@ None.
 - [x] 3. Workflows (AC-12, AC-13). Proof: `workflows.test.ts`.
 - [x] 4. Release script (AC-14 to AC-17). Proof: `release-migrate.test.ts`.
 - [x] 5. README, full suite, review, PR.
-- [ ] 6. PR 2: Android app builds (`staging`, `production` profiles, `check-eas-env` per target, `app` job in deploy-staging). Merge after the EAS quota resets.
+- [x] 6. PR 2: app releases (AC-18 to AC-21): `apps/mobile/eas.json`, `scripts/hosted/check-eas-env.mjs`, `.github/workflows/release-app.yml` (new), README, template; tests `tests/governance/{eas-config,release-app}.test.ts`, `tests/scripts/{check-eas-env,publish-web}.test.ts`. Includes the web thread's branch (PR 49). Merge after the EAS quota resets (2027-01-01).
 - [ ] 7. After Raja creates staging: first deploy, full run green, evidence stored.
 
 ## Decisions
@@ -36,6 +36,9 @@ None.
 | 12 | `tests/governance/workflows.test.ts` (`01c AC-12`, changed AC-10 env assertion) |
 | 13 | `tests/governance/workflows.test.ts` (`01c AC-13`) |
 | 14–17 | `tests/scripts/release-migrate.test.ts` |
+| 18 | `tests/governance/eas-config.test.ts` |
+| 19 | `tests/scripts/check-eas-env.test.ts` (`01c AC-19`) |
+| 20, 21 | `tests/governance/release-app.test.ts`; the caller test in `tests/scripts/publish-web.test.ts` |
 
 - Raja, 2026-12-25: Android first, iPhone later. No iOS work in 01c; `_template.md` marks the iOS checks as deferred for R1. **Flag for architecture.md** (lock with 05): policy 3(c) reads "real device, Android; iOS from the first iPhone release".
 
@@ -83,3 +86,9 @@ None.
 - Nit 1 fixed: storage buckets and scheduled jobs also make a project `other`. Left out on purpose: functions and Vault secrets, because a genuinely new project may hold some [Likely], and a wrong refusal would block the first deploy.
 - Nit 2 open: no hosted check yet that dev classifies as `advisor` (fails closed, not open). Nit 3 fixed: `spawnExec` drops inherited `PG*` variables.
 - Found by the web thread: a docs-only merge cancelled a waiting code deploy to dev and then deployed nothing on a green run. Fixed with `on.push.paths` in `deploy-dev.yml`. This changes one existing assertion in `workflows.test.ts` (the push trigger, now the exact path list), so it needs Raja's approval.
+
+#### orchestrator · step 6 (AC-18 to AC-21) · 2026-12-25
+- Written in the main session, tests first (21 failed, then passed). One workflow of its own instead of an `app` job in `deploy-staging.yml`: it also serves production and the web app, and `deploy-staging.yml` keeps its tested shape.
+- Raja: the web app is a second channel; Expo's free address for the pilot; production in the existing Supabase organisation. Nothing is published before Raja starts the workflow.
+- Untested: `eas env:pull` + `eas build` for the new profiles and both publishes have never run for real; first proof is staging (step 7).
+- Flag for architecture.md: D4, D5 and the EAS environment names in the environments table.
