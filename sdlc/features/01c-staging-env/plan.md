@@ -13,7 +13,7 @@ None.
 - [x] 2. Target guards (AC-7 to AC-11). Proof: the named Jest files.
 - [x] 3. Workflows (AC-12, AC-13). Proof: `workflows.test.ts`.
 - [x] 4. Release script (AC-14 to AC-17). Proof: `release-migrate.test.ts`.
-- [ ] 5. README, full suite, review, PR.
+- [x] 5. README, full suite, review, PR.
 - [ ] 6. PR 2: Android app builds (`staging`, `production` profiles, `check-eas-env` per target, `app` job in deploy-staging). Merge after the EAS quota resets.
 - [ ] 7. After Raja creates staging: first deploy, full run green, evidence stored.
 
@@ -77,3 +77,9 @@ None.
 - Written in the main session, not by the role agents (small, specified by the review), in separate `test:` and `build:` commits; new Jest tests seen failing first (15). The 08 changes were first run after the code, so not seen red.
 - `origin/main` (04b PR-A, 07 PR-A, 01b A19 and A20) merged into the branch, no conflicts.
 - Next: PR 1; then step 6 (waits for the EAS quota and the web thread's `app.json` lines) and step 7 (waits for Raja's staging project).
+
+#### reviewer (second, on the wrong-project fix) + orchestrator follow-up · 2026-12-25
+- Verdict: nothing Important; PR 45 merged (7587a1c) on Raja's standing approval for green pull requests.
+- Nit 1 fixed: storage buckets and scheduled jobs also make a project `other`. Left out on purpose: functions and Vault secrets, because a genuinely new project may hold some [Likely], and a wrong refusal would block the first deploy.
+- Nit 2 open: no hosted check yet that dev classifies as `advisor` (fails closed, not open). Nit 3 fixed: `spawnExec` drops inherited `PG*` variables.
+- Found by the web thread: a docs-only merge cancelled a waiting code deploy to dev and then deployed nothing on a green run. Fixed with `on.push.paths` in `deploy-dev.yml`. This changes one existing assertion in `workflows.test.ts` (the push trigger, now the exact path list), so it needs Raja's approval.

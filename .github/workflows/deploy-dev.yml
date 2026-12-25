@@ -11,6 +11,16 @@ name: Deploy dev
 on:
   push:
     branches: [main]
+    # A docs-only push starts no run: queued behind a deploy, it would cancel a waiting code deploy (GitHub keeps one
+    # pending run per concurrency group) and then deploy nothing. Same list as the two filters in `changes`; the last
+    # matching pattern wins, so the governance files come after the exclusions.
+    paths:
+      - '**'
+      - '!sdlc/**'
+      - '!**/*.md'
+      - '.claude/**'
+      - 'CLAUDE.md'
+      - 'REVIEW.md'
   workflow_dispatch:
 
 # Shared with regression.yml on dev: a migration never interleaves with a test run.
@@ -248,7 +258,7 @@ jobs:
           if [ -z "$bundle" ]; then echo "::error::No main bundle found in the web build."; exit 1; fi
           for path in / /sign-in; do
             ok=false
-            # Up to 10 minutes: Expo took about 5 to move the address to a new deploy (2026-12-25).
+            # Up to 10 minutes: Expo took about 5 to move the address to a new deploy (2026-12-25)
             for attempt in $(seq 1 60); do
               if curl -fsS --max-time 20 "https://aibusinessadvisor--dev.expo.app$path" | grep -qF "$bundle"; then ok=true; break; fi
               sleep 10

@@ -10,6 +10,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { runWithExec } from './helpers/exec-harness';
 
@@ -19,6 +20,15 @@ const REF = 'a'.repeat(20);
 const PW = ['pw', 'PLANTED', String(process.pid)].join('-');
 const URL_ = `postgresql://postgres.${REF}:${PW}@aws-0-ap-south-1.pooler.supabase.com:5432/postgres`;
 const world = (marker: string) => ({ marker, url: URL_, password: PW });
+
+test('01c: spawnExec drops inherited PG* variables (PGSERVICE would override the host), keeps the given ones', () => {
+  const code = `import(${JSON.stringify(pathToFileURL(script).href)}).then((m) => {
+    const r = m.spawnExec(process.execPath, ['-e', 'console.log(JSON.stringify(Object.keys(process.env).filter((k) => k.startsWith("PG")).sort()))'], { env: { PGHOST: 'x' } });
+    process.stdout.write(r.stdout);
+  });`;
+  const res = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', PGSERVICE: 'other', PGHOST: 'y' } });
+  expect(JSON.parse(res.stdout)).toEqual(['PGHOST']);
+});
 
 type Res = { code: number; lines: string[] };
 function check(env: Record<string, string>, marker = 't', extra: Record<string, unknown> = {}) {
