@@ -284,3 +284,26 @@ describe('whyText (AC-7, 8): the spec sentence for every why', () => {
     expect(whyText(why as V['why'])).toBe(text);
   });
 });
+
+// ---------------------------------------------------------------- review fixes (tester, 2026-12-25)
+
+describe('cash short of bills (review): two amounts that read the same short form are written exactly', () => {
+  // ₹53,65,000 and ₹53,69,641 both read "₹53.7L"; "Your books show ₹53.7L … come to ₹53.7L" would look like enough.
+  const SAME_SHORT =
+    'Your books show ₹53,65,000. Supplier bills overdue or due in 7 days come to ₹53,69,641 after unmatched payments.';
+
+  it('whyText uses the exact rupee forms for both when the short forms are equal', () => {
+    expect(whyText({ code: 'short_of_bills', cash: 5365000, due: 5369641 } as V['why'])).toBe(SAME_SHORT);
+  });
+
+  it('different short forms stay short', () => {
+    expect(whyText({ code: 'short_of_bills', cash: 4773349.71, due: 5369641 } as V['why'])).toBe(CASH_ACT);
+  });
+
+  it('the Cash tile shows the exact sentence', async () => {
+    const cash = vital('cash', 'act_now', { kind: 'rupees', value: 5365000 }, { code: 'short_of_bills', cash: 5365000, due: 5369641 });
+    await render(<HealthSection health={withScore({ vitals: [cash, MARGIN_STEADY, COLL_WATCH, STOCK_OK] })} />);
+    expect(within(tile('Cash')).getByText(SAME_SHORT)).toBeOnTheScreen();
+    expect(label('Cash')).toContain(SAME_SHORT);
+  });
+});

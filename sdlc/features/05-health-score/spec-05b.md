@@ -104,6 +104,7 @@ On Postgres 16 with all merged migrations and 05a's test business: the page read
 | AC | Test |
 |---|---|
 | 3–8, 11 | Jest `packages/shared/src/health.test.ts`; every code read from the merged migrations |
+| 3, 8 | Jest `tests/scripts/health-method.test.ts`: the method numbers the app uses (`HEALTH_METHOD`) and the copy's points rule and "1.5 times" equal `packages/metrics/r1-health.yaml` and its published version |
 | 1, 2, 9, 10, 12–14, 16 | Jest screen tests |
 | 10, 13–15 | pgTAP `supabase/tests/11_health_screens_test.sql`; 18 in `11_health_screens_perf_test.sql` |
 | 1, 9, 17, 19 | Playwright `e2e/health.spec.ts` and `e2e/a11y-health.spec.ts`; TalkBack by hand |

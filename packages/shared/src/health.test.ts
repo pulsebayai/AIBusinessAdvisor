@@ -515,3 +515,94 @@ describe('null: nothing to show (AC-2)', () => {
     expect(run({ data: healthy() }, [score()])).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------- review fixes (tester, 2026-12-25)
+
+describe('method version (review): the texts here follow method version 1 only', () => {
+  // The limits behind every sentence (0.5 points steady, 15% / 20% faster, 25 points) are version 1's. A row of any
+  // other version, rated or not, vital or score, hides the section rather than read a new rule with old words.
+  it.each<[string, unknown]>([
+    ['2', 2],
+    ['0', 0],
+    ['null', null],
+    ['the string "1"', '1'],
+  ])('a rated vital row of version %s → null', (_name, version) => {
+    expect(run(swap({ ...OK.margin(), method_version: version as number }), [score()])).toBeNull();
+  });
+
+  it('an unrated vital row of version 2 → null, even with the other three rated', () => {
+    const rows = swap({ ...hidden('stock', 'pending'), method_version: 2 });
+    expect(run(rows, [threeHealthy])).toBeNull();
+    // Control: the same rows at version 1 give the section.
+    expect(run(swap(hidden('stock', 'pending')), [threeHealthy])).not.toBeNull();
+  });
+
+  it.each<[string, unknown]>([
+    ['2', 2],
+    ['null', null],
+  ])('a score row of version %s → null', (_name, version) => {
+    expect(run(healthy(), [score({ method_version: version as number })])).toBeNull();
+  });
+
+  it('a score row of version 2 without a score (fewer than needed) → null', () => {
+    const rows = [OK.cash(), hidden('margin', 'pending'), hidden('collections', 'pending'), hidden('stock', 'pending')];
+    expect(run(rows, [score({ score: null, band: null, rated: 1, method_version: 2 })])).toBeNull();
+  });
+});
+
+describe('band (review): the band must follow from the vitals shown, else mismatch', () => {
+  // Expected band = healthy when score >= 75 and no vital at Act now; fair when score >= 50 (also >= 75 with an Act now);
+  // else needs_attention. Any other band from the server means the two answers disagree: mismatch, no score.
+  const actCash = () => rated('cash', 'act_now', 'short_of_bills', CASH(4773349.71, 4709245, 1290396, 630000), 'none');
+  const watchColl = () => rated('collections', 'watch', 'overdue_share', COLL(65, 60, 'prev_3m', 3000000, 10000000), 'prev_3m');
+  const watchMargin = () => rated('margin', 'watch', 'margin_down', MARGIN(9.2, 10, 'prev_3m'), 'prev_3m');
+  const watchStock = () => rated('stock', 'watch', 'unsold_share', STOCK(72, 80, 'prev_3m', 1500000, 10000000), 'prev_3m');
+  const actMargin = () => rated('margin', 'act_now', 'margin_down', MARGIN(9.2, 11, 'last_year'), 'last_year');
+  const actColl = () => rated('collections', 'act_now', 'overdue_share', COLL(65, 60, 'prev_3m', 5500000, 10000000), 'prev_3m');
+
+  /** [name, the band that follows, rows, score row]. */
+  type Case = [string, string, () => VitalRow[], Partial<ScoreRow>];
+  const cases: Case[] = [
+    // H, H, H, Act now: 25 + 25 + 25 + 5 = 80 → held at Fair.
+    ['H,H,H,Act now = 80', 'fair', () => swap(actCash()), { score: 80 }],
+    // H, H, H, H = 100 → Healthy.
+    ['H,H,H,H = 100', 'healthy', () => healthy(), { score: 100 }],
+    // H, H, W, H: 25 + 25 + 15 + 25 = 90, no Act now → Healthy.
+    ['H,H,W,H = 90', 'healthy', () => swap(watchColl()), { score: 90 }],
+    // Act now 5 + H 25 + W 15 + H 25 = 70 → Fair.
+    ['Act now,H,W,H = 70', 'fair', () => [actCash(), OK.margin(), watchColl(), OK.stock()], { score: 70 }],
+    // H, H, W over 3: 65 × 100 / 75 = 86.7 → 87, no Act now → Healthy.
+    ['H,H,W over 3 = 87', 'healthy', () => [OK.cash(), OK.margin(), watchColl(), hidden('stock', 'being_checked', 'check_failed')], { score: 87, rated: 3 }],
+    // Act now 5 + W 15 + W 15 + W 15 = 50 → Fair (the lower limit is Fair).
+    ['Act now,W,W,W = 50', 'fair', () => [actCash(), watchMargin(), watchColl(), watchStock()], { score: 50 }],
+    // Act now, Act now, W, W: 5 + 5 + 15 + 15 = 40 → Needs attention.
+    ['Act now,Act now,W,W = 40', 'needs_attention', () => [rated('cash', 'act_now', 'no_cash', CASH(0, 0, 0, 0), 'none'), actMargin(), watchColl(), watchStock()], { score: 40 }],
+    // W, W, Act now over 3: 35 × 100 / 75 = 46.7 → 47 → Needs attention.
+    ['W,W,Act now over 3 = 47', 'needs_attention', () => [rated('cash', 'watch', 'close_to_bills', CASH(4773349.71, 2000000, 1500000, 200000), 'none'), watchMargin(), actColl(), hidden('stock', 'pending')], { score: 47, rated: 3 }],
+  ];
+  const BANDS = ['healthy', 'fair', 'needs_attention'];
+
+  it.each(cases)('%s → band %s is accepted', (_name, band, rows, over) => {
+    const h = run(rows(), [score({ ...over, band })])!;
+    expect(h.mismatch).toBe(false);
+    expect(h.score).toEqual({ value: over.score, band, previous: null });
+  });
+
+  it.each(cases.flatMap(([name, band, rows, over]) => BANDS.filter((b) => b !== band).map((b) => [name, b, rows, over] as Case)))(
+    '%s with band %s from the server → mismatch, no score',
+    (_name, wrong, rows, over) => {
+      const h = run(rows(), [score({ ...over, band: wrong })])!;
+      expect(h).not.toBeNull();
+      expect(h.mismatch).toBe(true);
+      expect(h.score).toBeNull();
+      expect(h.heldBy).toEqual([]);
+    },
+  );
+
+  it("H,H,H,Act now = 80 with band 'healthy' → mismatch (the server's band would hide that Cash holds it at Fair)", () => {
+    const h = run(swap(actCash()), [score({ score: 80, band: 'healthy' })])!;
+    expect(h.mismatch).toBe(true);
+    expect(h.score).toBeNull();
+    expect(h.heldBy).toEqual([]);
+  });
+});

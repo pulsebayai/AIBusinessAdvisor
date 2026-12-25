@@ -349,6 +349,115 @@ describe('AC-16: the section refreshes with Today', () => {
   });
 });
 
+// ---------------------------------------------------------------- review fixes (tester, 2026-12-25)
+
+describe('AC-16 (review): kept figures go 10 minutes after the last good health answer was asked for', () => {
+  it('header calls fail (no new health load): the section is there at 9 min 59 s and gone at 10 min', async () => {
+    await renderToday();
+    expect(screen.getByText(SCORE)).toBeOnTheScreen();
+    headerAnswer = answer(serverError());
+    await tick(POLL); // 5 min: the header poll fails, so Today's refresh key does not change
+    expect(callsTo('today_header').length).toBeGreaterThanOrEqual(2);
+    expect(callsTo('health_vitals')).toHaveLength(1);
+    expectSection();
+    await tick(POLL - 1_000); // 9 min 59 s after the health answer was asked for
+    expect(screen.getByText(SCORE)).toBeOnTheScreen();
+    await tick(1_000); // 10 min
+    expect(callsTo('health_vitals')).toHaveLength(1);
+    expect(screen.queryByText(SCORE)).toBeNull();
+    expectTodayAsBefore();
+  });
+
+  it('back from the background after more than 10 minutes with no timer fired, header failing: no section', async () => {
+    await renderToday();
+    expect(screen.getByText(SCORE)).toBeOnTheScreen();
+    await setAppState('background');
+    headerAnswer = answer(serverError());
+    // The phone slept: the clock moved 11 minutes but no timer ran.
+    jest.setSystemTime(NOW.getTime() + 11 * 60_000);
+    await setAppState('active');
+    await tick(0);
+    expect(callsTo('health_vitals')).toHaveLength(1);
+    expect(screen.queryByText(SCORE)).toBeNull();
+    expectTodayAsBefore();
+  });
+
+  it('back from the background before 10 minutes with no timer fired, header failing: the section stays', async () => {
+    await renderToday();
+    await setAppState('background');
+    headerAnswer = answer(serverError());
+    jest.setSystemTime(NOW.getTime() + 9 * 60_000);
+    await setAppState('active');
+    await tick(0);
+    expect(screen.getByText(SCORE)).toBeOnTheScreen();
+  });
+});
+
+describe('AC-16 (review): fresh → being_checked → fresh for the same business never redraws the old ratings', () => {
+  /** Leaves the app for just over a minute and comes back, so the header is asked again (foreground refetch). */
+  async function awayAndBack() {
+    await setAppState('background');
+    await tick(61_000);
+    await setAppState('active');
+    await tick(0);
+    await tick(0);
+  }
+
+  async function freshThenChecked() {
+    await renderToday();
+    expect(screen.getByText(SCORE)).toBeOnTheScreen();
+    headerAnswer = answer(ok([headerRow('being_checked')]));
+    await tick(1_000);
+    await awayAndBack();
+    expect(callsTo('health_vitals')).toHaveLength(1);
+    expectTodayAsBefore();
+    headerAnswer = answer(ok([headerRow('fresh')]));
+  }
+
+  it('while the new health load is pending, the ratings from before are not drawn', async () => {
+    await freshThenChecked();
+    vitalsAnswer = never;
+    scoreAnswer = never;
+    await awayAndBack();
+    expect(callsTo('health_vitals')).toHaveLength(2);
+    expect(screen.queryByText(SCORE)).toBeNull();
+    expect(screen.queryByLabelText(/^Cash\b/)).toBeNull();
+    expectTodayAsBefore();
+  });
+
+  it('if the new health load fails, the ratings from before are not drawn', async () => {
+    await freshThenChecked();
+    vitalsAnswer = answer(serverError());
+    await awayAndBack();
+    expect(callsTo('health_vitals')).toHaveLength(2);
+    expect(screen.queryByText(SCORE)).toBeNull();
+    expectTodayAsBefore();
+  });
+
+  it('a good new answer brings the section back', async () => {
+    await freshThenChecked();
+    await awayAndBack();
+    expect(callsTo('health_vitals')).toHaveLength(2);
+    expect(screen.getByText(SCORE)).toBeOnTheScreen();
+  });
+});
+
+describe('AC-2 (review): sales staff are never asked for health', () => {
+  it("header role 'sales_staff' → neither health call, the empty box stays (even across a poll)", async () => {
+    headerAnswer = answer(ok([headerRow('fresh', { role: 'sales_staff' })]));
+    // Even if the server were to answer with rated rows, nothing is asked.
+    await renderToday();
+    expect(callsTo('health_vitals')).toHaveLength(0);
+    expect(callsTo('health_score')).toHaveLength(0);
+    expectTodayAsBefore();
+    await tick(POLL);
+    expect(callsTo('today_header').length).toBeGreaterThanOrEqual(2);
+    expect(callsTo('health_vitals')).toHaveLength(0);
+    expect(callsTo('health_score')).toHaveLength(0);
+    expectTodayAsBefore();
+  });
+});
+
 describe('another business drops the section at once', () => {
   it('the next header is another business: no figures of the first while the second is asked', async () => {
     store.get.mockResolvedValue(null);
