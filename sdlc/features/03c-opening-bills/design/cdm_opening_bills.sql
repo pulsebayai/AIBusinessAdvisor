@@ -382,7 +382,7 @@ begin
                     else 'none' end as origin,
                coalesce(sum(e.amount) filter (where e.kind in ('new_ref', 'advance')), 0) as original,
                sum(e.amount) as open, max(e.v_ingested) as ing, max(e.v_updated) as upd,
-               count(*) filter (where e.kind = 'new_ref') as nr_n,
+               count(*) filter (where e.kind = 'new_ref') as nr_n, bool_or(e.op) as has_op,   -- 03c A2
                count(distinct coalesce(e.bd_eff::text, 'null')) filter (where e.kind = 'new_ref') as nr_bd_n,
                count(distinct case when e.cp_state = 'ok' then e.cp::text else e.cp_state end)
                  filter (where e.kind = 'new_ref') as nr_cp_n,
@@ -395,12 +395,12 @@ begin
                (array_agg(e.bd_eff order by e.date nulls last, e.voucher_guid, e.line_no, e.ord)
                   filter (where e.kind = 'advance'))[1] as adv_bd
           from (select e.ledger_id, e.ledger_guid, e.bill_name, e.kind, e.amount, e.v_ingested, e.v_updated, e.bd_eff, e.cp_state,
-                       e.cp, e.date, e.voucher_guid, e.line_no, e.ord
+                       e.cp, e.date, e.voucher_guid, e.line_no, e.ord, false as op
                   from %1$s.aiba_cdm_el e
                  where e.bw_party and e.readable and e.kind <> 'on_account'
                 union all   -- 03c: an opening bill counts as a New Ref (Advance), dated the opening date (sorts first)
                 select o.ledger_id, o.ledger_guid, o.bill_name, o.kind, o.amount, o.v_ingested, o.v_updated, o.bd, o.cp_state,
-                       o.cp, o.od, '', 0, o.ord
+                       o.cp, o.od, '', 0, o.ord, true
                   from %1$s.aiba_cdm_oe o where o.readable and o.kind <> 'on_account') e
          group by e.ledger_id, e.ledger_guid, e.bill_name),
       p as (
@@ -906,7 +906,8 @@ begin
              sum(y.amount), jsonb_build_object('lines', count(*), 'total', sum(y.amount))
         from %1$s.aiba_cdm_syn y join %1$s.aiba_cdm_p_ledger l on l.id = y.ledger_id
        group by l.source_record_id, l.name$q$, v_tmp);   -- 03c
-    -- B5 agst_ref_matched: each bill: origin <> none (expected = open, actual 0). Warn duplicate_new_ref (A1-5).
+    -- B5 agst_ref_matched: each bill: origin <> none (expected = open, actual 0). Warn duplicate_new_ref (A1-5);
+    -- 03c A2 (R11, B5.v2): a duplicate whose merged bill holds an opening element fails opening_bill_reused instead.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
       select 'B5', 'bills', b.source_record_id from %1$s.aiba_cdm_p_bill b where b.link_id = $1$q$, v_tmp) using p_link_id;
     execute format($q$insert into %1$s.aiba_cdm_issue (check_code, area, severity, issue_code, subject_kind, subject_key,
@@ -915,8 +916,10 @@ begin
              b.open_amount, 0, b.open_amount, '{}'::jsonb
         from %1$s.aiba_cdm_p_bill b where b.link_id = $1 and b.origin = 'none'
       union all
-      select 'B5', 'bills', 'warn', 'duplicate_new_ref', 'bill', x.ledger_guid || ':B:' || x.bill_name,
-             x.ledger_guid || ':B:' || x.bill_name, x.bill_name, null, null, null, jsonb_build_object('new_refs', x.nr_n)
+      select 'B5', 'bills', case when x.has_op then 'fail' else 'warn' end,
+             case when x.has_op then 'opening_bill_reused' else 'duplicate_new_ref' end, 'bill', x.ledger_guid || ':B:' || x.bill_name,
+             x.ledger_guid || ':B:' || x.bill_name, x.bill_name, case when x.has_op then x.original end, null, null,
+             jsonb_build_object('new_refs', x.nr_n)
         from %1$s.aiba_cdm_bx x where x.dup$q$, v_tmp) using p_link_id;
     -- B6 no_bill_detail: each non-bill-wise party: always passes; info issue with actual = its closing balance.
     execute format($q$insert into %1$s.aiba_cdm_subj (check_code, area, subject_key)
@@ -1085,7 +1088,7 @@ begin
     -- inside each, largest |difference| first, then by name.
     execute format($q$insert into cdm.area_check (run_id, link_id, business_id, area, check_code, formula_version, passed,
         checked_count, failed_count, abs_difference)
-      select $1, $2, $3, p.area, p.code, p.code || case when p.code in ('B2', 'B3', 'B4') then '.v2' else '.v1' end,   -- 03c
+      select $1, $2, $3, p.area, p.code, p.code || case when p.code in ('B2', 'B3', 'B4', 'B5') then '.v2' else '.v1' end,   -- 03c, A2
              coalesce(f.failed, 0) = 0, coalesce(s.checked, 0),
              coalesce(f.failed, 0), f.absd
         from (select c.code, w.area from unnest(array['C1','C2','C3','C4','C5','C6','C7','C8']) c(code)

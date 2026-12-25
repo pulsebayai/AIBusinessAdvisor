@@ -103,3 +103,5 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Existing pins: no other file pins `B5.v1` (grep). Changed existing expectations in this feature's own unmerged test: `cdm-report.test.ts` "no version_run" now fails instead of skipping (stricter, per orchestrator).
 - Assumptions: `opening_bill_reused` subject = the bill (`bill`, `<ledger>:B:<name>`, name), as B5 `agst_ref_matched`; difference null (spec says actual null); a missing hosted remap after 30-day history pruning reads the age from the earliest surviving run.
 - Next: builder implements R11 in `map_link` (B5.v2).
+#### builder · A2 R11 B5.v2 in design/cdm_opening_bills.sql · 2026-12-25
+- Produced: commit below (`build: 03c A2 …`): merged bill with an opening element + 03's dup rule → B5 fail `opening_bill_reused` (expected original, actual null; counted in area_check), else warn; B5.v2. Local temp copies `009000`/`009100`: 06_cdm_{opening,fixture_f,shape,stock,purge,job}, 07_metrics_{values,gates} 829/829 PASS, lint 0; copies removed, stack running. Trailer Opus 5.5 (session attribution), not 5.6. Next: G-a, verifier step 8.
