@@ -1,10 +1,10 @@
 import type { Action, Actions } from '@aiba/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, View, type HostInstance, type TextInstance } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, type HostInstance, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
-import { InlineAlert, Text, space } from '../../ui';
+import { InlineAlert, Text, focusRing, radii, space, TOUCH_TARGET } from '../../ui';
 import { OpenCard, ResultLine } from './ActionCard';
 import { titleOf } from './actionText';
 import { DismissSheet } from './DismissSheet';
@@ -135,11 +135,7 @@ export function ActionsSection({ actions, largest, today, canAct, onTap, saving,
       ))}
       {stray ? <InlineAlert variant="error" message={stray === 'too_late' ? text.tooLate : text.couldntSave} /> : null}
       {noAction ? <Text>{text.noAction}</Text> : null}
-      {waiting > 0 ? (
-        <Text variant="secondary" color="muted">
-          {text.waiting(waiting)}
-        </Text>
-      ) : null}
+      {waiting > 0 ? <WaitingLine count={waiting} /> : null}
       <DismissSheet
         title={dismissing ? titleOf(dismissing) : null}
         onCancel={() => {
@@ -157,6 +153,31 @@ export function ActionsSection({ actions, largest, today, canAct, onTap, saving,
   );
 }
 
+/** "1 more is waiting for a place": opens All tasks, which lists the held cards (06c). */
+function WaitingLine({ count }: { count: number }) {
+  const [focused, setFocused] = useState(false);
+  const words = text.waiting(count);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={words}
+      onPress={() => router.push('/tasks')}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.waiting, focused && focusRing]}
+    >
+      <Text variant="secondary" color="blue" style={styles.waitingWords}>
+        {words}
+      </Text>
+      <Text variant="secondary" color="blue" aria-hidden importantForAccessibility="no">
+        ›
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   section: { gap: space.md },
+  waiting: { minHeight: TOUCH_TARGET, flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: radii.control },
+  waitingWords: { flex: 1, minWidth: 0, textDecorationLine: 'underline' },
 });

@@ -371,6 +371,39 @@ export const copy = {
   /** S9 */
   signedOut: "You've signed out.",
 
+  /** 06c "All tasks": every action this week, by day. Card titles, amounts and hidden reasons come from `actions`. */
+  tasks: {
+    title: 'All tasks',
+    menuHelper: 'Every action this week, by day',
+    period: 'This week, Monday to Saturday',
+    loading: 'Loading your figures',
+    loadFailed: "We couldn't load your figures. Try again.",
+    empty: 'No actions this week from the figures we could check.',
+    groups: { overdue: 'Overdue', waiting: 'Waiting for a place', earlier: 'Earlier' },
+    /** A day group's heading: "Thursday 24 December". */
+    weekdays: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+    months: [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ],
+    dayHeading: (weekday: string, day: number, month: string) => `${weekday} ${day} ${month}`,
+    /** A row's status in words; {day} as "Tue 22 Dec", {weekday} as "Sat". */
+    status: {
+      dueToday: 'Open, due today',
+      due: (weekday: string) => `Open, due ${weekday}`,
+      overdue: (day: string) => `Overdue since ${day}`,
+      done: (day: string) => `Done, we check Tally until ${day}`,
+      doneNoDate: 'Done, we check Tally',
+      dismissed: {
+        already_handled: 'Dismissed: already handled',
+        not_relevant: 'Dismissed: not relevant',
+        figure_looks_wrong: 'Dismissed: figure looks wrong',
+        other: 'Dismissed',
+      },
+      held: 'Waiting for a place',
+    },
+  },
+
   menu: {
     signOutHelper: "You'll need a new code to sign in again",
     signOutEverywhereHelper: 'Use this if a phone or computer is lost. Other devices sign out within an hour',

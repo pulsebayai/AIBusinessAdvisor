@@ -36,7 +36,7 @@ Scope: up to three cards on Today, "Why?" with the Tally entries, done, dismiss 
 1. Heading "To do this week" and a row Mon to Sat: today is marked, a day with a card due has a dot and, for screen readers, "Wed 30 Dec, 1 due". Holidays and Sunday are not listed as due days.
 2. The open cards. Buttons: **Why?** · **Done** · **Dismiss**.
 3. Cards answered or closed this week, one line each.
-4. Held cards are not shown: "1 more is waiting for a place" appears under the cards (All insights shows them from 06c).
+4. Held cards are not shown: "1 more is waiting for a place" appears under the cards (All tasks shows them from 06c, see plan-06c).
 
 | Card | Title | Under the amount | Comparison |
 |---|---|---|---|

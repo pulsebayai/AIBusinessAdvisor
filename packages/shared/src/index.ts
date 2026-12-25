@@ -80,3 +80,4 @@ export {
   type WhyRow,
   type WhyRows,
 } from './actions';
+export { toTasks, type Task, type TaskGroup, type TaskGroupKey, type Tasks } from './tasks';

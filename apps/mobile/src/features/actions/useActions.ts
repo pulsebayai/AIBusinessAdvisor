@@ -173,7 +173,8 @@ export function useActions(businessId: string | null, refreshKey: number | null,
       setSaving(id);
       setFailed(null);
       // Reported only for a card that was open on screen before the tap.
-      const type = shownRef.current?.actions?.open.find((x) => x.id === id)?.type;
+      const before = shownRef.current?.actions;
+      const type = [...(before?.open ?? []), ...(before?.held ?? [])].find((x) => x.id === id)?.type;
       const args = reason ? { p_action_id: id, p_tap: kind, p_reason: reason } : { p_action_id: id, p_tap: kind };
 
       let outcome: 'saved' | 'too_late' | 'changed' | 'failed' = 'failed';

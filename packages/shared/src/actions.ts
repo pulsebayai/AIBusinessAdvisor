@@ -41,13 +41,18 @@ export type Action = {
   /** The day it was first found, when that was before this week's Monday. */
   since: string | null;
   comparison: ActionComparison | null;
-  answer: { how: AnswerHow; returnsOn: string | null; canUndo: boolean } | null;
+  /** `on`: the India day of the answer (YYYY-MM-DD); `canUndo` only for an answer of this week. */
+  answer: { how: AnswerHow; returnsOn: string | null; canUndo: boolean; on: string } | null;
   closed: { on: string; how: 'confirmed' | 'cleared' } | null;
   /** The Tally date of the shown figures, YYYY-MM-DD. */
   asOf: string | null;
 };
 
-export type Actions = { open: Action[]; answered: Action[]; closed: Action[]; waiting: number };
+/**
+ * `held`: the cards waiting for a place, in the server's order (06c); `waiting` is their number. `earlier`: cards
+ * answered before this week's Monday that are still live, in the server's order (All tasks only; Today ignores it).
+ */
+export type Actions = { open: Action[]; answered: Action[]; closed: Action[]; held: Action[]; earlier: Action[]; waiting: number };
 
 /** One row of `metrics.actions()`. */
 export type ActionRow = {
@@ -128,6 +133,7 @@ const isType = (v: unknown): v is ActionType => typeof v === 'string' && (ACTION
 const DAY_MS = 86_400_000;
 const dayMs = (date: string) => Date.parse(`${date}T00:00:00Z`);
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const IST_MS = 330 * 60_000;
 
 /** The dates Monday to Saturday of `today`'s week (YYYY-MM-DD); a Sunday belongs to the week before. */
 export function weekDays(today: string): string[] {
@@ -176,7 +182,7 @@ function comparisonOf(type: ActionType, figures: unknown): ActionComparison | nu
   }
 }
 
-type Place = 'open' | 'answered' | 'closed' | 'waiting' | 'none';
+type Place = 'open' | 'answered' | 'closed' | 'waiting' | 'earlier' | 'none';
 
 /** One row: its place and card; null when malformed. */
 function toAction(row: unknown, monday: string): { place: Place; action: Action | null } | null {
@@ -188,6 +194,7 @@ function toAction(row: unknown, monday: string): { place: Place; action: Action 
   if (!isType(row.rule)) return { place: 'none', action: null };
 
   let place: Place;
+  let answeredOn: string | null = null;
   switch (state) {
     case 'open':
       place = 'open';
@@ -199,7 +206,11 @@ function toAction(row: unknown, monday: string): { place: Place; action: Action 
     case 'dismissed': {
       const at = typeof row.acted_at === 'string' ? Date.parse(row.acted_at) : NaN;
       // The IST week starts Monday 00:00 IST.
-      place = Number.isFinite(at) && at >= Date.parse(`${monday}T00:00:00+05:30`) ? 'answered' : 'none';
+      if (!Number.isFinite(at)) place = 'none';
+      else {
+        place = at >= Date.parse(`${monday}T00:00:00+05:30`) ? 'answered' : 'earlier';
+        answeredOn = dayOf(at + IST_MS);
+      }
       break;
     }
     case 'closed':
@@ -232,7 +243,7 @@ function toAction(row: unknown, monday: string): { place: Place; action: Action 
     since: firstOn !== null && firstOn < monday ? firstOn : null,
     comparison: shown ? comparisonOf(type, row.figures) : null,
     answer:
-      place === 'answered'
+      (place === 'answered' || place === 'earlier') && answeredOn !== null
         ? {
             how:
               state === 'done'
@@ -241,7 +252,8 @@ function toAction(row: unknown, monday: string): { place: Place; action: Action 
                   ? (row.dismiss_reason as AnswerHow)
                   : 'other',
             returnsOn: isDate(row.returns_on) ? row.returns_on : null,
-            canUndo: true,
+            canUndo: place === 'answered',
+            on: answeredOn,
           }
         : null,
     closed: state === 'closed' ? { on: row.closed_on as string, how: row.close_reason === 'confirmed' ? 'confirmed' : 'cleared' } : null,
@@ -257,12 +269,14 @@ function toAction(row: unknown, monday: string): { place: Place; action: Action 
 export function toActions(rows: ActionRow[] | null, today: string): Actions | null {
   if (!Array.isArray(rows)) return null;
   const monday = weekDays(today)[0];
-  const out: Actions = { open: [], answered: [], closed: [], waiting: 0 };
+  const out: Actions = { open: [], answered: [], closed: [], held: [], earlier: [], waiting: 0 };
   for (const row of rows as unknown[]) {
     const one = toAction(row, monday);
     if (!one) return null;
-    if (one.place === 'waiting') out.waiting += 1;
-    else if (one.place !== 'none' && one.action) out[one.place].push(one.action);
+    if (one.place === 'waiting') {
+      if (one.action) out.held.push(one.action);
+      out.waiting += 1;
+    } else if (one.place !== 'none' && one.action) out[one.place].push(one.action);
   }
   return out;
 }

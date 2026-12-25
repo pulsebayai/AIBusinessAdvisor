@@ -43,6 +43,9 @@
  *     native (Platform.OS in Jest is ios); the element is told by its spoken label, "Dismiss: {title}".
  *  C18 an answer without a return day reads "Marked done. We will check Tally.", "Noted. We will check Tally.",
  *     "Hidden for a while. It can return if the problem remains."
+ * 06c PR-E step 2 (plan-06c decision 5, tester 2026-12-25):
+ *  W1 the waiting line keeps its words and becomes a button (accessible name starting with those words) that pushes
+ *     '/tasks' (All tasks lists the held cards). No other button appears when nothing is held.
  */
 import { toActions, type Actions } from '@aiba/shared';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -278,6 +281,19 @@ describe('AC-1: each card has its title, amount, kind of money, one comparison, 
   it('two held cards', async () => {
     await show([SUPPLIER, held(COLLECT), held(STOCK)]);
     expect(text('2 more are waiting for a place')).toBeOnTheScreen();
+  });
+
+  it('06c: the waiting line opens All tasks (/tasks); its words are unchanged (W1)', async () => {
+    await show([SUPPLIER, held(COLLECT)]);
+    const line = screen.getByRole('button', { name: /^1 more is waiting for a place/ });
+    await press(line);
+    expect(push.mock.calls).toEqual([['/tasks']]);
+  });
+
+  it('06c: the waiting line opens All tasks also when no card is open (W1)', async () => {
+    await show([held(COLLECT), held(STOCK)]);
+    await press(screen.getByRole('button', { name: /^2 more are waiting for a place/ }));
+    expect(push.mock.calls).toEqual([['/tasks']]);
   });
 });
 
