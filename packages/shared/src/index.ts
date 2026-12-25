@@ -8,3 +8,4 @@ export {
   type TodayHeader,
   type TodayHeaderRow,
 } from './today';
+export { toTodayChecks, type TodayChecks, type TodayChecksRow } from './todayChecks';

@@ -24,7 +24,7 @@ import { useTodayHeader } from './useTodayHeader';
  */
 export function TodayScreen() {
   const { signOut } = useSession();
-  const { state, header, retry, couldntRefresh } = useTodayHeader();
+  const { state, header, checks, retry, couldntRefresh } = useTodayHeader();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   // A4: the header title (business name, or the brand on loading/E6/E7) gets focus on open.
@@ -53,6 +53,7 @@ export function TodayScreen() {
                 asOf: ready.asOf,
                 now: new Date(),
                 couldntRefresh,
+                checks,
               })
             : undefined
         }
