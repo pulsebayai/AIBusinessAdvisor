@@ -52,7 +52,7 @@ This does not block 05a, and Nexa is unaffected. It does block R1's exit test on
 | Figures, statuses, comparisons | `metrics.metric_answer`, the only way ratings read current figures |
 | Current calculation | `metrics.current_run` |
 | Last month-end | `metrics.metric_snapshot`, `business` rows |
-| Supplier bill quality | G2 measures `pct_without_due_date` and **`pct_untracked_suppliers`, which is new**. 04a has been asked to add it. Until it exists, cash is not rated |
+| Supplier bill quality | G2 measures `pct_without_due_date` and **`pct_untracked_suppliers`, added by 04a's amendment A3** (PR 33, not merged on 2026-12-25). Null means a supplier balance could not be read, so cash is not rated |
 
 ## Data model and interfaces
 Exact SQL: [design/m1-health_rules.sql](design/m1-health_rules.sql), rollback [design/m1-health_rules.down.sql](design/m1-health_rules.down.sql).
