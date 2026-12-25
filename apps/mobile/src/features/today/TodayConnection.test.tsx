@@ -55,7 +55,7 @@ it.each([
   expect(screen.getAllByRole('button', { name: label })).toHaveLength(1);
   await fireEvent.press(screen.getByRole('button', { name: label }));
   expect(push.mock.calls).toEqual([['/data-connection']]);
-  expect(rpc.mock.calls.map((c) => c[0])).toEqual(freshness === 'not_synced' ? ['today_header'] : ['today_header', 'today_checks']);
+  expect(rpc.mock.calls.map((c) => c[0])).toEqual(freshness === 'not_synced' ? ['today_header'] : ['today_header', 'today_checks', 'health_vitals', 'health_score']);
 });
 
 it('the menu lists Data connection before Sign out', async () => {
