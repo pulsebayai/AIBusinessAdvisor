@@ -61,3 +61,8 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 - State: the screen's tests pass on the web build. The database tests pass on a scratch Postgres 16 with a stand-in for pgTAP, and 22 of the 23 fail there without the function (the other is setup). p95 7.4 ms. pgTAP itself runs only in CI. [Certain]
 - Open: compare the split's reason with the health score's cash reason, once 05a's calculation is merged.
 - Next: M1 as soon as 05a's database part is merged and the schema lock is free.
+
+#### reviewer, tester, builder · screen and database tests · 2026-12-25
+- One Important finding, fixed: `10_dashboard_test` would have failed on days 1 to 9 of a month (no sale yet, so no margin). One sale now falls on the test's day; run with the clock set to seven dates, including 1 January, 1, 31 March and 29 February. [Certain]
+- Nits fixed: kept figures end exactly 10 minutes after the last good answer; an owner or accountant who gets no rows goes to Today; a negative margin uses "−"; screen readers hear the loading and whole-screen messages; no current health-score limits is tested.
+- Next: M1, after 05a's database part.
