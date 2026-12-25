@@ -217,7 +217,7 @@ jobs:
     name: web (dev web address)
     needs: drift
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment:
       name: dev
       url: https://aibusinessadvisor--dev.expo.app
@@ -258,8 +258,8 @@ jobs:
           if [ -z "$bundle" ]; then echo "::error::No main bundle found in the web build."; exit 1; fi
           for path in / /sign-in; do
             ok=false
-            # Up to 3 minutes: the first deploy answered 404 for more than a minute.
-            for attempt in $(seq 1 18); do
+            # Up to 10 minutes: Expo took about 5 to move the address to a new deploy (2026-12-25)
+            for attempt in $(seq 1 60); do
               if curl -fsS --max-time 20 "https://aibusinessadvisor--dev.expo.app$path" | grep -qF "$bundle"; then ok=true; break; fi
               sleep 10
             done
