@@ -545,3 +545,11 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - A1-18 proof (local, 82d5176): test:db 22 files / 1360 pass, lint 0, typecheck 0; the hosted script run locally: 20 businesses p95 26.5 ms (`today_checks`), 19.0 ms (`data_status`). Jest, build and e2e: PR-3's CI.
 - Process: A1-18 was written by the orchestrator, not the architect agent (one CTE, no interface change).
 - Raja approved A1-17(b); the stock check adds up item differences.
+
+#### orchestrator · Steps 16(c), 16(d), 20 on dev; locks to 04 · 2026-12-25
+- PR 30 merged as b33dec6 (Raja on the card, which also confirmed "Stock figures being checked" on the phone: 16(d) F5 passes; TalkBack not reported yet). deploy-dev 51720669748 green, drift empty.
+- Dev, read-only, counts only: remapped with cause `version`, 03b.1, 888 ms; all 7 areas usable; stock checks `failed_count` 0 (40 items in S2, S4, S6; 1,209 lines in S3; S7 passes).
+- 16(c) passes: regression 51720996100 on b33dec6, hosted-checks green including AC-19 (p95 < 50 ms, A1-18 confirmed on dev); AC-1's lag case still skipped (no sample yet); pgTAP on dev green.
+- Raja (project chat, 2026-12-25 03:57 UTC): merge without asking when CI is green.
+- Both locks handed to 04 before close-out: no 03 migration or architecture change is left.
+- Open before 03a and 03b are shipped: 16(d) TalkBack; 16(e) one `changed` lag sample after the 21:00 IST feed and a green nightly on 03b.1; Raja sees "Figures match Tally" on the phone.
