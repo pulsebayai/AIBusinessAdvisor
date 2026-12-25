@@ -111,3 +111,7 @@ AC-1, 5, 6: step 3 · AC-2, 3, 4, 10: steps 2, 3, 4, 8 · AC-7, 8, 11: step 7 ·
 - In a browser against the real local sign-in: a sign-in one hour old is refused, a wrong code is refused, the right one agrees for the same user, and withdrawing needs no code.
 - Found and fixed: "Go back" and agreeing again within a minute hit the one-email-a-minute limit; the page now keeps using the code already sent.
 - The migration gets its final number when the lock is back (order: 03c, 06a, then this).
+
+#### verifier · step 11, regression on dev · 2026-12-25
+- Run 51767150334 on `2beee67`: every job green (hosted checks, database, browser, smoke). [Certain] Open in step 11: Raja's TalkBack check on a phone.
+- Raja chose the contact address (2026-12-25 10:22 UTC). It is a setting in two places: repository variable `SUPPORT_CONTACT` for the web build, EAS `development` variable `EXPO_PUBLIC_SUPPORT_CONTACT` for Android.
