@@ -47,6 +47,8 @@ export function InsightsScreen() {
   const insightsPending = mayRead && found.state === 'loading';
 
   let body: ReactNode;
+  // The provisional line belongs to listed insights only: never beside the loading line or a page error.
+  let listing = false;
   if (todayFailed || (cardsFailed && insightsFailed)) {
     const retry = () => {
       if (todayFailed) today.retry();
@@ -68,6 +70,7 @@ export function InsightsScreen() {
       </View>
     );
   } else {
+    listing = true;
     const listed = cards.actions ? [...cards.actions.open, ...cards.actions.held] : [];
     const held = new Set(cards.actions?.held.map((a) => a.id) ?? []);
     body = (
@@ -93,7 +96,7 @@ export function InsightsScreen() {
     );
   }
 
-  const provisional = !todayFailed && mayRead && found.insights?.provisional === true && !found.insights.notCertified;
+  const provisional = listing && mayRead && found.insights?.provisional === true && !found.insights.notCertified;
 
   return (
     <ScreenContainer titleRef={titleRef}>
@@ -143,8 +146,8 @@ function Sections({ insights }: { insights: Insights | null }) {
     <>
       <Section heading={text.watch} items={insights?.watch ?? []} empty={text.emptyWatch} day={day} />
       <Section heading={text.good} items={insights?.good ?? []} empty={text.emptyGood} day={day} />
-      {insights?.someHidden.review ? <Text color="muted">{text.someReview}</Text> : null}
-      {insights?.someHidden.checking ? <Text color="muted">{text.someChecking}</Text> : null}
+      {insights?.someHidden.review ? <Polite muted>{text.someReview}</Polite> : null}
+      {insights?.someHidden.checking ? <Polite muted>{text.someChecking}</Polite> : null}
     </>
   );
 }
@@ -156,7 +159,7 @@ function Section({ heading, items, empty, day }: { heading: string; items: Insig
         {heading}
       </Text>
       {items.length === 0 ? (
-        <Text>{empty}</Text>
+        <Polite>{empty}</Polite>
       ) : (
         <>
           {day ? (
@@ -172,6 +175,13 @@ function Section({ heading, items, empty, day }: { heading: string; items: Insig
     </View>
   );
 }
+
+/** A line that replaces or qualifies the list, read out when it appears (as TasksScreen's Message). */
+const Polite = ({ children, muted = false }: { children: string; muted?: boolean }) => (
+  <View accessibilityLiveRegion="polite">
+    <Text color={muted ? 'muted' : undefined}>{children}</Text>
+  </View>
+);
 
 /** A link row: its spoken name is exactly its visible words; the arrow is not read. */
 function LinkRow({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {

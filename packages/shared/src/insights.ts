@@ -94,6 +94,8 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isCode = (v: string): v is InsightCode => (INSIGHT_CODES as readonly string[]).includes(v);
 const present = (v: unknown) => v !== undefined && v !== null;
+/** A YYYY-MM-DD date with month 01-12, as formatFigureDate can print it. */
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v);
 
 /** The item to list, or null when its sentence cannot be written from what was sent. */
 function toInsight(code: InsightCode, figures: unknown): Insight | null {
@@ -140,19 +142,23 @@ export function toInsights(rows: InsightRow[] | null): Insights | null {
   let notCertified = 0;
   for (const row of rows) {
     if (row.provisional === true) out.provisional = true;
-    if (typeof row.as_of_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.as_of_date) && (!out.asOf || row.as_of_date > out.asOf)) {
+    if (isDate(row.as_of_date) && (!out.asOf || row.as_of_date > out.asOf)) {
       out.asOf = row.as_of_date;
     }
     if (!isCode(row.code)) continue;
     known += 1;
+    if (row.state === 'quiet') continue;
     if (row.state === 'shows') {
-      const item = toInsight(row.code, row.figures);
+      // A shown item needs a valid date for "Figures to {date}"; without one it reads as being checked.
+      const item = isDate(row.as_of_date) ? toInsight(row.code, row.figures) : null;
       if (item) out[item.kind].push(item);
       else out.someHidden.checking = true;
-    } else if (row.state === 'unknown') {
+    } else if (row.state === 'unknown' && typeof row.hidden_reason === 'string' && REVIEW.has(row.hidden_reason)) {
       if (row.hidden_reason === 'not_certified') notCertified += 1;
-      if (typeof row.hidden_reason === 'string' && REVIEW.has(row.hidden_reason)) out.someHidden.review = true;
-      else out.someHidden.checking = true;
+      out.someHidden.review = true;
+    } else {
+      // Unknown for any other reason, or a state this app does not know: being checked.
+      out.someHidden.checking = true;
     }
   }
   if (known > 0 && notCertified === known) {

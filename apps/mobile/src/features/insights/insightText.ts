@@ -13,6 +13,8 @@ function shareRest(item: Insight): string {
   const change = item.shown.change_points;
   const before = item.shown.cmp_pct;
   if (typeof change !== 'number' || typeof before !== 'number' || change === 0) return '';
+  // Equal printed numbers would read "73% … up from 73%": leave the comparison out.
+  if (pct(before) === pct(item.shown.share_pct)) return '';
   return change > 0 ? text.shareUp(pct(before)) : text.shareDown(pct(before));
 }
 

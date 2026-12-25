@@ -298,3 +298,10 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - Lint: eslint 0 on the two test files. Not run: typecheck, test:db, Playwright (a browser run may be using the tree), build.
 - Open: N-2 reads "valid" as YYYY-MM-DD with month 01-12 (what formatFigureDate can print); day 00 or 2026-02-30 are not pinned. I3's old assertion for `pending_review` was replaced by a stricter one at the orchestrator's request (review N-1); nothing else changed. Commit trailer: the session attribution (Opus 5.5), not the 5.6 in the caller's message.
 - Next: builder fixes insights.ts (I3, N-2: state and date checks, `asOf` from valid dates only), insightText.ts (N-7: compare the printed strings), InsightsScreen.tsx (N-4 polite regions, N-5 no provisional line while loading); then the reviewer.
+
+#### builder · review fixes N-1, N-2, N-4, N-5, N-7 (All insights) · 2026-12-25
+- Read: tester entry above (10cc8d5), insights.test.ts, InsightsScreen.test.tsx, TasksScreen.tsx (Message).
+- Produced (commit "build: 06c All insights review fixes N-1 to N-7", branch wip/06c-f, local): `packages/shared/src/insights.ts` (a known code: `quiet` hides nothing, `shows` lists, `unknown` with a review reason reads review, any other state or reason reads checking; a `shows` row needs a valid YYYY-MM-DD as_of_date (month 01-12) or reads checking; `asOf` from valid dates only); `insightText.ts` (share comparison left out when the printed level equals the printed comparison); `InsightsScreen.tsx` (empty and "Some …" lines in a polite live region, `Polite` as TasksScreen's Message; the provisional line only beside listed insights, never with the loading line or a page error).
+- State: `npx jest` insights.test.ts, features/insights, insight-codes.test.ts 142/142 (first attempt); `npm run lint` 0; `npm run typecheck` 0. Not run: test:db, Playwright, build.
+- Assumptions: N-2 validity = the tester's reading (day not checked). The untracked pw.tmp.config.ts is not committed.
+- Next: orchestrator runs e2e/build; then the reviewer.
