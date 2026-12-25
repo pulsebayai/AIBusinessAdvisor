@@ -1,5 +1,5 @@
 # Intent: Data connection and consent screens (04b)
-Author: Claude (planner role) for Raja · Status: draft · Date: 2026-12-25
+Author: Claude (planner role) for Raja · Status: approved (Raja, 2026-12-25, decision card: "Approve as recommended") · Date: 2026-12-25
 Roadmap item: 04b-data-connection · Release: R1 · Moves product metric: Trust
 Builds on 04a (checks and figures, live on dev), 03 (match with Tally) and 02 (consent record and deletion).
 
