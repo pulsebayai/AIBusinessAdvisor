@@ -5,6 +5,9 @@
  * Contract (plan-06b "Interfaces", literal unless named in Choices):
  *   toActions(rows, today) → Actions | null; null when the answer is not a list or a row is malformed.
  *   Actions = { open, answered, closed: Action[]; waiting: number }, each list in the server's order (`rank`).
+ *   06c (plan-06c decision 5, tester 2026-12-25): Actions also has `held: Action[]`, the held cards in the server's
+ *   order, built like open ones (no due day, no answer); `waiting` stays their number. Two exact assertions gain
+ *   `held` (marked "06c: + held"); nothing else changes.
  *   Action = { id, type, vital, status: 'ok'|'hidden'|'updating', reason, rating, amount, amountSoon, kind, estimate,
  *              due, overdue, since, comparison, answer: { how, returnsOn, canUndo } | null,
  *              closed: { on, how: 'confirmed'|'cleared' } | null, asOf }.
@@ -151,13 +154,23 @@ describe('AC-1: open cards with their figures, in the server order', () => {
     expect(a?.waiting).toBe(2);
     expect([...a!.answered, ...a!.closed]).toEqual([]);
   });
+
+  it('06c: held cards are also listed in `held`, in the server order, with their figures and no due day', () => {
+    const a = run([SUPPLIER, held(COLLECT), held(hidden(STOCK, 'too_old'))])!;
+    expect(a.held.map((x) => x.id)).toEqual(['a-overdue_collections', 'a-unsold_stock']);
+    expect(a.waiting).toBe(a.held.length);
+    expect(a.held[0]).toMatchObject({
+      type: 'overdue_collections', status: 'ok', amount: 4370000, due: null, overdue: false, answer: null, closed: null, asOf: AS_OF,
+    });
+    expect(a.held[1]).toMatchObject({ type: 'unsold_stock', status: 'hidden', reason: 'waiting_for_tally', amount: null, due: null });
+  });
 });
 
 // ---------------------------------------------------------------- AC-3: an empty answer is an answer
 
 describe('AC-3: no card is still an answer', () => {
   it('no rows → empty lists, not null', () => {
-    expect(run([])).toEqual({ open: [], answered: [], closed: [], waiting: 0 });
+    expect(run([])).toEqual({ open: [], answered: [], closed: [], held: [], waiting: 0 }); // 06c: + held
   });
 
   it.each<[string, unknown]>([
@@ -217,7 +230,7 @@ describe('AC-5: estimates, and amounts never added', () => {
   });
 
   it('the answer has no total of any kind', () => {
-    expect(Object.keys(run([SUPPLIER, COLLECT])!).sort()).toEqual(['answered', 'closed', 'open', 'waiting']);
+    expect(Object.keys(run([SUPPLIER, COLLECT])!).sort()).toEqual(['answered', 'closed', 'held', 'open', 'waiting']); // 06c: + held
   });
 });
 

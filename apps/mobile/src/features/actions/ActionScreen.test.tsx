@@ -69,6 +69,16 @@
  *  P18 (7) the page never asks for Today's largest names (`action_why` with a limit other than 20), also not after
  *     a refresh.
  *  (9) Node's types come from the reference at the top of this file, not from apps/mobile/tsconfig.json.
+ *
+ * 06c PR-E step 2 (plan-06c decision 5, tester 2026-12-25), tests first: a held card (state `held`, no due day) has a
+ * page too; All tasks opens it.
+ *  H1 A held card opened by its address stays (it is not sent back to Today): title, amount, the line "Waiting for a
+ *     place", the rows and "How this is worked out"; no due line (a held card has no due day).
+ *  H2 The owner gets Done and Dismiss on it (the server allows them on `held`); a saved tap shows the result line as
+ *     on an open card; Undo brings the held card back. The accountant gets neither. Hidden: the title, the reason and
+ *     "Waiting for a place", no amount, no rows.
+ *  H3 An open card's page never says "Waiting for a place".
+ *  No existing assertion changes: "a type with no open card" still has no card of that type at all.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -128,6 +138,7 @@ const HOW = 'How this is worked out';
 const ENTRIES_FAILED = "We couldn't load these entries.";
 const COULDNT_SAVE = "We couldn't save that. Try again.";
 const MARKED_DONE = 'Marked done. We will check Tally until Tue 5 Jan.';
+const WAITING = 'Waiting for a place';
 
 // ---------------------------------------------------------------- rows
 
@@ -740,6 +751,89 @@ describe('taps on the page', () => {
     expect(screen.getByText(COULDNT_SAVE)).toBeOnTheScreen();
     expect(button(/^Done/)).toBeOnTheScreen();
     expect(button(/^Sharma Traders \(test\)/)).toBeOnTheScreen();
+  });
+});
+
+// ---------------------------------------------------------------- 06c: a held card
+
+describe('06c: a held card opened by its address (H1 to H3)', () => {
+  const HELD = { ...SUPPLIER, state: 'held', due_on: null, overdue: false };
+
+  it('stays, with its amount, "Waiting for a place" and its rows; no due day (H1)', async () => {
+    actionsAnswer = answer(ok([HELD]));
+    await open();
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole('header', { name: TITLE.supplier_bills })).toBeOnTheScreen();
+    expect(screen.getByText(WAITING)).toBeOnTheScreen();
+    expect(screen.getAllByText('₹47.1L').length).toBeGreaterThan(0);
+    expect(screen.getByRole('header', { name: MAKES_UP })).toBeOnTheScreen();
+    expect(button(/^Sharma Traders \(test\)/)).toBeOnTheScreen();
+    expect(whyCalls()).toEqual([{ p_action_id: 'a-supplier_bills', p_limit: 20 }]);
+    expect(button(HOW)).toBeOnTheScreen();
+    none(/^Due /);
+    none(/^Overdue/);
+  });
+
+  it('the owner gets Done and Dismiss; Done saves and shows the result line, Undo brings it back (H2)', async () => {
+    actionsAnswer = answer(ok([HELD]));
+    tapAnswer = answer(ok('done'));
+    await open();
+    expect(button(/^Done/)).toBeOnTheScreen();
+    expect(button(/^Dismiss/)).toBeOnTheScreen();
+    actionsAnswer = answer(ok([done(HELD, { returns_on: '2027-01-05' })]));
+    await press(button(/^Done/));
+    expect(calls('tap_action')).toEqual([{ p_action_id: 'a-supplier_bills', p_tap: 'done' }]);
+    expect(screen.getByText(MARKED_DONE)).toBeOnTheScreen();
+    expect(replace).not.toHaveBeenCalled();
+    tapAnswer = answer(ok('held'));
+    actionsAnswer = answer(ok([HELD]));
+    await press(button(/^Undo/));
+    expect(calls('tap_action').at(-1)).toEqual({ p_action_id: 'a-supplier_bills', p_tap: 'undo' });
+    expect(screen.getByText(WAITING)).toBeOnTheScreen();
+    expect(button(/^Done/)).toBeOnTheScreen();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('Dismiss on a held card saves its reason (H2)', async () => {
+    actionsAnswer = answer(ok([HELD]));
+    tapAnswer = answer(ok('dismissed'));
+    await open();
+    await press(button(/^Dismiss/));
+    actionsAnswer = answer(ok([dismissed(HELD, 'not_relevant', '2027-01-21')]));
+    await press(button('Not relevant'));
+    expect(calls('tap_action')).toEqual([{ p_action_id: 'a-supplier_bills', p_tap: 'dismiss', p_reason: 'not_relevant' }]);
+    expect(screen.getByText('Hidden until Thu 21 Jan.')).toBeOnTheScreen();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('the accountant: the page and the rows, no Done or Dismiss (H2)', async () => {
+    role = 'accountant';
+    actionsAnswer = answer(ok([HELD]));
+    await open();
+    expect(screen.getByText(WAITING)).toBeOnTheScreen();
+    expect(button(/^Sharma Traders \(test\)/)).toBeOnTheScreen();
+    expect(buttons(/^(Done|Dismiss|Undo)/)).toHaveLength(0);
+  });
+
+  it('hidden: the title, the reason and "Waiting for a place"; no amount or rows (H2)', async () => {
+    actionsAnswer = answer(ok([{ ...hidden(SUPPLIER, 'too_old'), state: 'held', due_on: null }]));
+    await open();
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByText('Waiting for Tally to sync again')).toBeOnTheScreen();
+    expect(screen.getByText(WAITING)).toBeOnTheScreen();
+    none(/₹/);
+    expect(whyCalls()).toHaveLength(0);
+  });
+
+  it('another held type on the list does not keep a type with no card (still back to Today)', async () => {
+    actionsAnswer = answer(ok([{ ...COLLECT, state: 'held', due_on: null }]));
+    await open('supplier-bills');
+    expect(replace).toHaveBeenCalledWith('/');
+  });
+
+  it('an open card\'s page never says "Waiting for a place" (H3)', async () => {
+    await open();
+    none(WAITING);
   });
 });
 

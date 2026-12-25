@@ -132,3 +132,14 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 #### planner · 2026-12-25
 - Read: intent, 06a, 06b, the metric definitions, the menu and pages of 04b and 07, the prototype.
 - State: ready. Next: tester, steps 1 and 2 (PR-E, All tasks).
+
+#### tester · PR-E steps 1 and 2, tests first · 2026-12-25
+- Read: plan-06c (decisions 4, 5; Interfaces "App"; Screens "All tasks"; AC-1, 2, 3, 12, 13; steps 1, 2), spec-06b, 06b's actions code and tests, the dashboard page and tests, menuItems, e2e action-why, a11y-actions, helpers/actions, `metrics.actions` and `tap_action` in 20261226000301_action_rules.sql.
+- Produced (commit "test: 06c PR-E All tasks, tests first", branch wip/06c):
+  - new `packages/shared/src/tasks.test.ts` (14 tests, choices T1–T8), `apps/mobile/src/features/tasks/TasksScreen.test.tsx` (choices K1–K9), `e2e/tasks.spec.ts`, `e2e/a11y-tasks.spec.ts` (stubbed, no taps);
+  - `ActionScreen.test.tsx` + 7 held cases (H1–H3); `ActionsSection.test.tsx` + 2 waiting-line cases (W1); `e2e/a11y.spec.ts` menu list + "All tasks".
+- Changed assertions (T1, the smallest addition: `Actions` gains `held: Action[]`, held cards in the server order; `waiting` stays their number): `actions.test.ts` "no rows → empty lists" `{open, answered, closed, waiting}` → `+ held: []`; "the answer has no total" keys `['answered','closed','open','waiting']` → `+ 'held'`. No other existing assertion changed.
+- Red run (Jest, affected files only): new tests fail for the expected reasons: `./tasks` and `./TasksScreen` not found; `Actions.held` undefined; the waiting line is not a button; a held card's page goes back to Today. Green before code (guards, not new behaviour): ActionScreen "another held type does not keep a type with no card" and "an open card's page never says Waiting for a place". All other tests in the touched files pass. ESLint: only the 3 expected unresolved-module errors; tsc likewise only missing `tasks`/`TasksScreen`/`held`. Playwright not run.
+- Builder must match: route `/tasks`; MENU_PAGES order `dashboard, tasks, data-connection`, entry `{ key: 'tasks', label: 'All tasks', helper: 'Every action this week, by day', href: '/tasks' }`; headings "Overdue", "Thursday 24 December", "Waiting for a place", "Earlier"; subtitle "This week, Monday to Saturday"; status words and row labels as K4/K5; only open and held rows are buttons; answered/closed with no due day (an answered held card) go under Earlier (T5); within a group open → answered → closed (T7); ActionScreen shows "Waiting for a place" on a held card with Done/Dismiss for the owner and no due line; Today's waiting line becomes a button pushing `/tasks`.
+- Open: T5 and K6 (answered/closed rows not tappable, because ActionScreen sends them to Today) are tester choices beyond the plan; report to Raja. Spoken amounts are exact rupees (06b), not the sketch's "₹43.7 lakh".
+- Next: builder, steps 1 and 2.
