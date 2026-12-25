@@ -30,7 +30,7 @@ Loop per step: tester commits tests, logs the red (assertion, reason); builder m
 - [x] 5. **M-03c-2 part 1: shape, purge, classification** (builder; after 4) — the constraint statements, `purge_link`, R10 `c` CTE in `map_link`; version stays `03b.1`. Green: AC-11, AC-14 cdm shape, AC-15(a)–(i). Proof: `06_cdm_opening_test` (those blocks), `06_cdm_shape_test`, `06_cdm_purge_test`, `06_cdm_fixture_f_test`. — *built as design (`design/`, 131eb7e), waiting for the lock.*
 - [x] 6. **M-03c-2 part 2: opening bills, B2–B4 v2, version** (builder; after 5) — R2–R7, `formula_version` per check, `app.cdm_mapping_version()` → `'03c.1'`, down. Until the bump lands in this same step, B2 v1 keeps parties with openings failing (no half state merges). Green: AC-3–10, 12. Proof: `06_cdm_opening_test`, `06_cdm_{fixture_f,stock,job,purge,perf}_test`, `07_cdm_concurrency_test`, `07_metrics_values_test`, `npx jest tests/hosted/lib`; down and up by hand. — *built as design (`design/`, 131eb7e), waiting for the lock.*
 - [ ] 7. **P&L C1 form** (after G-b; architect → tester → builder) — `opening + its own entries`: nothing to build, record. `+ profit`: architect writes the final C1 text into the spec (amendment), tester adds `p10` (AC-15(j)), builder adds `C1.v2` in M-03c-2. `something else` / `no closing balance saved`: strict stays, `Blocked - needs architect` for a follow-up. Missing at step 8: Fallback (Gates).
-- [ ] 8. **Full proof, review, PR** — verifier: all six on the last commit, `db lint` 0, `gen:types` diff empty, migrations equal the spec text (diff), Proof table filled; reviewer (read-only, REVIEW.md). Open the PR with the AC → test → result table; merge on green (standing approval).
+- [x] 8. **Full proof, review, PR** — verifier: all six on the last commit, `db lint` 0, `gen:types` diff empty, migrations equal the spec text (diff), Proof table filled; reviewer (read-only, REVIEW.md). Open the PR with the AC → test → result table; merge on green (standing approval).
 - [ ] 9. **Close-out** — deploy-dev green, drift empty; within 2 min Nexa remapped (cause `version`, `03c.1`), all 7 areas usable, version run `rows_inserted = rows_updated = rows_deleted = 0` (read-only dev connector, counts only); one green nightly with `cdm.hosted.ts` judging `03c.1`. Then a docs PR on main (Raja's OK): roadmap row 03c shipped, architecture.md (spec §Proposed architecture changes 1–5, decision-log row, close 03's `pull_company` follow-up), locks released or moved. Intent metric 5 (a real company) is outside done.
 
 ## AC → test
@@ -110,3 +110,9 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Locks received from 04b (its migrations are live on dev). Design files numbered 20261226000201/000202; architecture.md updated; one sentence of the Data connection screen's opening bills card corrected (04b agreed).
 - State: affected DB files (457 tests), lint and typecheck pass locally; the full suite runs in the PR's CI.
 - Next: merge on green, step 9.
+
+#### orchestrator · step 9 · 2026-12-25
+- PR #58 merged as 8f07f4c after a full green run on its last commit (8ad7fe9). deploy-dev run 51768697567 green, drift empty.
+- Dev (read-only): the sample company was mapped again 18 s after the migrations (cause `version`, `03c.1`, 858 ms), 0 rows inserted, updated or deleted, 7 areas usable. Its 377 figures are identical before and after (same hash).
+- Locks: 06a merged and deployed its migrations after 03c.
+- Open: one green dev regression that judges `03c.1`; step 7, which needs the layout of a real Tally company. Until then the check on the Profit & Loss ledger stays strict.
