@@ -115,3 +115,6 @@ AC-1, 5, 6: step 3 · AC-2, 3, 4, 10: steps 2, 3, 4, 8 · AC-7, 8, 11: step 7 ·
 #### verifier · step 11, regression on dev · 2026-12-25
 - Run 51767150334 on `2beee67`: every job green (hosted checks, database, browser, smoke). [Certain] Open in step 11: Raja's TalkBack check on a phone.
 - Raja chose the contact address (2026-12-25 10:22 UTC). It is a setting in two places: repository variable `SUPPORT_CONTACT` for the web build, EAS `development` variable `EXPO_PUBLIC_SUPPORT_CONTACT` for Android.
+
+#### verifier · step 12, live on dev · 2026-12-25
+- PR 59 merged and deployed. On dev: migration 20261226000401 applied, `give_consent` belongs to `consent_writer` and asks for a fresh code, signed-in users only, the sample company's consent unchanged. [Certain] Both locks passed to 05b.
