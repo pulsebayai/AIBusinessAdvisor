@@ -13,10 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const DOMAIN = 'aibusinessadvisor';
-// `prod` has no address yet: Raja decides between the free Expo address and an own domain (spec 08).
+// `prod` uses Expo's free address for the pilot (Raja, 2026-12-25); an own domain comes before a wider launch.
 const TARGETS = {
-  staging: { alias: 'staging', suffix: ' (staging)', shortSuffix: ' staging' },
-  prod: null,
+  staging: { deploy: ['--alias', 'staging'], origin: `https://${DOMAIN}--staging.expo.app`, suffix: ' (staging)', shortSuffix: ' staging' },
+  prod: { deploy: ['--prod'], origin: `https://${DOMAIN}.expo.app`, suffix: '', shortSuffix: '' },
 };
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -80,7 +80,6 @@ async function main() {
     throw new Refused('runs only in a GitHub Actions release workflow on main');
   }
   const settings = TARGETS[target];
-  if (!settings) throw new Refused(`no web address is approved for ${target} yet`);
 
   run(process.execPath, [path.join(here, 'check-web-build.mjs'), '--target', target, '--expected-ref', ref, '--dist', dist]);
   run(process.execPath, [path.join(here, '..', 'check-bundle-secrets.mjs'), dist]);
@@ -92,10 +91,10 @@ async function main() {
 
   run(
     'eas',
-    ['deploy', '--dev-domain', DOMAIN, '--alias', settings.alias, '--export-dir', dist, '--non-interactive'],
+    ['deploy', '--dev-domain', DOMAIN, ...settings.deploy, '--export-dir', dist, '--non-interactive'],
     path.join(here, '..', '..', 'apps', 'mobile'),
   );
-  await checkLive(`https://${DOMAIN}--${settings.alias}.expo.app`, bundle);
+  await checkLive(settings.origin, bundle);
 }
 
 try {

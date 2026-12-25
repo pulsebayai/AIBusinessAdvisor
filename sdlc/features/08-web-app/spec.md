@@ -10,14 +10,14 @@ Requested by Raja 2026-12-25 ("we will use PWA as another channel of access"). D
   - **Build values:** a static export runs the app's code while building, so it needs the public Supabase values. The compile check `npm run build` (never published) falls back to local placeholders; `build:web` has no fallback and fails without them.
   - **For later screens:** static export writes one page per fixed route. A route with a parameter (`[id]`) needs a check that opening its address directly works on the live site.
 - **W5 Right environment.** `scripts/web/check-web-build.mjs --target … --expected-ref … --dist …` refuses a build whose policy or scripts name any Supabase project but the target's, a dev ref for staging or prod, and any missing argument. `deploy-dev` runs it before publishing.
-- **W6 Publish step.** `scripts/web/publish-web.mjs --target staging|prod --expected-ref … --dist …` publishes a finished build: W5 check, bundle secrets check, app name for the target, `eas deploy` to the target's own alias, then the live check (this build, and W4's header). No default target; it runs only in GitHub Actions on `main`. `prod` is refused until Raja approves its address. No workflow calls it yet; a test asserts that, and the release workflow's PR changes that test.
+- **W6 Publish step.** `scripts/web/publish-web.mjs --target staging|prod --expected-ref … --dist …` publishes a finished build: W5 check, bundle secrets check, app name for the target, `eas deploy` to the target's own address (`aibusinessadvisor--staging.expo.app`, or `aibusinessadvisor.expo.app` for `prod`: Expo's free address for the pilot, approved by Raja 2026-12-25; own domain before a wider launch), then the live check (this build, and W4's header). No default target; it runs only in GitHub Actions on `main`. Publishing still needs Raja's approval each time. No workflow calls it yet; a test asserts that, and the release workflow's PR changes that test.
 
 ## Copy
 - Menu: "Sign out everywhere" · "Use this if a phone or computer is lost. Other devices sign out within an hour"
 - E11: "We couldn't sign you out everywhere. You're still signed in. Check your internet and try again."
 
 ## Actions on the web
-- Consent (04b): giving and withdrawing both work on the web. Withdrawing never asks for a fresh code (it must be as easy as giving, and the copy is rebuilt from Tally after consent is given again). A fresh code for giving, on web and Android alike, is proposed to Raja as a later change to `metrics.give_consent`.
+- Consent (04b): giving and withdrawing both work on the web. Withdrawing never asks for a fresh code (it must be as easy as giving, and the copy is rebuilt from Tally after consent is given again). A fresh code for giving, on web and Android alike, is approved (Raja, 2026-12-25): a later change to `metrics.give_consent`, checked on the server.
 - Action cards (06): same as Android, no web-only code. Every tap goes through one server function (owner only, consent open, stored as an event); undo works until Sunday night of the same week.
 - Raja (2026-12-25): the web app gets every feature the Android app has. Features that send messages or assign work first need a stronger web sign-in (session in an HttpOnly cookie held by our own server, plus a fresh code per sensitive action). Reminder buttons do not work on iPhone web apps.
 

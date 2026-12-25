@@ -10,6 +10,7 @@ import path from 'node:path';
 const repoRoot = path.resolve(__dirname, '..', '..');
 const DEV = (JSON.parse(readFileSync(path.join(repoRoot, '.claude', 'hooks', 'refs.json'), 'utf8')) as { dev: string[] }).dev[0];
 const STAGING = 's'.repeat(20);
+const PROD = 'p'.repeat(20);
 const BUNDLE = `index-${'a'.repeat(32)}.js`;
 const CI = { GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/main' };
 
@@ -65,10 +66,20 @@ test('staging: deploys to the staging alias only, names the app, and checks both
   expect(r.out).toContain('GET https://aibusinessadvisor--staging.expo.app/sign-in\n');
 });
 
-test('prod is refused until its address is approved', () => {
-  const r = publish(args('prod', STAGING));
-  expect(r.status).toBe(1);
-  expect(r.out).toContain('no web address is approved for prod');
+// Raja approved Expo's free address for the pilot (2026-12-25).
+test('prod: deploys to the free production address, without an environment in the app name', () => {
+  build(PROD);
+  const r = publish(args('prod', PROD));
+  expect({ status: r.status, out: r.out }).toMatchObject({ status: 0 });
+  expect(readFileSync(easLog(), 'utf8').trim()).toBe(`deploy --dev-domain aibusinessadvisor --prod --export-dir ${dist} --non-interactive`);
+  const manifest = JSON.parse(readFileSync(path.join(dist, 'manifest.json'), 'utf8')) as { name: string; short_name: string };
+  expect(manifest.name).toBe('AI Business Advisor');
+  expect(manifest.short_name).not.toMatch(/dev|staging/);
+  expect(r.out).toContain('GET https://aibusinessadvisor.expo.app/\n');
+});
+
+test('a staging build is never published to prod', () => {
+  expect(publish(args('prod', PROD)).status).toBe(1);
   expect(deployed()).toBe(false);
 });
 
