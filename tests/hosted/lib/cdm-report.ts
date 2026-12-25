@@ -5,8 +5,8 @@
  * The report holds area keys, statuses, reasons, the mapping version, counts, a p95 and booleans only: no
  * company id, business id, host or name value. `parseCdmReport` refuses a report that carries a UUID-shaped
  * string (fail closed). Judging reads the mapping version (plan P10): `03a.*` expects the six ledger areas
- * usable and stock `being_checked`/`not_built`; `03b.*` expects all 7 usable; any other version fails, so a
- * later version needs a deliberate change here.
+ * usable and stock `being_checked`/`not_built`; `03b.*` and `03c.*` (03c opening bills, AC-10) expect all 7 usable;
+ * any other version fails, so a later version needs a deliberate change here.
  * Tester-owned (tests/**).
  */
 
@@ -85,7 +85,7 @@ export function expectedAreas(version: string): Record<string, AreaRow> | null {
     for (const a of AREAS) out[a] = a === 'stock' ? { area: a, status: 'being_checked', reason: 'not_built' } : usable(a);
     return out;
   }
-  if (version.startsWith('03b.')) {
+  if (version.startsWith('03b.') || version.startsWith('03c.')) {
     return Object.fromEntries(AREAS.map((a) => [a, usable(a)]));
   }
   return null;
@@ -94,7 +94,7 @@ export function expectedAreas(version: string): Record<string, AreaRow> | null {
 /** AC-8: the live link is published and each of the 7 areas has the answer its mapping version expects. */
 export function areaFindings(r: CdmReport): string[] {
   const expected = expectedAreas(r.mapping_version);
-  if (!expected) return [`unknown mapping version ${r.mapping_version} (cdm-report.ts knows 03a.*, 03b.*)`];
+  if (!expected) return [`unknown mapping version ${r.mapping_version} (cdm-report.ts knows 03a.*, 03b.*, 03c.*)`];
   const out: string[] = [];
   if (r.published !== true) out.push('live link has no published mapping');
   const seen = new Set<string>();

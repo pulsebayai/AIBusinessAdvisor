@@ -110,8 +110,14 @@ describe('expectedAreas (P10)', () => {
     expect(e && Object.values(e).map((r) => `${r.area}:${r.status}/${r.reason}`)).toEqual(AREAS.map((a) => `${a}:usable/ok`));
   });
 
+  test('03c.*: all 7 usable (03c AC-10)', () => {
+    const e = expectedAreas('03c.1');
+    expect(e && Object.values(e).map((r) => `${r.area}:${r.status}/${r.reason}`)).toEqual(AREAS.map((a) => `${a}:usable/ok`));
+  });
+
   test('any other version is unknown', () => {
     expect(expectedAreas('04a.1')).toBeNull();
+    expect(expectedAreas('03d.1')).toBeNull();
     expect(expectedAreas('')).toBeNull();
   });
 });
@@ -127,6 +133,15 @@ describe('areaFindings (AC-8)', () => {
     expect(areaFindings({ ...healthy(), mapping_version: '03b.1', areas: all })).toEqual([]);
     expect(areaFindings({ ...healthy(), mapping_version: '03b.1' })).toEqual([
       'area stock is being_checked/not_built, expected usable/ok',
+    ]);
+  });
+
+  test('03c: all 7 usable passes; a hidden bills area fails', () => {
+    const all = AREAS.map((area) => ({ area, status: 'usable', reason: 'ok' }));
+    expect(areaFindings({ ...healthy(), mapping_version: '03c.1', areas: all })).toEqual([]);
+    const rows = all.map((r) => (r.area === 'bills' ? { ...r, status: 'being_checked', reason: 'check_failed' } : r));
+    expect(areaFindings({ ...healthy(), mapping_version: '03c.1', areas: rows })).toEqual([
+      'area bills is being_checked/check_failed, expected usable/ok',
     ]);
   });
 
@@ -159,7 +174,7 @@ describe('areaFindings (AC-8)', () => {
 
   test('an unknown mapping version fails with one finding', () => {
     expect(areaFindings({ ...healthy(), mapping_version: '9z.1' })).toEqual([
-      'unknown mapping version 9z.1 (cdm-report.ts knows 03a.*, 03b.*)',
+      'unknown mapping version 9z.1 (cdm-report.ts knows 03a.*, 03b.*, 03c.*)',
     ]);
   });
 });

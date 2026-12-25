@@ -1314,7 +1314,7 @@ select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
 -- not_built, today_checks partial [stock]; '03b.*' → the 03b answers (stock usable unless the variant breaks it).
 -- ============================================================================================================
 create function pg_temp.v03() returns text language sql stable as $$
-  select case when app.cdm_mapping_version() like '03a.%' then '03a' when app.cdm_mapping_version() like '03b.%' then '03b'
+  select case when app.cdm_mapping_version() like '03a.%' then '03a' when app.cdm_mapping_version() ~ '^03[bc]\.' then '03b'
               else 'unknown version ' || app.cdm_mapping_version() end $$;
 
 -- Expected stock answer in app.area_result (P4): 03a not_built; 03b passes unless the variant fails stock there.
