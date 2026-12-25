@@ -251,18 +251,21 @@ jobs:
       - name: Publish to the dev web address
         working-directory: apps/mobile
         run: eas deploy --dev-domain aibusinessadvisor --alias dev --export-dir dist --non-interactive
-      # The address must serve this build, on the start page and on a deep link (single-page app).
+      # The address must serve this build, on the start page and on a deep link, and refuse to be shown inside another site.
       - name: Check the dev web address
         run: |
-          bundle="$(grep -oE 'index-[0-9a-f]{32}\.js' apps/mobile/dist/index.html | head -n 1)"
+          bundle="$(grep -oE 'index-[0-9a-f]{32}\.js' apps/mobile/dist/sign-in.html | head -n 1)" # the app entry, on every page
           if [ -z "$bundle" ]; then echo "::error::No main bundle found in the web build."; exit 1; fi
           for path in / /sign-in; do
             ok=false
-            # Up to 10 minutes: Expo took about 5 to move the address to a new deploy (2026-12-25)
+            # Up to 10 minutes: Expo took about 5 to move the address to a new deploy (2026-12-25).
             for attempt in $(seq 1 60); do
               if curl -fsS --max-time 20 "https://aibusinessadvisor--dev.expo.app$path" | grep -qF "$bundle"; then ok=true; break; fi
               sleep 10
             done
             if [ "$ok" != "true" ]; then echo "::error::The dev web address does not serve this build at $path."; exit 1; fi
             echo "web: $path serves this build"
+            if ! curl -fsS --max-time 20 -o /dev/null -D - "https://aibusinessadvisor--dev.expo.app$path" | grep -qiE '^x-frame-options: *deny'; then
+              echo "::error::The dev web address can be embedded in another site at $path."; exit 1
+            fi
           done
