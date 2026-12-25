@@ -5,6 +5,7 @@
 import {
   DASHBOARD_CODES,
   comparisonText,
+  formatFigureDate,
   reasonText,
   toDashboard,
   type DashboardRow,
@@ -155,21 +156,21 @@ describe('toDashboard', () => {
 });
 
 describe('comparisonText (AC-9)', () => {
-  const last3 = 'the average of the last 3 months at this point';
+  const last3 = '3-month average';
   it.each([
-    [4238008.32, 3738075.97, 'prev_3m', 'inr', `Up 13% on ${last3}`],
-    [96, 100, 'last_year', 'inr', 'Down 4% on the same date last year'],
-    [100.4, 100, 'last_year', 'inr', 'No change on the same date last year'],
-    [99.6, 100, 'prev_3m', 'inr', `No change on ${last3}`],
-    [1099, 100, 'prev_3m', 'inr', `Up 999% on ${last3}`],
-    [1100, 100, 'prev_3m', 'inr', 'Average of the last 3 months at this point: ₹100'],
-    [100, 0, 'prev_3m', 'inr', 'Average of the last 3 months at this point: ₹0'],
+    [4238008.32, 3738075.97, 'prev_3m', 'inr', `Up 13% vs ${last3}`],
+    [96, 100, 'last_year', 'inr', 'Down 4% vs same date last year'],
+    [100.4, 100, 'last_year', 'inr', 'No change vs same date last year'],
+    [99.6, 100, 'prev_3m', 'inr', `No change vs ${last3}`],
+    [1099, 100, 'prev_3m', 'inr', `Up 999% vs ${last3}`],
+    [1100, 100, 'prev_3m', 'inr', '3-month average: ₹100'],
+    [100, 0, 'prev_3m', 'inr', '3-month average: ₹0'],
     [100, -50, 'last_year', 'inr', 'Same date last year: −₹50'],
-    [-100, 100, 'last_year', 'inr', 'Down 200% on the same date last year'],
-    [9.0156, 9.4496, 'prev_3m', 'percent', `Down 0.4 points on ${last3}`],
-    [9.5, 9.4, 'last_year', 'percent', 'Up 0.1 points on the same date last year'],
-    [9.42, 9.4, 'last_year', 'percent', 'No change on the same date last year'],
-    [1, -2, 'last_year', 'percent', 'Up 3.0 points on the same date last year'],
+    [-100, 100, 'last_year', 'inr', 'Down 200% vs same date last year'],
+    [9.0156, 9.4496, 'prev_3m', 'percent', `Down 0.4 points vs ${last3}`],
+    [9.5, 9.4, 'last_year', 'percent', 'Up 0.1 points vs same date last year'],
+    [9.42, 9.4, 'last_year', 'percent', 'No change vs same date last year'],
+    [1, -2, 'last_year', 'percent', 'Up 3.0 points vs same date last year'],
   ] as const)('%p against %p (%s, %s)', (value, previous, basis, unit, text) => {
     expect(comparisonText(value, { value: previous, basis }, unit)).toBe(text);
   });
@@ -205,5 +206,15 @@ describe('reasonText (AC-10)', () => {
     ['constructor', 'toString', UNKNOWN],
   ])('%s · %s', (status, reason, text) => {
     expect(reasonText(status, reason)).toBe(text);
+  });
+});
+
+describe('formatFigureDate', () => {
+  it('gives the day and the month name without a time zone', () => {
+    expect(formatFigureDate('2026-12-24')).toEqual({ day: '24 Dec 2026', month: 'December' });
+    expect(formatFigureDate('2027-01-01')).toEqual({ day: '1 Jan 2027', month: 'January' });
+  });
+  it.each(['', '2026-13-01', '24-12-2026'])('gives null for %p', (value) => {
+    expect(formatFigureDate(value)).toBeNull();
   });
 });
