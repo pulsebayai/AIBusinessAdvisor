@@ -46,8 +46,8 @@ function canonical(v) {
   }
   return v;
 }
-const canonicalJson = (v) => JSON.stringify(canonical(v));
-const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
+export const canonicalJson = (v) => JSON.stringify(canonical(v));
+export const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 export const expressionFor = (code) =>
   `SUM(CASE WHEN metric_snapshot.code = '${code}' THEN metric_snapshot.value END)`;
 

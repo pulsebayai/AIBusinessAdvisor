@@ -1,0 +1,73 @@
+# R1 health rating rules (05a). This is the text an accountant reviews and certifies, with r1-metrics.yaml.
+# The SQL functions metrics.rate_vitals and metrics.score_vitals are what runs; they read every number below from here.
+# A changed number or text under `method` needs a new version, and a new version needs a new certification.
+# `ranges` are shown beside a rating and never change it, so they are outside the version.
+method:
+  version: 1
+  provisional_ref: OWNER-1
+  provisional_on: "2026-12-25"
+  summary: >-
+    Four vitals are rated Healthy, Watch or Act now from the business's own Tally books. When several tests of a vital
+    fire, the worst decides. Being exactly on a limit gives the milder rating. "Up" and "down" compare with the same
+    date last year when the books cover it, otherwise with the average of the 3 previous months. A vital is not rated
+    while any figure it needs is hidden or missing. Sector ranges are shown for information and never change a rating.
+  vitals:
+    cash: >-
+      Act now when cash and bank together are zero or below, or are less than the supplier bills that are overdue or due
+      in 7 days after taking off payments to suppliers not yet matched to a bill. Watch when cash and bank are less than
+      1.5 times those bills, before taking off such payments. Not rated when more than 10% of supplier bills have no due
+      date, or more than 10% of what is owed to suppliers is owed to suppliers whose bills are not tracked. Unused
+      overdraft limits, salaries, taxes and money expected from customers are not counted.
+    margin: >-
+      Act now when the gross margin of the last 90 days is zero or below, or has fallen by more than 1.5 points. Watch
+      when it has fallen by more than 0.5 points. Not rated without a comparison, unless it is zero or below. A steady
+      margin is rated Healthy even when it is thin.
+    collections: >-
+      Act now when more than 50% of the money on open customer bills is overdue, or debtor days are up by more than 30%.
+      Watch when more than 25% is overdue, or debtor days are up by more than 15%. Without a comparison only the overdue
+      share is tested. Left out for a business with no credit sales.
+    stock: >-
+      Act now when more than 25% of stock value has had no sale in 90 days, or stock days are up by more than 40%. Watch
+      when more than 10% has had no sale, or stock days are up by more than 20%. Without a comparison only the unsold
+      share is tested.
+  score: >-
+    Healthy is 25 points, Watch 15 and Act now 5, scaled to 100 over the vitals that could be rated. At least 3 must be
+    rated, otherwise there is no score. 75 or more is Healthy, 50 to 74 is Fair, below 50 is Needs attention. With any
+    vital at Act now the overall result is never better than Fair.
+  points: { healthy: 25, watch: 15, act_now: 5 }
+  bands: { healthy: 75, fair: 50 }
+  min_rated: 3
+  limits:
+    cash_watch_ratio: 1.5
+    no_due_date_max_pct: 10
+    untracked_suppliers_max_pct: 10
+    margin_watch_points: 0.5
+    margin_act_points: 1.5
+    debtor_days_watch_pct: 15
+    debtor_days_act_pct: 30
+    overdue_watch_pct: 25
+    overdue_act_pct: 50
+    stock_days_watch_pct: 20
+    stock_days_act_pct: 40
+    unsold_watch_pct: 10
+    unsold_act_pct: 25
+# From benchmarks/sector_benchmarks_v1.md (19 Dec 2026). Never "certain": the sources are much larger companies.
+ranges:
+  - { vital: margin, sector: electronics, business_type: distributor, low: 3, high: 6, unit: percent, confidence: likely,
+      source: "Rashi Peripherals (Alphaspread); Flash Distribution (CRISIL)", source_period: "FY2019, FY2024 to FY2026",
+      basis_note: "From much larger companies. Supplier schemes may be counted differently." }
+  - { vital: collections, sector: electronics, business_type: distributor, low: 38, high: 53, unit: days, confidence: likely,
+      source: "Redington, Rashi Peripherals (Screener)", source_period: "FY2024 to FY2026",
+      basis_note: "Published as 45 to 63 days on sales without GST; converted to include 18% GST. IT distributors; mobile phone distributors collect faster." }
+  - { vital: stock, sector: electronics, business_type: distributor, low: 22, high: 62, unit: days, confidence: likely,
+      source: "Redington, Rashi Peripherals (Screener)", source_period: "FY2024 to FY2026",
+      basis_note: "From much larger IT distributors. Mobile phone distributors hold less stock." }
+  - { vital: margin, sector: electronics, business_type: retailer, low: 14, high: 17, unit: percent, confidence: likely,
+      source: "Electronics Mart India (Alphaspread); Aditya Vision (Quartr)", source_period: "FY2025",
+      basis_note: "From large store chains. A single shop probably earns less." }
+  - { vital: collections, sector: electronics, business_type: retailer, low: 0, high: 9, unit: days, confidence: likely,
+      source: "Electronics Mart India, Aditya Vision (Screener)", source_period: "FY2024 to FY2026",
+      basis_note: "Published as 0 to 11 days on sales without GST; converted to include 18% GST. From large store chains." }
+  - { vital: stock, sector: electronics, business_type: retailer, low: 65, high: 135, unit: days, confidence: likely,
+      source: "Electronics Mart India, Aditya Vision (Screener)", source_period: "FY2024 to FY2026",
+      basis_note: "Wide spread between two store chains. Festival stocking raises it for 2 to 3 months." }
