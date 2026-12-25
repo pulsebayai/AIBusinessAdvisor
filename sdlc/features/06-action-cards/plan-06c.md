@@ -305,3 +305,9 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - State: `npx jest` insights.test.ts, features/insights, insight-codes.test.ts 142/142 (first attempt); `npm run lint` 0; `npm run typecheck` 0. Not run: test:db, Playwright, build.
 - Assumptions: N-2 validity = the tester's reading (day not checked). The untracked pw.tmp.config.ts is not committed.
 - Next: orchestrator runs e2e/build; then the reviewer.
+
+#### orchestrator · 06c live on dev · 2026-12-25
+- PRs #66 and #68 merged; deploy green; full dev regression run 51791744791 green on 284d5c3. Both locks released.
+- Sample company on dev (read-only): supplier share 73.3% (was 58.2%), running costs ₹4,86,246 against ₹2,84,113 (up 71.1%), unsold stock ₹3,29,548; no good news. Running costs re-added from the vouchers: equal.
+- For the accountant's review: salaries paid on the last day of the month are outside "this month so far"; a month paid a week early would show as a rise in running costs.
+- Next: Raja, phone and TalkBack check; accountant, r1-actions.yaml and r1-insights.yaml.
