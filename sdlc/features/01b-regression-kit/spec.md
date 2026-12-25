@@ -535,6 +535,20 @@ Architect, on `feat/01b-regression-kit`, answering the tester's steps 1–5 entr
   - **Tests (tester, additive).** `tests/scripts/eas-fingerprint-gate.test.ts` new `describe('A18')`: (i) list `[{ fingerprint: { id, hash: CURRENT } }]` → `build:false`; (ii) `fingerprint.hash` different → `build:true`; (iii) `fingerprint: null`, `fingerprint: {}`, `fingerprint.hash` blank or non-string → `build:true`; (iv) `fingerprint.hash` wins over a different top-level `fingerprintHash`. `tests/governance/workflows.test.ts` append-only `describe('A18 R2')`: the build step's `run` still has `eas build --profile dev --platform android --non-interactive --no-wait` and contains a `::error` naming "fingerprint" and a non-zero exit on failure. *Red:* (i), (iv), R2. *Green before code:* (ii), (iii).
   - **Proof.** `npx jest tests/scripts/eas-fingerprint-gate tests/governance/workflows` + the 6 commands; PR CI green. Phase 2: the merge's `deploy-dev` gate line no longer says "has no fingerprint" (it says unchanged or changed).
 
+- **A19 (2026-12-25, Raja's request "can Expo provide web url for checking"; standing go-ahead to merge on green): the dev app at a web address.**
+  - **R1 `deploy-dev.yml`, new job `web`** (needs `drift`, environment `dev`, parallel to `app` so neither blocks the other): build the web app with the same four public values as the hosted e2e build, run `check-bundle-secrets.mjs` on it, publish with `eas deploy --dev-domain aibusinessadvisor --alias dev --export-dir dist --non-interactive`, then prove that `/` and `/sign-in` serve this build. Address: `https://aibusinessadvisor--dev.expo.app`. Never `--prod`; no other workflow deploys to EAS Hosting.
+  - **R2** The values come from GitHub `vars`, not `eas env:exec` (A17 keeps `env:exec` to its one step). `app.json`, `eas.json` and dependencies are unchanged, so the native fingerprint does not move.
+  - **Limits.** The address is public: anyone can open Sign-in; data stays behind sign-in and RLS, and dev holds synthetic data only. Expo Free plan: 100,000 requests a month. It does not replace the phone check (session storage, Back button, updates and TalkBack differ in a browser).
+  - **Tests.** `tests/governance/workflows.test.ts`: `DEPLOY_JOBS` gains `web` (the job list changed by this amendment, no assertion loosened); new `describe('A19')`.
+  - **Phase 2.** The merge's `web` job is green; sign-in works at the address and Today loads for the Nexa sample.
+
+- **A20 (2026-12-25, Raja's request "can we expose web itself PWA"; dev only): the dev web address can be installed.**
+  - **R1** `apps/mobile/public/`: `manifest.json` (standalone, name ends "(dev)"), icons 192/512/maskable plus an iPhone icon (placeholder mark, not a brand decision), and `index.html` = Expo's own template plus the manifest, icon and theme-colour lines. On an Expo SDK upgrade, compare it with the new template.
+  - **R2** No service worker and no Cache Storage: offline, the app does not open rather than show old figures as current. Chrome installs from its menu without one; its automatic install prompt may not appear [Likely].
+  - **R3** The native fingerprint is unchanged (checked before and after), so no Android build is needed.
+  - **Tests.** `tests/governance/web-install.test.ts`. Local proof: Chromium reports no installability errors, no service worker, no caches. **Phase 2:** the same at the live address.
+  - **Out of scope.** Offering the web app to real businesses is Raja's separate decision; it needs its own spec (session storage, security headers, own domain, hosted tests).
+
 ## Open questions
 [Uncertain] items not blocking the plan: exact Management API field names (AC-15/16); `SENTRY_DISABLE_AUTO_UPLOAD` and `sentry-expo-upload-sourcemaps` names in `@sentry/react-native` 8.28; `eas update --environment` and `expo-updates fingerprint:generate` syntax in eas-cli 28.5.0 / expo-updates 58; Maestro version; whether `generate_link` is rate-limited after a real send (fallback: wait 61 s between flows 01 and 02).
 

@@ -130,6 +130,8 @@ export const copy = {
     tryAgain: 'Try again',
     signOut: 'Sign out',
     menu: 'Menu',
+    /** 04b: back button of every page other than Today. */
+    backToToday: 'Back to Today',
   },
 
   loading: {

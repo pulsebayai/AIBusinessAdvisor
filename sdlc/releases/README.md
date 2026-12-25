@@ -33,6 +33,8 @@ Repository variables: `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL`
 
 The EAS `development` environment must hold `EXPO_PUBLIC_SUPABASE_URL` (`https://<dev ref>.supabase.co`), `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`), `EXPO_PUBLIC_APP_ENV=dev` and `EXPO_PUBLIC_SENTRY_DSN` (https) as Plain text or Sensitive (not Secret, which builds cannot read). `deploy-dev` checks them before every `eas update` and fails naming the variable (A17).
 
+Dev web address (A19): <https://aibusinessadvisor--dev.expo.app>, published by the `web` job of `deploy-dev` after each code merge. It is public and shows dev (sample) data only after sign-in. It is for checking screens, figures and wording; it does not replace the phone check in the release checklist. `eas deploy --prod` is never used.
+
 ## Prod smoke how-to
 After a prod deploy (Stage 5b, Raja's approval):
 1. Actions → `regression.yml` → Run workflow on `main` with `target = prod`, `mode = smoke`, `canary = false`. Agents cannot dispatch a non-dev target (production gate class 7); Raja runs it.
