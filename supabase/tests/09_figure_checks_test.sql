@@ -3,7 +3,8 @@
 -- after that dismissal; ids, rule, dates and versions, no names. The block below is the script's statement as it is;
 -- tests/scripts/figure-checks.test.ts fails when the block and the script differ (pgTAP sees only this folder).
 -- Columns (tester's choice, 2026-12-25): action_id, business_id, link_id, rule, state, dismissed_on, dismissed_at,
--- method_version (the action's), record_method_version (the method of its record on or before the dismissal day);
+-- method_version (the action's), record_method_version (the method of its record on or before the dismissal day),
+-- figures_as_of (that record's day, PR-D review change 8: the script's comments say how to read its figures);
 -- oldest dismissal first. A card is waiting when its current answer is "figure looks wrong" and no checked_right or
 -- checked_wrong event follows its latest "figure looks wrong" dismissal.
 -- Cases (one synthetic business per case, fixtures/actions/plan_seed.psql; rows written as 06a's taps leave them):
@@ -16,7 +17,7 @@
 --   903 overdue_collections: dismissed as wrong on another business, unchecked    -> listed
 -- Hosted dev (`app.test_target = 'hosted'`): only the checks that write nothing run.
 begin;
-select plan(6);
+select plan(7);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -24,12 +25,13 @@ create function pg_temp.hosted() returns boolean language sql stable as $$
 create function pg_temp.figure_checks_sql() returns text language sql immutable as $f$ select $script$
 select a.id as action_id, a.business_id, a.link_id, a.rule::text as rule, a.state::text as state,
        e.on_day as dismissed_on, e.at as dismissed_at, a.method_version,
-       (select r.method_version from metrics.action_record r
-         where r.action_id = a.id and r.as_of_date <= e.on_day order by r.as_of_date desc limit 1) as record_method_version
+       r.method_version as record_method_version, r.as_of_date as figures_as_of
   from metrics.action a
   join lateral (select x.id, x.on_day, x.at from metrics.action_event x
                  where x.action_id = a.id and x.kind = 'dismissed' and x.reason = 'figure_looks_wrong'
                  order by x.id desc limit 1) e on true
+  left join lateral (select y.method_version, y.as_of_date from metrics.action_record y
+                      where y.action_id = a.id and y.as_of_date <= e.on_day order by y.as_of_date desc limit 1) r on true
  where a.dismiss_reason = 'figure_looks_wrong'
    and not exists (select from metrics.action_event c
                     where c.action_id = a.id and c.kind in ('checked_right', 'checked_wrong') and c.id > e.id)
@@ -48,12 +50,12 @@ create function pg_temp.writes() returns bigint language sql volatile as $$
 select is(position(';' in pg_temp.figure_checks_body()), 0, 'the script is one statement');
 select lives_ok(format('create temp view figure_checks_cols as %s', pg_temp.figure_checks_body()), 'the script is one select that can be wrapped in a view');
 select is((select string_agg(attname, ',' order by attnum) from pg_attribute where attrelid = 'pg_temp.figure_checks_cols'::regclass and attnum > 0),
-          'action_id,business_id,link_id,rule,state,dismissed_on,dismissed_at,method_version,record_method_version',
+          'action_id,business_id,link_id,rule,state,dismissed_on,dismissed_at,method_version,record_method_version,figures_as_of',
           'ids, rule, state, dates and versions only: no name, amount or figures');
 
 select pg_temp.hosted() as hosted \gset
 \if :hosted
-select skip('hosted: no rows are written', 3);
+select skip('hosted: no rows are written', 4);
 \else
 set local client_min_messages = warning;
 \ir fixtures/actions/plan_seed.psql
@@ -101,6 +103,18 @@ select is((select string_agg(case action_id when :'a1' then 'a1' when :'a3' then
 select is((select dismissed_on::text || ' ' || method_version || ' ' || coalesce(record_method_version::text, 'null') from figure_checks_cols where action_id = :'a3'),
           ((now() at time zone 'Asia/Kolkata')::date - 15)::text || ' 1 1',
           'the latest "figure looks wrong" dismissal is the one shown, with the action''s and its record''s method versions');
+-- a3 also has records after the day of its last dismissal and one between: the one on or before that day is named.
+insert into metrics.action_record (action_id, as_of_date, method_version, rating, amount, amount_soon, figures, run_id)
+  select :'a3'::uuid, (now() at time zone 'Asia/Kolkata')::date - k, 1, 'watch', 100000, null, '{}', pg_temp.arun(901)
+    from unnest(array[16, 10, 0]) k;
+select is((select string_agg(case action_id when :'a1' then 'a1' when :'a3' then 'a3' when :'a7' then 'a7' end
+                             || ' ' || coalesce(figures_as_of::text, 'null'), ', ' order by action_id::text)
+             from figure_checks_cols where action_id in (:'a1', :'a3', :'a7')),
+          (select string_agg(x, ', ' order by o) from (values
+             (:'a1'::text, 'a1 ' || ((now() at time zone 'Asia/Kolkata')::date - 20)::text),
+             (:'a3'::text, 'a3 ' || ((now() at time zone 'Asia/Kolkata')::date - 16)::text),
+             (:'a7'::text, 'a7 ' || ((now() at time zone 'Asia/Kolkata')::date - 20)::text)) v(o, x)),
+          'figures_as_of is the day of the latest record on or before the dismissal (change 8)');
 create temp table w0 on commit drop as select pg_temp.writes() as n;
 select count(*) from (select * from figure_checks_cols) z \gset
 select is(pg_temp.writes() - (select n from w0), 0::bigint, 'running the script writes nothing');

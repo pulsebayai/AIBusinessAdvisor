@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /**
  * 06b PR-D step 4 — the "Why?" page of one card (AC-11, 12, 13, 15, 17 unit part, 18; spec-06b "Why page"), with
  * `useWhy` and `useEntries` tested through it. Mocked Supabase client (answers by function name), session, store,
@@ -36,6 +37,7 @@
  *     "Everything else".
  *  P6 estimate cards (margin, sales fall): a row reads "₹40,000 less profit a month"; a row below 0 reads
  *     "+₹3,000 a month" (never "−₹3,000"), and the page then says "Some items improved, which lowers the total."
+ *     (sales fall: see P14).
  *  P7 rows that do not add up: one more `actions` and one more limit-20 `action_why`; if those add up the rows show
  *     (with the card's new amount), else "These figures are being updated" and no rows, and nothing more is asked
  *     until Today's next refresh.
@@ -49,6 +51,24 @@
  *     an answered one; the accountant none of them but the same rows and entries.
  *  P11 nothing private (name, amount, card or subject id) is logged to the console or passed to the router; the
  *     router only ever gets '/'.
+ *
+ * PR-D review changes (plan-06b "reviewer · PR-D", settled 2026-12-25), tests first:
+ *  P12 (1) a refresh of the rows (Today's refresh) drops the open row's entries and asks for its first page again
+ *     (offset 0); while that page is on the way no entry is shown. A row that is no longer listed closes for good: if
+ *     it is listed again later it is closed and nothing is asked for it.
+ *  P13 (2) when only Today's silent refresh had failed (its 10-minute "couldn't refresh"), "Try again" also asks for
+ *     Today's header again, and the page comes back.
+ *  P14 (3) sales fall with an improved customer (a row below 0): "Some customers bought more, which lowers the total."
+ *     (not the items sentence); margin fall keeps "Some items improved, which lowers the total."
+ *  P15 (4) a stock entry (quantity not null) reads "{n} in" or "{n} out" (the number without a sign, "5 in", "2 out")
+ *     and its amount without a sign; on the unsold-stock page an "out" entry shows no amount at all (it is the sale
+ *     value, the card is at cost), in its label or its visible text. No "+", "-" or "−" before a number or ₹.
+ *  P16 (5) on an estimate card with a row below 0, no row (listed or rest) shows a share; without one, shares stay.
+ *  P17 (6) `more` comes from the server's `total`: "Show more" only while fewer than `total` entries are shown (a list
+ *     of exactly 50 or 100 has none after its last page).
+ *  P18 (7) the page never asks for Today's largest names (`action_why` with a limit other than 20), also not after
+ *     a refresh.
+ *  (9) Node's types come from the reference at the top of this file, not from apps/mobile/tsconfig.json.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -730,5 +750,168 @@ describe('AC-18: nothing private in the address or the console (P11)', () => {
     } finally {
       spies.forEach((s) => s.mockRestore());
     }
+  });
+});
+
+// ---------------------------------------------------------------- PR-D review changes (P12 to P18)
+
+describe('PR-D review changes', () => {
+  const OLD_ROUTER = /^Old Router \(test\)/;
+  const SHARMA = /^Sharma Traders \(test\)/;
+  const CUSTOMERS_BOUGHT_MORE = 'Some customers bought more, which lowers the total.';
+  /** A "+", "-" or "−" in front of a number or ₹, or a ₹ followed by a sign. */
+  const SIGNED = /(^|\s)[-−+]\s?₹?\d|₹\s?[-−+]/;
+  /** Entries by offset from a list of `total`, P-001 onwards. */
+  const pages = (total: number): Answer => (args) => {
+    const from = Number(args.p_offset) + 1;
+    return Promise.resolve(ok(from > total ? [] : page(from, Math.min(from + 49, total), total)));
+  };
+  const entryOffsets = () => calls('action_entries').map((a) => a.p_offset);
+
+  it('1: a refresh of the rows drops the open row\'s entries and asks for its first page again (P12)', async () => {
+    entriesAnswer = pages(120);
+    await open();
+    await press(button(SHARMA));
+    await press(button(/^Show more/));
+    expect(screen.getAllByLabelText(/Purchase P-\d{3}/)).toHaveLength(100);
+    const first = deferred();
+    entriesAnswer = () => first.promise;
+    await tick(POLL);
+    await settle();
+    expect(whyCalls()).toHaveLength(2);
+    expect(screen.getByRole('button', { name: SHARMA, expanded: true })).toBeOnTheScreen();
+    expect(entryOffsets()).toEqual([0, 50, 0]);
+    expect(screen.queryAllByLabelText(/Purchase P-\d{3}/)).toHaveLength(0);
+    await act(async () => first.resolve(ok(page(1, 50, 120))));
+    await settle();
+    expect(screen.getAllByLabelText(/Purchase P-\d{3}/)).toHaveLength(50);
+    expect(button(/^Show more/)).toBeOnTheScreen();
+  });
+
+  it('1: a row that is no longer listed closes for good (P12)', async () => {
+    await open();
+    await press(button(SHARMA));
+    expect(screen.getAllByLabelText(/Purchase P-\d{3}/)).toHaveLength(3);
+    whyAnswer = (args) =>
+      Promise.resolve(ok(args.p_limit === 20
+        ? [party('p2', 'Gupta Distributors (test)', 1710000, { due_soon: 200000 }), rest(2999245, 10, { due_soon: 590396 })]
+        : []));
+    await tick(POLL);
+    await settle();
+    none('Sharma Traders (test)');
+    expect(screen.queryAllByLabelText(/Purchase P-\d{3}/)).toHaveLength(0);
+    whyAnswer = (args) => Promise.resolve(ok(args.p_limit === 20 ? WHY['a-supplier_bills'] : []));
+    await tick(POLL);
+    await settle();
+    expect(screen.getByRole('button', { name: SHARMA, expanded: false })).toBeOnTheScreen();
+    expect(screen.queryAllByLabelText(/Purchase P-\d{3}/)).toHaveLength(0);
+    expect(entryOffsets()).toEqual([0]);
+  });
+
+  it('2: when only Today\'s refresh had failed, "Try again" asks for the header again and the page comes back (P13)', async () => {
+    const good = headerAnswer;
+    await open();
+    headerAnswer = async () => fail();
+    await tick(POLL);
+    await settle();
+    await tick(POLL);
+    await settle();
+    expect(screen.getByText(LOAD_FAILED)).toBeOnTheScreen();
+    const asked = calls('today_header').length;
+    headerAnswer = good;
+    await press(button('Try again'));
+    expect(calls('today_header').length).toBeGreaterThan(asked);
+    none(LOAD_FAILED);
+    expect(button(SHARMA)).toBeOnTheScreen();
+  });
+
+  it('3: sales fall with a customer who bought more says so in its own words (P14)', async () => {
+    actionsAnswer = answer(ok([SALES]));
+    whyAnswer = (args) =>
+      Promise.resolve(ok(args.p_limit === 20
+        ? [party('p5', 'Kumar Agencies (test)', 20000), party('p6', 'Rao Electronics (test)', -4000), rest(10000, 4)]
+        : []));
+    await open('sales-fall');
+    expect(screen.getByText('+₹4,000 a month')).toBeOnTheScreen();
+    expect(screen.getByText(CUSTOMERS_BOUGHT_MORE)).toBeOnTheScreen();
+    none(IMPROVED);
+  });
+
+  it('3: margin fall keeps the items sentence (P14)', async () => {
+    await open('margin-fall');
+    expect(screen.getByText(IMPROVED)).toBeOnTheScreen();
+    none(CUSTOMERS_BOUGHT_MORE);
+  });
+
+  it('4: unsold stock: "5 in" with its amount, "2 out" with no amount, never a sign (P15)', async () => {
+    entriesAnswer = () =>
+      Promise.resolve(ok([
+        entry(1, { voucher_number: 'P-001', bill_name: null, due_date: null, quantity: 5, amount: 60000, total: 2 }),
+        entry(2, { voucher_type: 'Sales', voucher_number: 'S-001', bill_name: null, due_date: null, quantity: -2, amount: -30000, total: 2 }),
+      ]));
+    await open('unsold-stock');
+    await press(button(OLD_ROUTER));
+    const bought = label(/Purchase P-001/);
+    expect(bought).toContain('5 in');
+    expect(bought).toContain('₹60,000');
+    expect(bought).not.toMatch(SIGNED);
+    const sold = label(/Sales S-001/);
+    expect(sold).toContain('2 out');
+    expect(sold).not.toContain('₹');
+    expect(sold).not.toMatch(/30,000/);
+    expect(sold).not.toMatch(SIGNED);
+    expect(screen.getAllByText(/\b5 in\b/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/\b2 out\b/).length).toBeGreaterThan(0);
+    none(/30,000/);
+    none(SIGNED);
+  });
+
+  it('4: margin fall: an "out" entry shows its amount, without a sign (P15)', async () => {
+    entriesAnswer = () =>
+      Promise.resolve(ok([
+        entry(1, { voucher_type: 'Sales', voucher_number: 'S-002', bill_name: null, due_date: null, quantity: -2, amount: -30000, total: 1 }),
+      ]));
+    await open('margin-fall');
+    await press(button(/^LED TV 43in \(test\)/));
+    const sold = label(/Sales S-002/);
+    expect(sold).toContain('2 out');
+    expect(sold).toContain('₹30,000');
+    expect(sold).not.toMatch(SIGNED);
+    expect(screen.getAllByText(/₹30,000/).length).toBeGreaterThan(0);
+    none(/[-−]₹30,000|₹[-−]30,000/);
+  });
+
+  it('5: an estimate card with an improved row shows no share on any row (P16)', async () => {
+    whyAnswer = (args) =>
+      Promise.resolve(ok(args.p_limit === 20
+        ? [item('i1', 'LED TV 43in (test)', 40000), item('i3', 'Wall Fridge (test)', -3000), rest(33000, 2)]
+        : []));
+    await open('margin-fall');
+    for (const re of [/^LED TV 43in \(test\)/, /^Wall Fridge \(test\)/, /^2 other items/]) expect(label(re)).not.toMatch(/%/);
+    none(/%/);
+  });
+
+  it('5: without an improved row an estimate card keeps its shares (P16)', async () => {
+    await open('sales-fall');
+    expect(label(/^Kumar Agencies \(test\)/)).toMatch(/\b77%/); // 20,000 / 26,000 = 76.9%
+    expect(label(/^4 other customers/)).toMatch(/\b23%/);
+  });
+
+  it.each([50, 100])('6: a list of exactly %i has no "Show more" after its last page (P17)', async (total) => {
+    entriesAnswer = pages(total);
+    await open();
+    await press(button(SHARMA));
+    if (total > 50) await press(button(/^Show more/));
+    expect(screen.getAllByLabelText(/Purchase P-\d{3}/)).toHaveLength(total);
+    expect(buttons(/^Show more/)).toHaveLength(0);
+    expect(entryOffsets()).toEqual(total > 50 ? [0, 50] : [0]);
+  });
+
+  it('7: the page never asks for the largest names (P18)', async () => {
+    await open();
+    await tick(POLL);
+    await settle();
+    expect(whyCalls().length).toBeGreaterThanOrEqual(2);
+    expect(calls('action_why').filter((a) => a.p_limit !== 20)).toEqual([]);
   });
 });

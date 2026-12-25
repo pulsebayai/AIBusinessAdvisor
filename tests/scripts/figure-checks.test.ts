@@ -5,6 +5,9 @@
  * this file fails when the copy and the script differ, and checks the script by its text.
  * Choice (tester, 2026-12-25): the script is `--` comment lines (what it is for, how to run it, read-only) followed by
  * exactly the one statement; the statement starts with `select`.
+ * PR-D review change 8 (2026-12-25): the statement also gives `figures_as_of` (the day of the record it picks); one
+ * comment line, on a line of its own, shows how to read that record's figures: `select figures from
+ * metrics.action_record where action_id = ... and as_of_date = <figures_as_of>` (the words in that order).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -63,5 +66,14 @@ describe('scripts/admin/figure-checks.sql', () => {
       .join('\n');
     expect(comments).toMatch(/read-only/i);
     expect(comments).toMatch(/record_figure_check/);
+  });
+
+  it('PR-D review change 8: names the day of the record (figures_as_of) and says in a comment how to read its figures', () => {
+    expect(statement()).toMatch(/\bas\s+figures_as_of\b/i);
+    const lines = script()
+      .split('\n')
+      .filter((l) => /^\s*--/.test(l));
+    // e.g. "-- select figures from metrics.action_record where action_id = '<action_id>' and as_of_date = '<figures_as_of>';"
+    expect(lines.some((l) => /\bselect\b.*\bfigures\b.*\bfrom\s+metrics\.action_record\b.*\bfigures_as_of\b/i.test(l))).toBe(true);
   });
 });

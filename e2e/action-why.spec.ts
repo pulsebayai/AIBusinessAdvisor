@@ -196,7 +196,7 @@ const istDay = (plus: number) => {
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 };
 
-test('@local-only an owner marks a card done, undoes it and dismisses it, against the real database', async ({ browser, baseURL, secrets }) => {
+test('an owner marks a card done, undoes it and dismisses it, against the real database', { tag: '@local-only' }, async ({ browser, baseURL, secrets }) => {
   const email = uniqueEmail('actions');
   secrets.add(email);
   const { actionId, businessName } = await localActionBusiness(email);
