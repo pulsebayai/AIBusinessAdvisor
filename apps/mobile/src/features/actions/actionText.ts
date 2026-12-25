@@ -73,17 +73,18 @@ export function dueText(a: Action): string | null {
   return a.overdue ? text.overdue(dayText(a.due)) : text.due(dayText(a.due));
 }
 
-export const sinceText = (a: Action) => (a.since ? text.since(dayText(a.since)) : null);
+/** "On your list since Mon 14 Dec", only on an overdue card (AC-6). */
+export const sinceText = (a: Action) => (a.overdue && a.since ? text.since(dayText(a.since)) : null);
 
 export function figuresToText(a: Action): string | null {
   const day = a.asOf ? formatFigureDate(a.asOf)?.day : null;
   return day ? text.figuresTo(day) : null;
 }
 
-/** "Largest: A ₹18.2L, B ₹17.1L"; null without names. */
-export function largestText(names: { name: string; amount: number }[] | undefined): string | null {
+/** "Largest: A ₹18.2L, B ₹17.1L"; on an estimate card without amounts, "Largest: A, B"; null without names. */
+export function largestText(names: { name: string; amount: number }[] | undefined, estimate = false): string | null {
   if (!names || names.length === 0) return null;
-  return text.largest(names.map((n) => `${n.name} ${rupees(n.amount)}`).join(', '));
+  return text.largest(names.map((n) => (estimate ? n.name : `${n.name} ${rupees(n.amount)}`)).join(', '));
 }
 
 /** The one line of a card answered this week or closed in the last 7 days. */

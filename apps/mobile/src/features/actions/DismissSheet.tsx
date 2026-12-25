@@ -12,12 +12,14 @@ export type DismissSheetProps = {
   title: string | null;
   onChoose: (reason: DismissReason) => void;
   onCancel: () => void;
+  /** Called once the sheet has gone (web; iOS also calls it). */
+  onClosed?: () => void;
 };
 
 /** Dismiss a card: three reasons, none chosen beforehand, and Cancel. One tap on a reason saves it (AC-8). */
-export function DismissSheet({ title, onChoose, onCancel }: DismissSheetProps) {
+export function DismissSheet({ title, onChoose, onCancel, onClosed }: DismissSheetProps) {
   return (
-    <Modal visible={title !== null} transparent animationType="none" onRequestClose={onCancel}>
+    <Modal visible={title !== null} transparent animationType="none" onRequestClose={onCancel} onDismiss={onClosed}>
       <View style={styles.backdrop} />
       <View accessibilityViewIsModal style={styles.sheet}>
         <Text variant="cardTitle" accessibilityRole="header">

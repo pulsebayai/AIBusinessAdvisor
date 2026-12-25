@@ -24,8 +24,8 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 `tap` reloads after success and after `AIB61` or `AIB62`; it retries `55P03` twice.
 
 ## Steps
-- [ ] 1. Shared logic (AC-1, 3 to 6, 14, 15). Tests first. Proof: `npx jest packages/shared`.
-- [ ] 2. Cards on Today (AC-1 to 11, 14, 16). Tests first. Proof: jest on the feature and Today; earlier Today tests pass with only this step's added names.
+- [x] 1. Shared logic (AC-1, 3 to 6, 14, 15). Tests first. Proof: `npx jest packages/shared`.
+- [x] 2. Cards on Today (AC-1 to 11, 14, 16). Tests first. Proof: jest on the feature and Today; earlier Today tests pass with only this step's added names.
 - [ ] 3. Browser tests (AC-7 to 9, 17, 18), all commands, reviewer, PR-C.
 - [ ] 4. Why page (AC-12, 13, 17, 18). Tests first, then all commands, reviewer, PR-D.
 - [ ] 5. Live on dev: Nexa's cards by hand on a phone and in the web app; TalkBack check with Raja.
@@ -38,6 +38,7 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 - The browser test with real taps moves from PR-C to PR-D (step 4). Until then the taps are proven by 06a's database tests.
 - PR-C also changes `apps/mobile/src/lib/scrub.ts` (**T** `scrub.test.ts`): click and touch trails are dropped from error reports (reviewer I1).
 - **T** `TodayConnection.test.tsx` (its exact list gains `actions`) and `e2e/helpers/today-checks.ts` (stubs `actions`) also change.
+- PR-C review change 6 also changes `apps/mobile/src/ui/Button.tsx` (an optional `ref` passed to its `Pressable`, nothing else) and `DismissSheet.tsx` gains an optional `onClosed` (the modal's `onDismiss`).
 
 ## Session log
 #### planner + architect + designer · 2026-12-25
@@ -69,3 +70,11 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 - Changed assertion: TodayActions "busy (55P03) … the choice stays": `callsTo('actions')` 1 → 2 (a failed tap now reloads), plus "couldn't save" still shown.
 - Red: 28 new tests fail on the missing behaviour only. Green before code: "a poll answer arriving after a tap's reload is not shown" (T12, the existing request counter already drops it; kept as a guard).
 - Next: builder, the seven changes.
+
+#### builder · PR-C review changes 1 to 7 · 2026-12-25
+- Read: plan-06b (reviewer · PR-C, tester · PR-C review changes), choices C15 to C18 and T7 to T12.
+- Produced: `lib/scrub.ts` (`ui.*` and exactly `touch` breadcrumbs → null), `copy.ts` (dateless answer texts, `onListOverdue`), `actionText.ts` (`sinceText` only when overdue; `largestText(names, estimate)`), `ActionCard.tsx` (estimate names without amounts; `dismissRef` on Dismiss), `ActionsSection.tsx` (focus back to the card's Dismiss button after Cancel or a failed dismiss), `DismissSheet.tsx` (`onClosed`), `useActions.ts` (names above 0 only; report only for a card open before the tap; every tap reloads, a saved/AIB61/AIB62 tap's failed reload is tried once more at once; a tap token: a business switch frees the buttons in the same render and the old tap's end returns before any reload or state change, so it cannot clear a newer tap's `saving`), `TodayScreen.tsx` ("On your list, overdue"), `ui/Button.tsx` (optional `ref`). Commit: `build:` after the tester's red commit (see `git log`).
+- State: `npx jest apps/mobile packages/shared` 1324/1324, `npm run typecheck` 0, eslint on touched files 0 (outputs in /tmp/w/). No Playwright run.
+- Assumptions: on web, focus after Cancel is set in the modal's `onDismiss` (react-native-web calls it after its focus trap has restored focus to the element focused when the sheet opened, which would otherwise override ours); on native it is set in an effect once the sheet is closed, as for the result line. A failed dismiss always returns focus to Dismiss (C17 names `why: 'failed'`; `too_late` cannot follow a dismiss). The "Figure looks wrong" report is still sent if the business changed while the tap was out (it was saved). The second reload is immediate, not after 1 s.
+- Open: the web focus path is not covered by a Jest test (Platform.OS is ios); proof belongs to step 3's browser tests.
+- Next: step 3 (browser tests, all commands, reviewer).

@@ -89,9 +89,11 @@ export function TodayScreen() {
       />
     ) : null;
   const cardsFirst = showsActions && openCards.length > 0;
-  // D4: a vital with an open card says so on its tile.
+  // D4: a vital with an open card says so on its tile; an overdue card says "overdue" instead of the weekday.
   const listLines = Object.fromEntries(
-    openCards.filter((a) => a.vital && a.due).map((a) => [a.vital, copy.actions.onList(weekdayText(a.due as string))]),
+    openCards
+      .filter((a) => a.vital && a.due)
+      .map((a) => [a.vital, a.overdue ? copy.actions.onListOverdue : copy.actions.onList(weekdayText(a.due as string))]),
   );
 
   const openPage = (href: Href) => {

@@ -1,6 +1,6 @@
 import type { Action } from '@aiba/shared';
 import type { ReactNode, Ref } from 'react';
-import { StyleSheet, View, type TextInstance } from 'react-native';
+import { StyleSheet, View, type HostInstance, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
 import { Button, Card, InlineAlert, Text, space, titleFocusProps } from '../../ui';
@@ -47,17 +47,19 @@ export type OpenCardProps = {
   busy: boolean;
   failure: TapFailure['why'] | null;
   focusRef: Ref<TextInstance>;
+  /** The Dismiss button, where focus returns after Cancel or a failed dismiss (AC-17). */
+  dismissRef: Ref<HostInstance>;
   onWhy: () => void;
   onDone: () => void;
   onDismiss: () => void;
 };
 
 /** An open card (AC-1, 4 to 6): title, amount, what kind of money, one comparison, names, due day and date. */
-export function OpenCard({ action, largest, canAct, saving, busy, failure, focusRef, onWhy, onDone, onDismiss }: OpenCardProps) {
+export function OpenCard({ action, largest, canAct, saving, busy, failure, focusRef, dismissRef, onWhy, onDone, onDismiss }: OpenCardProps) {
   const title = titleOf(action);
   const amount = amountLines(action);
   const comparison = amount ? comparisonText(action.comparison) : null;
-  const names = amount ? largestText(largest) : null;
+  const names = amount ? largestText(largest, action.estimate) : null;
   const hidden = hiddenText(action);
   const due = dueText(action);
   const since = sinceText(action);
@@ -129,6 +131,7 @@ export function OpenCard({ action, largest, canAct, saving, busy, failure, focus
         {canAct ? (
           <Slot>
             <Button
+              ref={dismissRef}
               variant="ghost"
               label={text.buttons.dismiss}
               accessibilityLabel={text.buttonFor(text.buttons.dismiss, title)}

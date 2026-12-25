@@ -1,7 +1,7 @@
 import type { Action, Actions } from '@aiba/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, View, type TextInstance } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, View, type HostInstance, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
 import { InlineAlert, Text, space } from '../../ui';
@@ -28,7 +28,7 @@ export type ActionsSectionProps = {
 /** The card's own page; the address holds the card type only (AC-18). */
 const pageOf = (a: Action) => `/action/${a.type.replace(/_/g, '-')}`;
 
-function focus(el: TextInstance | undefined) {
+function focus(el: HostInstance | undefined) {
   if (!el) return;
   if (Platform.OS === 'web') (el as unknown as { focus?: () => void }).focus?.();
   else AccessibilityInfo.sendAccessibilityEvent(el, 'focus');
@@ -37,28 +37,55 @@ function focus(el: TextInstance | undefined) {
 /**
  * "To do this week" on Today (06b): the week row, the open cards in 06a's order, the cards answered or closed this
  * week as one line each, and how many wait for a place. With no card open or answered, one line that claims nothing.
- * Taps go to Today (`onTap`); after a saved tap focus moves to the card's result (AC-17).
+ * Taps go to Today (`onTap`); after a saved tap focus moves to the card's result, and after Cancel or a failed
+ * dismiss back to the card's Dismiss button (AC-17).
  */
 export function ActionsSection({ actions, largest, today, canAct, onTap, saving, failed }: ActionsSectionProps) {
   const [dismissing, setDismissing] = useState<Action | null>(null);
   const targets = useRef(new Map<string, TextInstance>());
-  const pending = useRef<string | null>(null);
+  const dismissButtons = useRef(new Map<string, HostInstance>());
+  const pending = useRef<{ id: string; kind: TapKind } | null>(null);
+  /** The card whose Dismiss button gets focus back once the sheet has closed after Cancel (AC-17). */
+  const cancelled = useRef<string | null>(null);
   const { open, answered, closed, waiting } = actions;
 
   useEffect(() => {
-    const id = pending.current;
-    if (!id || saving !== null) return;
+    const p = pending.current;
+    if (!p || saving !== null) return;
     pending.current = null;
-    if (failed?.id === id) return;
-    focus(targets.current.get(id));
+    if (failed?.id === p.id) {
+      // A dismiss that failed: back to the card's Dismiss button, as after Cancel.
+      if (p.kind === 'dismiss') focus(dismissButtons.current.get(p.id));
+      return;
+    }
+    focus(targets.current.get(p.id));
   }, [actions, saving, failed]);
+
+  // Native: once the sheet is closed. Web: in the sheet's `onClosed`, after the modal has put focus back where it was
+  // when it opened, which would otherwise undo this.
+  useEffect(() => {
+    const id = cancelled.current;
+    if (!id || dismissing || Platform.OS === 'web') return;
+    cancelled.current = null;
+    focus(dismissButtons.current.get(id));
+  }, [dismissing]);
+  const onSheetClosed = () => {
+    const id = cancelled.current;
+    if (!id || Platform.OS !== 'web') return;
+    cancelled.current = null;
+    focus(dismissButtons.current.get(id));
+  };
 
   const refFor = (id: string) => (el: TextInstance | null) => {
     if (el) targets.current.set(id, el);
     else targets.current.delete(id);
   };
+  const dismissRefFor = (id: string) => (el: HostInstance | null) => {
+    if (el) dismissButtons.current.set(id, el);
+    else dismissButtons.current.delete(id);
+  };
   const tap = (id: string, kind: TapKind, reason?: DismissReason) => {
-    pending.current = id;
+    pending.current = { id, kind };
     if (reason) onTap(id, kind, reason);
     else onTap(id, kind);
   };
@@ -88,6 +115,7 @@ export function ActionsSection({ actions, largest, today, canAct, onTap, saving,
           busy={saving !== null}
           failure={failureOf(a.id)}
           focusRef={refFor(a.id)}
+          dismissRef={dismissRefFor(a.id)}
           onWhy={() => router.push(pageOf(a) as never)}
           onDone={() => tap(a.id, 'done')}
           onDismiss={() => setDismissing(a)}
@@ -114,7 +142,11 @@ export function ActionsSection({ actions, largest, today, canAct, onTap, saving,
       ) : null}
       <DismissSheet
         title={dismissing ? titleOf(dismissing) : null}
-        onCancel={() => setDismissing(null)}
+        onCancel={() => {
+          cancelled.current = dismissing?.id ?? null;
+          setDismissing(null);
+        }}
+        onClosed={onSheetClosed}
         onChoose={(reason) => {
           const a = dismissing;
           setDismissing(null);

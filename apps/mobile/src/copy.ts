@@ -235,7 +235,11 @@ export const copy = {
       other: 'Dismissed.',
     },
     /** The server gave no return day (not expected): the same answer without a date. */
-    answeredNoDate: { done: 'Marked done.', already_handled: 'Noted.', not_relevant: 'Hidden for now.' },
+    answeredNoDate: {
+      done: 'Marked done. We will check Tally.',
+      already_handled: 'Noted. We will check Tally.',
+      not_relevant: 'Hidden for a while. It can return if the problem remains.',
+    },
     closed: { confirmed: 'Confirmed by Tally', cleared: 'No longer needed' },
     noAction: 'No action this week from the figures we could check.',
     waiting: (n: number) => (n === 1 ? '1 more is waiting for a place' : `${n} more are waiting for a place`),
@@ -246,6 +250,7 @@ export const copy = {
     dueCount: (n: number) => `${n} due`,
     /** D4: the line on a vital's tile; {day} is the weekday. */
     onList: (day: string) => `On your list, due ${day}`,
+    onListOverdue: 'On your list, overdue',
   },
 
   noBusiness: {

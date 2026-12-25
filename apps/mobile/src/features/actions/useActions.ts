@@ -53,7 +53,10 @@ async function ask(businessId: string, today: string): Promise<{ actions: Action
   }
 }
 
-/** The two largest names of each open card whose figure is shown; a failed request leaves that card without names. */
+/**
+ * The two largest names of each open card whose figure is shown; only amounts above 0 (an improved item or a credit
+ * is left out). A failed request leaves that card without names.
+ */
 async function namesOf(actions: Actions | null): Promise<Largest> {
   const cards = actions?.open.filter((a) => a.status === 'ok') ?? [];
   const found = await Promise.all(
@@ -62,7 +65,7 @@ async function namesOf(actions: Actions | null): Promise<Largest> {
         const res = await rpc('action_why', { p_action_id: a.id, p_limit: 2 });
         if (res.error || !Array.isArray(res.data)) return [a.id, []] as const;
         const rows = (res.data as Record<string, unknown>[])
-          .filter((r) => r && r.subject_kind !== 'other' && typeof r.name === 'string' && r.name !== '' && typeof r.amount === 'number')
+          .filter((r) => r && r.subject_kind !== 'other' && typeof r.name === 'string' && r.name !== '' && typeof r.amount === 'number' && r.amount > 0)
           .slice(0, 2)
           .map((r) => ({ name: r.name as string, amount: r.amount as number }));
         return [a.id, rows] as const;
@@ -82,7 +85,8 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * `businessId` is known and again whenever `refreshKey` changes; a good answer is shown until it is 10 minutes old;
  * another business gives null at once. `tap` saves an owner's tap: nothing changes until the server has answered;
  * a busy answer is tried twice more, one second apart; after a save, "too late" or "changed elsewhere" the cards are
- * asked for again. Kept in memory only; nothing is logged.
+ * asked for again, once more if that fails; a failed tap also asks once. Another business frees the buttons at once
+ * and the old tap's end changes nothing. Kept in memory only; nothing is logged.
  */
 export function useActions(businessId: string | null, refreshKey: number | null): UseActions {
   const [shown, setShown] = useState<Shown | null>(null);
@@ -92,10 +96,13 @@ export function useActions(businessId: string | null, refreshKey: number | null)
   const [failed, setFailed] = useState<TapFailure | null>(null);
   const business = useRef(businessId);
   const seq = useRef(0);
-  const savingRef = useRef<string | null>(null);
+  /** The tap being saved for the business on screen; a change of business clears it. */
+  const active = useRef<number | null>(null);
+  const tapSeq = useRef(0);
   const shownRef = useRef<Shown | null>(null);
   // Kept for the async load and tap, which outlive a render.
   useEffect(() => {
+    if (business.current !== businessId) active.current = null;
     business.current = businessId;
     shownRef.current = shown;
   });
@@ -104,21 +111,26 @@ export function useActions(businessId: string | null, refreshKey: number | null)
     setPrevBusinessId(businessId);
     if (!businessId && shown) setShown(null);
     if (failed) setFailed(null);
+    if (saving) setSaving(null);
   }
 
-  /** Asks for the cards; true once a good answer is on screen. The names follow without being waited for. */
-  const load = useCallback(async (id: string): Promise<boolean> => {
+  /**
+   * Asks for the cards: 'shown' once a good answer is on screen, 'failed' when the request failed, 'stale' when a
+   * later request or another business came first. The names follow without being waited for.
+   */
+  const load = useCallback(async (id: string): Promise<'shown' | 'failed' | 'stale'> => {
     const mine = (seq.current += 1);
     const sentAt = Date.now();
     const today = istToday(sentAt);
     const next = await ask(id, today);
-    if (mine !== seq.current || business.current !== id || 'failed' in next) return false;
+    const stale = mine !== seq.current || business.current !== id;
+    if (stale || 'failed' in next) return stale ? 'stale' : 'failed';
     setShown({ businessId: id, actions: next.actions, largest: {}, today, sentAt });
     void namesOf(next.actions).then((largest) => {
       if (mine !== seq.current) return;
       setShown((s) => (s && s.sentAt === sentAt && s.businessId === id ? { ...s, largest } : s));
     });
-    return true;
+    return 'shown';
   }, []);
 
   useEffect(() => {
@@ -148,12 +160,15 @@ export function useActions(businessId: string | null, refreshKey: number | null)
   const tap = useCallback(
     async (id: string, kind: TapKind, reason?: DismissReason) => {
       const owner = business.current;
-      if (!owner || savingRef.current) return;
-      savingRef.current = id;
+      if (!owner || active.current !== null) return;
+      const token = (tapSeq.current += 1);
+      active.current = token;
+      // False once another business (or a later tap after it) took over: this tap's end then changes nothing.
+      const mine = () => active.current === token && business.current === owner;
       setSaving(id);
       setFailed(null);
-      const a = shownRef.current?.actions;
-      const type = a ? [...a.open, ...a.answered].find((x) => x.id === id)?.type : undefined;
+      // Reported only for a card that was open on screen before the tap.
+      const type = shownRef.current?.actions?.open.find((x) => x.id === id)?.type;
       const args = reason ? { p_action_id: id, p_tap: kind, p_reason: reason } : { p_action_id: id, p_tap: kind };
 
       let outcome: 'saved' | 'too_late' | 'changed' | 'failed' = 'failed';
@@ -175,8 +190,12 @@ export function useActions(businessId: string | null, refreshKey: number | null)
       }
 
       if (outcome === 'saved' && reason === 'figure_looks_wrong' && type) reportFigureLooksWrong(type);
-      if (outcome !== 'failed' && business.current === owner) await load(owner);
-      savingRef.current = null;
+      if (!mine()) return;
+      // The cards are asked for again after every tap; after a saved one whose reload failed, once more.
+      const reloaded = await load(owner);
+      if (reloaded === 'failed' && outcome !== 'failed' && mine()) await load(owner);
+      if (!mine()) return;
+      active.current = null;
       setSaving(null);
       setFailed(outcome === 'failed' ? { id, why: 'failed' } : outcome === 'too_late' ? { id, why: 'too_late' } : null);
     },
