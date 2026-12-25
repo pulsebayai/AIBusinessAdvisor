@@ -24,7 +24,7 @@ language sql stable security definer set jit = off set search_path = '' as $$
   select jsonb_build_object(
     'vital', v.vital, 'status', v.status, 'reason', v.reason, 'rating', v.rating, 'points', v.points, 'test', v.test,
     'comparison_basis', v.comparison_basis, 'figures', v.figures, 'as_of_date', v.as_of_date, 'source_as_of', v.source_as_of,
-    'method_version', v.method_version, 'rule', m.definition -> 'vitals' ->> p_vital::text, 'limits', m.definition -> 'limits',
+    'method_version', v.method_version, 'certification', v.certification, 'rule', m.definition -> 'vitals' ->> p_vital::text, 'limits', m.definition -> 'limits',
     'max_points', m.definition #> '{points,healthy}',
     'history', case when v.status = 'rated' then coalesce((
         select jsonb_agg(jsonb_build_object('date', s.as_of_date, 'value', s.value) order by s.as_of_date)
