@@ -18,6 +18,7 @@
 import type { Health } from '@aiba/shared';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { Platform } from 'react-native';
 
 import { HealthSection } from './HealthSection';
 import { whyText } from './healthText';
@@ -343,5 +344,22 @@ describe('cash short of bills (review): two amounts that read the same short for
     await render(<HealthSection health={withScore({ vitals: [cash, MARGIN_STEADY, COLL_WATCH, STOCK_OK] })} />);
     expect(within(tile('Cash')).getByText(SAME_SHORT)).toBeOnTheScreen();
     expect(label('Cash')).toContain(SAME_SHORT);
+  });
+});
+
+// ---------------------------------------------------------------- review fix I (PR-C, tester, 2026-12-25)
+
+describe('tile label on Android (review fix I)', () => {
+  // On the web the tile's name becomes its visible words in visible order (axe label-content-name-mismatch; proved by
+  // e2e/a11y-health.spec.ts). On Android the spoken label stays as it is: the exact rupee amount, in sentences.
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('keeps the exact rupee amount and the full sentences', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(<HealthSection health={FAIR} />);
+    expect(label('Cash')).toBe(`Cash: Act now. ₹47,73,350. From your books. ${CASH_ACT}`);
+    expect(label('Margin')).toBe(`Margin: Healthy. 9.2%. ${MARGIN_LINE}`);
   });
 });

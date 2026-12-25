@@ -91,6 +91,14 @@ test.describe('health section a11y', () => {
     await expect(section.getByRole('button', { name: 'How this is worked out', exact: true })).toBeVisible();
   });
 
+  test('AC-17 (review fix I): on the web a tile\'s name is its visible words, in order (voice control)', async ({ page }) => {
+    await open(page, vitalRows());
+    const cash =
+      'Cash Act now ₹47.7L From your books Your books show ₹47.7L. Supplier bills overdue or due in 7 days come to ₹53.7L after unmatched payments.';
+    await expect(page.getByRole('button', { name: /^Cash\b/ })).toHaveAttribute('aria-label', cash);
+    await expect(page.getByRole('button', { name: /^Margin\b/ })).toHaveAttribute('aria-label', 'Margin Healthy 9.2% Steady on the same time last year.');
+  });
+
   test('AC-17: "How this is worked out" is 44 px tall and opens from the keyboard', async ({ page }) => {
     await open(page, vitalRows());
     const how = page.getByRole('button', { name: 'How this is worked out', exact: true });
@@ -165,5 +173,51 @@ test.describe('vital page a11y (PR-C)', () => {
     await page.keyboard.press('Enter');
     await expect(yes).toBeChecked();
     expect(ctl.saveBodies).toHaveLength(1);
+  });
+
+  test('AC-17 (review fix H): the answers are one tab stop; arrow keys move focus without choosing or sending', async ({ page }) => {
+    const { ctl } = await routeVital(page);
+    await page.goto('/health/collections');
+    const group = page.getByRole('radiogroup');
+    const radios = ['Yes', 'Too harsh', 'Too soft'].map((name) => page.getByRole('radio', { name, exact: true }));
+    await expect(radios[0]).toBeVisible();
+    // The group's name is not a second copy of the question's text (label it by the heading, or not at all).
+    expect(await group.getAttribute('aria-label')).toBeNull();
+    const tabStops = () => group.evaluate((g) => Array.from(g.querySelectorAll<HTMLElement>('[role="radio"]')).filter((el) => el.tabIndex >= 0).length);
+    expect(await tabStops()).toBe(1);
+
+    await radios[0].focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(radios[1]).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(radios[2]).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(radios[1]).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(radios[0]).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(radios[1]).toBeFocused();
+    expect(await tabStops()).toBe(1);
+    for (const r of radios) await expect(r).not.toBeChecked();
+    expect(ctl.saveBodies).toEqual([]);
+
+    // Tab leaves the group from the focused answer; Shift+Tab comes back to one answer.
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('role') ?? null)).not.toBe('radio');
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('role') ?? null)).toBe('radio');
+    expect(ctl.saveBodies).toEqual([]);
+  });
+
+  test('AC-17 (review fix G): "Change" says whether it is open; the current type is pressed', async ({ page }) => {
+    await routeVital(page);
+    await page.goto('/health/collections');
+    const change = page.getByRole('button', { name: 'Change', exact: true });
+    await expect(change).toHaveAttribute('aria-expanded', 'false');
+    await change.click();
+    await expect(change).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('button', { name: 'Distributor', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Retailer', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: 'Both', exact: true })).toHaveAttribute('aria-pressed', 'false');
   });
 });

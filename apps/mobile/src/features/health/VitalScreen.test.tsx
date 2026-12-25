@@ -28,6 +28,20 @@
  * - the three feedback buttons have role radio and names "Yes", "Too harsh", "Too soft"; the stored answer is checked;
  * - the business type choices are pressable by their words; a choice is saved at once (no confirm step);
  * - after the 10-minute drop the page shows the load error, as the classic dashboard does.
+ * Agreed review fixes (PR-C, 2026-12-25; /describe "review fixes" below and the lines changed in AC-9):
+ * - A: `reload()` settles only with the load it started. Business type: after a good save the choices stay disabled
+ *   until the new answer arrives; saved but not reloaded → "Saved. We couldn't load the page again. Try again." with
+ *   "Try again"; a good change → "Changed." in a polite live region. Feedback after AIB71: the old choices stay
+ *   disabled until the new rating arrives; that load failing → "We couldn't load this rating. Try again." + Try again.
+ * - B: cash and margin start with their zero line ("Act now: zero or below. You: ₹30.0L." / "Act now: 0% or below.
+ *   You: 9.2%."), margin also without a comparison.
+ * - C: a save that ends after the rating shown has changed does not mark the new rating as answered.
+ * - D: "Act now: debtor days up more than 30%. You: up 8%." · "stock days up more than 40%" · cash "Act now: less than
+ *   ₹20.0L, the supplier bills overdue or due in 7 days after unmatched payments. You: ₹30.0L."
+ * - E: a "you" that reads as the limit even at one more decimal is "just over 25%" / "just under 25%"; equal is "25%".
+ * - F: a share whose total is 0 reads 0% (metrics.rate_vitals rates it 0), not left out.
+ * - G: the current business type is selected; "Change" is expanded or collapsed.
+ * - J: the margin line says "down" for a fall and "up" for a rise.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -297,8 +311,13 @@ describe('AC-9: a rated vital page', () => {
     expect(screen.getByText(CHANGE_IT)).toBeOnTheScreen();
     expect(screen.getByText('Watch: more than 25% overdue. You: 30%.')).toBeOnTheScreen();
     expect(limitLine('Act now', '50%', '30%')).toBe(true);
-    expect(limitLine('Act now', '30%', '8%')).toBe(true);
-    expect(limitLine('Watch', '15%', '8%')).toBe(true);
+    // Review fix D: the debtor-days lines name debtor days; Act now first per test
+    expect(limitLines()).toEqual([
+      'Act now: more than 50% overdue. You: 30%.',
+      'Watch: more than 25% overdue. You: 30%.',
+      'Act now: debtor days up more than 30%. You: up 8%.',
+      'Watch: debtor days up more than 15%. You: up 8%.',
+    ]);
     // History: two month-ends and today
     expect(screen.getByText(HISTORY_TITLE)).toBeOnTheScreen();
     expect(anyShown((s) => /\b52 days\b/.test(s))).toBe(true);
@@ -330,6 +349,10 @@ describe('AC-9: a rated vital page', () => {
     // Act now below 15,00,000 + 10,00,000 − 5,00,000 = ₹20.0L; Watch below 1.5 × 25,00,000 = ₹37.5L; you ₹30.0L
     expect(limitLine('Act now', '₹20.0L', '₹30.0L')).toBe(true);
     expect(limitLine('Watch', '₹37.5L', '₹30.0L')).toBe(true);
+    // Review fixes B and D: the zero line first, then the short-of-bills line in the agreed words
+    expect(limitLines()[0]).toBe('Act now: zero or below. You: ₹30.0L.');
+    expect(screen.getByText('Act now: less than ₹20.0L, the supplier bills overdue or due in 7 days after unmatched payments. You: ₹30.0L.')).toBeOnTheScreen();
+    expect(limitLines()).toHaveLength(3);
     expect(screen.getByText(NO_CASH_RANGE)).toBeOnTheScreen();
     expect(screen.queryByText(RANGE_INFO)).toBeNull();
   });
@@ -341,6 +364,10 @@ describe('AC-9: a rated vital page', () => {
     expect(screen.getByText('Down 0.8 points on the same time last year.')).toBeOnTheScreen();
     expect(limitLine('Act now', '1.5', '0.8')).toBe(true);
     expect(limitLine('Watch', '0.5', '0.8')).toBe(true);
+    // Review fix B: the zero line first, you = the margin; fix J: a fall says "down"
+    expect(limitLines()[0]).toBe('Act now: 0% or below. You: 9.2%.');
+    expect(limitLines()).toHaveLength(3);
+    expect(limitLines().slice(1).every((l) => l.includes('You: down 0.8'))).toBe(true);
     expect(anyShown((s) => /^Distributors: 3%? to 6 ?%/.test(s))).toBe(true);
     expect(screen.getByText(RANGE_INFO)).toBeOnTheScreen();
     expect(screen.queryByText(CASH_NOTE)).toBeNull();
@@ -357,6 +384,9 @@ describe('AC-9: a rated vital page', () => {
     expect(limitLine('Watch', '10%', '5%')).toBe(true);
     expect(limitLine('Act now', '40%')).toBe(true);
     expect(limitLine('Watch', '20%')).toBe(true);
+    // Review fix D: the stock-days lines name stock days; 72 vs 80 days is a fall of 10%
+    expect(screen.getByText('Act now: stock days up more than 40%. You: down 10%.')).toBeOnTheScreen();
+    expect(screen.getByText('Watch: stock days up more than 20%. You: down 10%.')).toBeOnTheScreen();
     expect(screen.getByText('Distributors: 22 to 62 days')).toBeOnTheScreen();
   });
 
@@ -806,5 +836,237 @@ describe('AC-19: no figure or rating in logs', () => {
     } finally {
       for (const s of spies) s.mockRestore();
     }
+  });
+});
+
+// ---------------------------------------------------------------- agreed review fixes (PR-C, tester, 2026-12-25)
+
+const SAVED_NOT_RELOADED = "Saved. We couldn't load the page again. Try again.";
+const CHANGED_TYPE = 'Changed.';
+/** Collections at Act now: 60,00,000 / 1,00,00,000 = 60% overdue (> 50). */
+const COLL_ACT_NOW: Row = {
+  rating: 'act_now', points: 5,
+  figures: { debtor_days: f(65, 60, 'prev_3m'), overdue_receivables: f(6000000), receivables_ageing: f(10000000) },
+};
+/** Collections with `overdue` of 1,00,00,000 open; 65 vs 60 days = +8.3% (≤ 15). */
+const collWith = (overdue: number, rating: string, test: string, ageing = 10000000): Row => ({
+  rating, points: PTS[rating], test,
+  figures: { debtor_days: f(65, 60, 'prev_3m'), overdue_receivables: f(overdue), receivables_ageing: f(ageing) },
+});
+/** The node or one of its parents announces changes politely. */
+function politeAround(node: unknown): boolean {
+  let n = node as { props?: Record<string, unknown>; parent?: unknown } | null;
+  while (n) {
+    const live = n.props?.['aria-live'] ?? n.props?.accessibilityLiveRegion;
+    if (live === 'polite') return true;
+    n = (n.parent ?? null) as typeof n;
+  }
+  return false;
+}
+const radio = (name: string) => screen.getByRole('radio', { name });
+
+describe('review fix B: the zero lines', () => {
+  it('cash with nothing due: only the zero line', async () => {
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, {
+      rating: 'healthy', points: 25, test: 'none',
+      figures: { cash_bank_balance: f(3000000), payables_overdue: f(0), payables_due_7d: f(0), payables_unmatched: f(0), supplier_checks: { pct_untracked_suppliers: 0, pct_without_due_date: 0 } },
+    })));
+    await open('cash');
+    expect(limitLines()).toEqual(['Act now: zero or below. You: ₹30.0L.']);
+  });
+
+  it('margin at zero or below without a comparison: the zero line only', async () => {
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, {
+      rating: 'act_now', points: 5, test: 'no_margin', comparison_basis: 'none', figures: { gross_margin_pct_90d: f(-1, null, 'none') },
+    })));
+    await open('margin');
+    expect(screen.getByText('5 of 25 points')).toBeOnTheScreen();
+    expect(limitLines()).toHaveLength(1);
+    expect(limitLine('Act now', '0% or below', 'You: ')).toBe(true);
+  });
+});
+
+describe('review fix J: the margin line says "down" for a fall and "up" for a rise', () => {
+  it('9.2% against 9.0% is a rise of 0.2 points: "up", never "down"', async () => {
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, {
+      rating: 'healthy', points: 25, test: 'none', figures: { gross_margin_pct_90d: f(9.2, 9.0, 'last_year') },
+    })));
+    await open('margin');
+    const lines = limitLines().filter((l) => !l.includes('0% or below'));
+    expect(lines).toHaveLength(2);
+    for (const l of lines) {
+      expect(l).toContain('You: up 0.2');
+      expect(l).not.toContain('down 0.2');
+    }
+  });
+
+  it('9.2% against 10.0% is a fall of 0.8 points: "down", never "up"', async () => {
+    await open('margin');
+    const lines = limitLines().filter((l) => !l.includes('0% or below'));
+    expect(lines).toHaveLength(2);
+    for (const l of lines) {
+      expect(l).toContain('You: down 0.8');
+      expect(l).not.toContain('up 0.8');
+    }
+  });
+});
+
+describe('review fix E: "just over" / "just under" a limit', () => {
+  it.each<[string, number, string, string, string]>([
+    // 25,00,400 / 1,00,00,000 = 25.004%: "25.0" at one more decimal is still the limit
+    ['25.004%', 2500400, 'watch', 'overdue_share', 'Watch: more than 25% overdue. You: just over 25%.'],
+    // 24,99,600 / 1,00,00,000 = 24.996%
+    ['24.996%', 2499600, 'healthy', 'none', 'Watch: more than 25% overdue. You: just under 25%.'],
+    // exactly 25%: equal stays "25%"
+    ['25%', 2500000, 'healthy', 'none', 'Watch: more than 25% overdue. You: 25%.'],
+    // 25.3%: one more decimal tells it from the limit
+    ['25.3%', 2530000, 'watch', 'overdue_share', 'Watch: more than 25% overdue. You: 25.3%.'],
+  ])('%s overdue: the Watch line is right (overdue %d)', async (_n, overdue, rating, test, line) => {
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, collWith(overdue, rating, test))));
+    await open('collections');
+    expect(screen.getByText(line)).toBeOnTheScreen();
+    expect(anyShown((s) => /\d\.\d0%|25\.00/.test(s))).toBe(false);
+  });
+
+  it('far from a limit nothing is added: 25.004% against 50% reads 25%', async () => {
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, collWith(2500400, 'watch', 'overdue_share'))));
+    await open('collections');
+    expect(screen.getByText('Act now: more than 50% overdue. You: 25%.')).toBeOnTheScreen();
+  });
+});
+
+describe('review fix F: a share whose total is 0 reads 0%, as the server rates it', () => {
+  it('collections with no open customer bills: the overdue lines say 0%', async () => {
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, collWith(0, 'healthy', 'none', 0))));
+    await open('collections');
+    expect(screen.getByText('Act now: more than 50% overdue. You: 0%.')).toBeOnTheScreen();
+    expect(screen.getByText('Watch: more than 25% overdue. You: 0%.')).toBeOnTheScreen();
+    expect(limitLines()).toHaveLength(4);
+  });
+
+  it('stock with no stock value: the unsold lines say 0%', async () => {
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, {
+      figures: { stock_days: f(72, 80, 'prev_3m'), stock_unsold_90d: f(0), stock_value: f(0) },
+    })));
+    await open('stock');
+    expect(limitLine('Act now', '25%', 'You: 0%.')).toBe(true);
+    expect(limitLine('Watch', '10%', 'You: 0%.')).toBe(true);
+    expect(limitLines()).toHaveLength(4);
+  });
+});
+
+describe('review fixes A and C: feedback while the rating changes', () => {
+  it('A: after AIB71 the old choices stay disabled until the new rating has arrived', async () => {
+    await open('collections');
+    saveAnswer = answer(aib71());
+    let release!: () => void;
+    detailAnswer = ({ p_vital }) => new Promise((resolve) => { release = () => resolve(ok(detail(p_vital, COLL_ACT_NOW))); });
+    await fireEvent.press(radio('Too harsh'));
+    await settle();
+    expect(callsTo('health_detail')).toHaveLength(2);
+    expect(screen.getByText('15 of 25 points')).toBeOnTheScreen(); // the old rating, still waiting
+    for (const name of ANSWERS) expect(radio(name)).toBeDisabled();
+    await fireEvent.press(radio('Yes'));
+    await settle();
+    expect(callsTo('save_health_feedback')).toHaveLength(1);
+    await act(async () => release());
+    await settle();
+    expect(screen.getByText('5 of 25 points')).toBeOnTheScreen();
+    expect(screen.getByText(CHANGED)).toBeOnTheScreen();
+    for (const name of ANSWERS) expect(radio(name)).toBeEnabled();
+  });
+
+  it('A: after AIB71 the new rating fails to load: "We couldn\'t load this rating. Try again."; Try again loads it', async () => {
+    await open('collections');
+    saveAnswer = answer(aib71());
+    detailAnswer = () => Promise.resolve(serverError());
+    await fireEvent.press(radio('Too harsh'));
+    await settle();
+    expect(screen.getByText(ERROR)).toBeOnTheScreen();
+    expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+    expect(screen.queryByText(THANKS)).toBeNull();
+    for (const name of ANSWERS) expect(radio(name)).toBeDisabled();
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, COLL_ACT_NOW)));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(callsTo('health_detail')).toHaveLength(3);
+    expect(screen.getByText('5 of 25 points')).toBeOnTheScreen();
+    expect(screen.queryByText(ERROR)).toBeNull();
+    for (const name of ANSWERS) expect(radio(name)).toBeEnabled();
+    expect(callsTo('save_health_feedback')).toHaveLength(1);
+  });
+
+  it('C: a save that finishes after the rating shown has changed does not mark the new rating as answered', async () => {
+    let release!: () => void;
+    saveAnswer = () => new Promise((resolve) => { release = () => resolve(ok(null)); });
+    await open('collections');
+    await fireEvent.press(radio('Yes'));
+    await settle();
+    expect(callsTo('save_health_feedback')).toHaveLength(1);
+    // Meanwhile a refresh on return to the app brings a new rating, no answer stored. The clock moves 2 minutes with no
+    // timer fired (as in the background), so the save's own 10 s limit has not run out.
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital, { ...COLL_ACT_NOW, answer: null })));
+    await setAppState('background');
+    jest.setSystemTime(NOW.getTime() + 2 * 60_000);
+    await setAppState('active');
+    await settle();
+    expect(callsTo('health_detail')).toHaveLength(2);
+    expect(screen.getByText('5 of 25 points')).toBeOnTheScreen();
+    await act(async () => release());
+    await settle();
+    expect(screen.queryByText(SAVE_FAILED)).toBeNull(); // the save itself went through
+    for (const name of ANSWERS) expect(radio(name)).not.toBeChecked();
+    expect(screen.queryByText(THANKS)).toBeNull();
+  });
+});
+
+describe('review fixes A and G: business type', () => {
+  it('G: the current type is selected, and "Change" says whether the choices are open', async () => {
+    await open('collections');
+    expect(screen.getByRole('button', { name: 'Change' })).toBeCollapsed();
+    await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: 'Change' })).toBeExpanded();
+    expect(screen.getByRole('button', { name: 'Distributor' })).toBeSelected();
+    expect(screen.getByRole('button', { name: 'Retailer' })).not.toBeSelected();
+    expect(screen.getByRole('button', { name: 'Both' })).not.toBeSelected();
+  });
+
+  it('A: after a good save the choices stay disabled until the new answer arrives; then "Changed." politely', async () => {
+    await open('collections');
+    let release!: () => void;
+    detailAnswer = ({ p_vital }) => new Promise((resolve) => { release = () => resolve(ok(detail(p_vital))); });
+    await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Retailer' }));
+    await settle();
+    expect(callsTo('set_business_type')).toHaveLength(1);
+    expect(callsTo('health_detail')).toHaveLength(2);
+    for (const name of ['Distributor', 'Retailer', 'Both']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(screen.getByText('Distributors: 38 to 53 days')).toBeOnTheScreen();
+    expect(screen.queryByText(CHANGED_TYPE)).toBeNull();
+    await act(async () => release());
+    await settle();
+    expect(anyShown((s) => /retailer/i.test(s) && /\b0 to 9 days\b/.test(s))).toBe(true);
+    const changed = screen.getByText(CHANGED_TYPE);
+    expect(politeAround(changed)).toBe(true);
+    expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+  });
+
+  it('A: saved, but the page could not load again: says so, and Try again loads it', async () => {
+    await open('collections');
+    detailAnswer = () => Promise.resolve(serverError());
+    await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Retailer' }));
+    await settle();
+    expect(callsTo('set_business_type')).toHaveLength(1);
+    expect(screen.getByText(SAVED_NOT_RELOADED)).toBeOnTheScreen();
+    expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+    expect(screen.queryByText(CHANGED_TYPE)).toBeNull();
+    detailAnswer = ({ p_vital }) => Promise.resolve(ok(detail(p_vital)));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(callsTo('health_detail')).toHaveLength(3);
+    expect(callsTo('set_business_type')).toHaveLength(1);
+    expect(anyShown((s) => /retailer/i.test(s) && /\b0 to 9 days\b/.test(s))).toBe(true);
+    expect(screen.queryByText(SAVED_NOT_RELOADED)).toBeNull();
   });
 });

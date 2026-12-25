@@ -10,11 +10,14 @@
  *     mayChangeType; rule }.
  *   Not rated: limits, history empty, range, answer, asOf null, rule '' whatever the server sent (AC-10).
  *   Limit = { rating: 'act_now'|'watch'; test; limit; you }, Act now first, numbers from the answer's `limits`:
- *     Cash: short_of_bills (overdue + due in 7 days − unmatched), close_to_bills (cash_watch_ratio × (overdue + due
- *     in 7 days)); you = cash; a limit at or below 0 is left out. Margin: margin_down twice (act, watch points); you =
- *     fall in points (negative = risen); none without a comparison. Collections: overdue_share twice, then
- *     debtor_days_up twice; Stock: unsold_share, stock_days_up; you = percent. The "up" ones only with a comparison
- *     above 0; the share ones only with a total above 0.
+ *     Cash: no_cash first (limit 0, always there for a rated cash), then short_of_bills (overdue + due in 7 days −
+ *     unmatched), close_to_bills (cash_watch_ratio × (overdue + due in 7 days)); you = cash; those two are left out at
+ *     or below 0. Margin: no_margin first (limit 0, you = the margin %, also without a comparison), then margin_down
+ *     twice (act, watch points); you = fall in points (negative = risen); no margin_down without a comparison.
+ *     Collections: overdue_share twice, then debtor_days_up twice; Stock: unsold_share, stock_days_up; you = percent.
+ *     The "up" ones only with a comparison above 0. A share whose total is 0 is 0%, as metrics.rate_vitals rates it
+ *     (supabase/migrations/20261225000600_health_rules.sql: `case when total = 0 then part * 0`).
+ *   (B and F of the agreed PR-C review fixes, 2026-12-25.)
  *   history: malformed or null values left out, sorted by date.
  * Limits of method 1 are packages/metrics/r1-health.yaml's; every expected number is worked out by hand beside it.
  * Choices where the plan is silent (tester, 2026-12-25):
@@ -154,7 +157,11 @@ describe('toVitalDetail: a rated vital (AC-9)', () => {
     expect(d!.provisional).toBe(true);
     expect(d!.asOf).toBe(D);
     // Act now: 15,00,000 + 10,00,000 − 5,00,000 = 20,00,000 · Watch: 1.5 × (15,00,000 + 10,00,000) = 37,50,000 · you = cash
-    expectLimits(d!.limits, [['act_now', 'short_of_bills', 2000000, 3000000], ['watch', 'close_to_bills', 3750000, 3000000]]);
+    expectLimits(d!.limits, [
+      ['act_now', 'no_cash', 0, 3000000],
+      ['act_now', 'short_of_bills', 2000000, 3000000],
+      ['watch', 'close_to_bills', 3750000, 3000000],
+    ]);
     expect(d!.history).toEqual(HISTORY);
     expect(d!.range).toBeNull();
     expect(d!.answer).toBeNull();
@@ -163,13 +170,13 @@ describe('toVitalDetail: a rated vital (AC-9)', () => {
     expect(d!.rule).toBe('The cash rule as the accountant reviews it.');
   });
 
-  it('margin Watch: limits 1.5 and 0.5 points, you = the fall, 0.8', () => {
+  it('margin Watch: zero first (you = 9.2%), then limits 1.5 and 0.5 points, you = the fall, 0.8', () => {
     const json = MARGIN_WATCH();
     const d = one(json, 'margin');
     expect(d!.vital).toEqual(todayVital(json));
     expect(d!.vital.figure).toEqual({ kind: 'percent', value: 9.2 });
     expect(d!.vital.why.code).toBe('margin_down');
-    expectLimits(d!.limits, [['act_now', 'margin_down', 1.5, 0.8], ['watch', 'margin_down', 0.5, 0.8]]);
+    expectLimits(d!.limits, [['act_now', 'no_margin', 0, 9.2], ['act_now', 'margin_down', 1.5, 0.8], ['watch', 'margin_down', 0.5, 0.8]]);
     expect(d!.range).toEqual({
       low: 3, high: 6, unit: 'percent', confidence: 'likely', source: RANGES.margin.source,
       sourcePeriod: 'FY2019, FY2024 to FY2026', basisNote: RANGES.margin.basis_note,
@@ -236,8 +243,8 @@ describe('toVitalDetail: limits are read from the answer, never from constants',
   it('other numbers in `limits` move every line', () => {
     const limits = { ...LIMITS, cash_watch_ratio: 2, margin_act_points: 2.5, margin_watch_points: 1, overdue_act_pct: 60, overdue_watch_pct: 35, debtor_days_act_pct: 40, debtor_days_watch_pct: 20, unsold_act_pct: 30, unsold_watch_pct: 15, stock_days_act_pct: 50, stock_days_watch_pct: 25 };
     // 2 × 25,00,000 = 50,00,000
-    expectLimits(one({ ...CASH_WATCH(), limits }, 'cash')!.limits, [['act_now', 'short_of_bills', 2000000, 3000000], ['watch', 'close_to_bills', 5000000, 3000000]]);
-    expectLimits(one({ ...MARGIN_WATCH(), limits }, 'margin')!.limits, [['act_now', 'margin_down', 2.5, 0.8], ['watch', 'margin_down', 1, 0.8]]);
+    expectLimits(one({ ...CASH_WATCH(), limits }, 'cash')!.limits, [['act_now', 'no_cash', 0, 3000000], ['act_now', 'short_of_bills', 2000000, 3000000], ['watch', 'close_to_bills', 5000000, 3000000]]);
+    expectLimits(one({ ...MARGIN_WATCH(), limits }, 'margin')!.limits, [['act_now', 'no_margin', 0, 9.2], ['act_now', 'margin_down', 2.5, 0.8], ['watch', 'margin_down', 1, 0.8]]);
     expect(one({ ...COLL_WATCH(), limits }, 'collections')!.limits.map((l) => l.limit)).toEqual([60, 35, 40, 20]);
     expect(one({ ...STOCK_OK(), limits }, 'stock')!.limits.map((l) => l.limit)).toEqual([30, 15, 50, 25]);
   });
@@ -257,28 +264,36 @@ describe('toVitalDetail: limits are read from the answer, never from constants',
 // ------------------------------------------------------------------------------------------- boundaries
 
 describe('toVitalDetail: boundaries', () => {
-  it('cash: a limit at or below 0 is left out', () => {
-    // nothing due: 0 and 1.5 × 0 = 0 → no line
-    expect(one(detail('cash', 'healthy', 'none', CASH(3000000, 0, 0, 0), 'none'), 'cash')!.limits).toEqual([]);
+  it('cash: a bills limit at or below 0 is left out; the zero line always stays, first', () => {
+    // nothing due: 0 and 1.5 × 0 = 0 → only the zero line
+    expectLimits(one(detail('cash', 'healthy', 'none', CASH(3000000, 0, 0, 0), 'none'), 'cash')!.limits, [['act_now', 'no_cash', 0, 3000000]]);
     // 2,00,000 + 0 − 5,00,000 = −3,00,000 (left out) · 1.5 × 2,00,000 = 3,00,000
-    expectLimits(one(detail('cash', 'healthy', 'none', CASH(3000000, 200000, 0, 500000), 'none'), 'cash')!.limits, [['watch', 'close_to_bills', 300000, 3000000]]);
+    expectLimits(one(detail('cash', 'healthy', 'none', CASH(3000000, 200000, 0, 500000), 'none'), 'cash')!.limits, [['act_now', 'no_cash', 0, 3000000], ['watch', 'close_to_bills', 300000, 3000000]]);
     // 5,00,000 + 0 − 5,00,000 = exactly 0 (left out) · 1.5 × 5,00,000 = 7,50,000
-    expectLimits(one(detail('cash', 'healthy', 'none', CASH(3000000, 500000, 0, 500000), 'none'), 'cash')!.limits, [['watch', 'close_to_bills', 750000, 3000000]]);
+    expectLimits(one(detail('cash', 'healthy', 'none', CASH(3000000, 500000, 0, 500000), 'none'), 'cash')!.limits, [['act_now', 'no_cash', 0, 3000000], ['watch', 'close_to_bills', 750000, 3000000]]);
   });
 
   it('cash at Act now: you = the cash, below the Act now limit', () => {
     // 10,00,000 < 15,00,000 + 10,00,000 − 5,00,000 = 20,00,000
     const d = one(detail('cash', 'act_now', 'short_of_bills', CASH(1000000, 1500000, 1000000, 500000), 'none'), 'cash');
     expect(d!.vital.why).toEqual({ code: 'short_of_bills', cash: 1000000, due: 2000000 });
-    expectLimits(d!.limits, [['act_now', 'short_of_bills', 2000000, 1000000], ['watch', 'close_to_bills', 3750000, 1000000]]);
+    expectLimits(d!.limits, [['act_now', 'no_cash', 0, 1000000], ['act_now', 'short_of_bills', 2000000, 1000000], ['watch', 'close_to_bills', 3750000, 1000000]]);
   });
 
-  it('margin: risen gives a negative fall; no comparison gives no line', () => {
+  it('cash at zero or below (no_cash): the zero line carries the cash, also when negative', () => {
+    // −50,000 ≤ 0 → Act now, no_cash
+    const d = one(detail('cash', 'act_now', 'no_cash', CASH(-50000, 1500000, 1000000, 500000), 'none'), 'cash');
+    expect(d!.vital.why).toEqual({ code: 'no_cash' });
+    expectLimits(d!.limits, [['act_now', 'no_cash', 0, -50000], ['act_now', 'short_of_bills', 2000000, -50000], ['watch', 'close_to_bills', 3750000, -50000]]);
+  });
+
+  it('margin: risen gives a negative fall; no comparison gives the zero line only', () => {
     // 9.2 vs 9.0: fell −0.2
-    expectLimits(one(detail('margin', 'healthy', 'none', MARGIN(9.2, 9.0, 'last_year'), 'last_year'), 'margin')!.limits, [['act_now', 'margin_down', 1.5, -0.2], ['watch', 'margin_down', 0.5, -0.2]]);
+    expectLimits(one(detail('margin', 'healthy', 'none', MARGIN(9.2, 9.0, 'last_year'), 'last_year'), 'margin')!.limits, [['act_now', 'no_margin', 0, 9.2], ['act_now', 'margin_down', 1.5, -0.2], ['watch', 'margin_down', 0.5, -0.2]]);
     // exactly on the Watch limit: 10.0 − 9.5 = 0.5
-    expectLimits(one(detail('margin', 'healthy', 'none', MARGIN(9.5, 10.0, 'prev_3m'), 'prev_3m'), 'margin')!.limits, [['act_now', 'margin_down', 1.5, 0.5], ['watch', 'margin_down', 0.5, 0.5]]);
-    expect(one(detail('margin', 'act_now', 'no_margin', MARGIN(-1, null, 'none'), 'none'), 'margin')!.limits).toEqual([]);
+    expectLimits(one(detail('margin', 'healthy', 'none', MARGIN(9.5, 10.0, 'prev_3m'), 'prev_3m'), 'margin')!.limits, [['act_now', 'no_margin', 0, 9.5], ['act_now', 'margin_down', 1.5, 0.5], ['watch', 'margin_down', 0.5, 0.5]]);
+    // −1% ≤ 0 → Act now without a comparison: the zero line, you = the margin
+    expectLimits(one(detail('margin', 'act_now', 'no_margin', MARGIN(-1, null, 'none'), 'none'), 'margin')!.limits, [['act_now', 'no_margin', 0, -1]]);
   });
 
   it('comparison missing: the "up" lines are left out, the share lines stay', () => {
@@ -295,13 +310,21 @@ describe('toVitalDetail: boundaries', () => {
     expect(d!.limits.map((l) => l.test)).toEqual(['overdue_share', 'overdue_share']);
   });
 
-  it('a total of 0: no share lines, the "up" lines stay', () => {
-    // no open customer bills: 0 of 0 · 45 vs 50 days = −10%
+  it('a total of 0: the share is 0%, as metrics.rate_vitals rates it; the "up" lines stay', () => {
+    // no open customer bills: 0 of 0 → 0% · 45 vs 50 days = −10%
     const coll = one(detail('collections', 'healthy', 'none', COLL(45, 50, 'last_year', 0, 0), 'last_year'), 'collections');
-    expectLimits(coll!.limits, [['act_now', 'debtor_days_up', 30, -10], ['watch', 'debtor_days_up', 15, -10]]);
-    // no stock value · 60 vs 50 days = +20%, exactly on the Watch limit (Healthy)
+    expectLimits(coll!.limits, [['act_now', 'overdue_share', 50, 0], ['watch', 'overdue_share', 25, 0], ['act_now', 'debtor_days_up', 30, -10], ['watch', 'debtor_days_up', 15, -10]]);
+    // no stock value → 0% · 60 vs 50 days = +20%, exactly on the Watch limit (Healthy)
     const stock = one(detail('stock', 'healthy', 'none', STOCK(60, 50, 'prev_3m', 0, 0), 'prev_3m'), 'stock');
-    expectLimits(stock!.limits, [['act_now', 'stock_days_up', 40, 20], ['watch', 'stock_days_up', 20, 20]]);
+    expectLimits(stock!.limits, [['act_now', 'unsold_share', 25, 0], ['watch', 'unsold_share', 10, 0], ['act_now', 'stock_days_up', 40, 20], ['watch', 'stock_days_up', 20, 20]]);
+  });
+
+  it('a total of 0 with a part above 0 is still 0% (the server multiplies the part by 0)', () => {
+    // 30,00,000 overdue of an ageing total of 0 → overdue_pct = 30,00,000 × 0 = 0 (Healthy)
+    const coll = one(detail('collections', 'healthy', 'none', COLL(45, 50, 'last_year', 3000000, 0), 'last_year'), 'collections');
+    expectLimits(coll!.limits, [['act_now', 'overdue_share', 50, 0], ['watch', 'overdue_share', 25, 0], ['act_now', 'debtor_days_up', 30, -10], ['watch', 'debtor_days_up', 15, -10]]);
+    const stock = one(detail('stock', 'healthy', 'none', STOCK(60, 50, 'prev_3m', 500000, 0), 'prev_3m'), 'stock');
+    expectLimits(stock!.limits, [['act_now', 'unsold_share', 25, 0], ['watch', 'unsold_share', 10, 0], ['act_now', 'stock_days_up', 40, 20], ['watch', 'stock_days_up', 20, 20]]);
   });
 
   it('a share exactly on its limit gives you = the limit', () => {
@@ -345,7 +368,7 @@ describe('toVitalDetail: null', () => {
     ['main figure missing', { figures: { overdue_receivables: f(3000000), receivables_ageing: f(10000000) } }],
     ['main figure value null', { figures: COLL(null as unknown as number, 60, 'prev_3m', 3000000, 10000000) }],
     ['as_of_date missing', { as_of_date: null }],
-    ['the overdue share cannot be worked out', { figures: COLL(65, 60, 'prev_3m', 3000000, 0) }],
+    ['rated Watch for an overdue share whose total is 0 (the server rates that 0%)', { figures: COLL(65, 60, 'prev_3m', 3000000, 0) }],
     ['max_points not a number', { max_points: null }],
     ['business_type unknown', { business_type: 'wholesaler' }],
     ['may_change_type not a boolean', { may_change_type: 'true' }],
