@@ -117,6 +117,25 @@ function toFigure(rows: DashboardRow[]): Figure {
   return { status: 'ok', value: row.value, comparison };
 }
 
+/** Six groups and their total are each rounded to paise, so they may differ by a few paise. */
+const ROUNDING = 0.05;
+
+const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5));
+
+/** The last six months up to the Tally date's, oldest first. A month given twice is dropped. */
+function toMonths(rows: DashboardRow[], lastMonth: string): Dashboard['months'] {
+  const given = rows.filter((r) => r.part === 'month');
+  return given
+    .flatMap(({ item, value }) => {
+      const label = MONTHS[Number(/^\d{4}-(\d{2})$/.exec(item)?.[1]) - 1];
+      const age = monthNumber(lastMonth) - monthNumber(item);
+      const isOnly = given.filter((r) => r.item === item).length === 1;
+      if (!label || !isNumber(value) || !isOnly || age < 0 || age > 5) return [];
+      return [{ month: item, label, value, soFar: age === 0 }];
+    })
+    .sort((a, b) => a.month.localeCompare(b.month));
+}
+
 /** Null without rows: the caller is not an owner or accountant of the business. */
 export function toDashboard(rows: DashboardRow[]): Dashboard | null {
   if (rows.length === 0) return null;
@@ -127,24 +146,20 @@ export function toDashboard(rows: DashboardRow[]): Dashboard | null {
   const asOfDate =
     figureRows.find((r) => r.status === 'ok' && r.as_of_date !== null)?.as_of_date ?? null;
 
-  const months =
-    figures.net_sales_mtd.status === 'ok'
-      ? rows
-          .flatMap((r) => {
-            const label = MONTHS[Number(/^\d{4}-(\d{2})$/.exec(r.item)?.[1]) - 1];
-            if (r.part !== 'month' || !label || !isNumber(r.value)) return [];
-            return [{ month: r.item, label, value: r.value, soFar: r.item === asOfDate?.slice(0, 7) }];
-          })
-          .sort((a, b) => a.month.localeCompare(b.month))
-      : [];
+  const lastMonth = figures.net_sales_mtd.status === 'ok' ? asOfDate?.slice(0, 7) : undefined;
+  const months = lastMonth === undefined ? [] : toMonths(rows, lastMonth);
 
   // All six groups or none: a table with a group missing would not add up to its total.
   const groups = AGEING_GROUPS.flatMap((group) => {
     const found = rows.filter((r) => r.part === 'ageing' && r.item === group);
     return found.length === 1 && isNumber(found[0].value) ? [{ group, value: found[0].value }] : [];
   });
-  const ageing =
-    figures.receivables_ageing.status === 'ok' && groups.length === AGEING_GROUPS.length ? groups : [];
+  const total = figures.receivables_ageing;
+  const addsUp =
+    total.status === 'ok' &&
+    groups.length === AGEING_GROUPS.length &&
+    Math.abs(groups.reduce((sum, g) => sum + g.value, 0) - total.value) < ROUNDING;
+  const ageing = addsUp ? groups : [];
 
   const texts = new Set(DASHBOARD_CODES.map((c) => (figures[c].status === 'hidden' ? figures[c].text : null)));
   const [only] = texts;
