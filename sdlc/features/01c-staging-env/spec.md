@@ -30,6 +30,11 @@ Intent: ./intent.md · Status: approved (Raja, 2026-12-25, default recommendatio
 - **AC-16** It refuses prod on a marked database and staging on an unmarked one, and refuses if the marker cannot be read. It then classifies the project read-only with `scripts/release/project-kind.sql`: `fresh` (no tables outside Supabase's own schemas, none of our schemas, no accounts, storage buckets or scheduled jobs) or `advisor` (all four of our schemas, no other tables) go on; anything else, or an unreadable answer, is refused before the dry run. `mark-staging.sql` holds the same query.
 - **AC-17** It shows the dry run, applies only after the exact words `apply to <target>`, passes `--skip-vault`, then checks that every migration file is in the target's history. No output contains the URL or password, including child-process output. It says "nothing was applied" only on refusals and cancellations before the push.
 
+### Production with the sample company first (Raja, 2026-12-25)
+Raja: "let us get the setup going with nexa in production. once first setup is verified, we can take this production." (AC-18 to AC-21 are the app releases, in the January pull request.)
+- **AC-22** `tally-reader-prod.sql` accepts one company that is also on dev's list, only when it is named a second time as the sample and is on dev's list already; every other dev company is still refused. `tally-reader.sql` can be run again for a company already on its own list, and still refuses any other company of the production list.
+- **AC-23** `setup-production-sample.sql` creates the first business of a production database, marked as sample, with owner, link and the consent version `sample-setup-1`. It refuses as soon as any business exists, so it can never mark or stand beside a real company.
+
 ## Test strategy
 - pgTAP `08_release_scripts_test.sql` (local only; hosted skips all): the four scripts are read verbatim from `stub_admin.reader_script`. Reader scripts run in rolled-back remote transactions of the stub admin (readers exercised with `set role`, never a login); `mark-staging.sql` and `project-kind.sql` run on the stub (refused with its Tally tables, accepted once emptied in a rolled-back transaction) and on the advisor DB (refused, `advisor`); `link-business.sql` runs on the advisor DB inside the test transaction. The AC-3 "changes nothing" probe runs the production script verbatim and cleans up with its down script.
 - Jest: guards through their exported functions and CLIs (synthetic refs, run-time passwords); `staging-marker` and `migrate` through `tests/scripts/helpers/run-with-exec.mjs` (fake `exec`/`io` whose child output carries the URL and password); workflows by parsing YAML and evaluating `if:`/expressions per scenario.
@@ -44,5 +49,6 @@ preflight: staging + full and staging + deploy move from refused to allowed. wor
 Environments row staging: GitHub `staging`, EAS `preview`; decision rows D1–D3; Maestro to 01d.
 
 ## Risks
+- Nexa is read by dev and production alike. It is made-up data, so nothing real crosses; the rule "real data only in production" is unchanged.
 - Someone could mark an empty production project as staging. The production release then refuses it, so the mistake is visible before any data exists.
 - The connection string is visible in the local process list while the Supabase CLI runs. Accepted: Raja's own machine, short-lived.

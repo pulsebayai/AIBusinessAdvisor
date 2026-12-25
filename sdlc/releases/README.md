@@ -59,7 +59,15 @@ Production migrations are applied only by Raja, from a terminal, after the relea
 4. It refuses a database that carries the staging marker (and, with `--target staging`, one that does not), and any project that is neither new and empty nor an existing advisor database (for example the Tally sync DB).
 5. It shows the dry run (`supabase db push --dry-run --skip-vault`), applies only after you type exactly `apply to prod`, then checks that every migration file is in the production history. Output never shows the connection string or password. "Nothing was applied" is printed only for refusals and cancellations before the push; if the push fails, some migrations may have been applied: check the history before running again.
 6. Then run the prod smoke (above).
-Linking a real company: on the Tally sync DB, `scripts/source/tally-reader-prod.sql` (production reader `aiba_tally_reader_prod`, its own allow-list; refuses a company on dev's list, and dev's script refuses one on the production list; `tally-reader-prod.down.sql` removes it). In the production SQL editor, `scripts/admin/link-business.sql` with its six placeholders filled in a local copy that is never committed (business name, type, state, owner email, company id, consent version; refuses a `dev-` consent version or a name containing "sample").
+
+First setup with the sample company only (Raja, 2026-12-25). Order matters: the release refuses a project that already has accounts.
+1. Release the database (steps 1 to 5). Then set Data API → Exposed schemas to `metrics` only.
+2. Authentication → Users → Add user: your own email, confirmed automatically.
+3. On the Tally sync DB, run `scripts/source/tally-reader-prod.sql` with the sample company's id in both `__COMPANY_IDS__` and `__SAMPLE_COMPANY_ID__`, then set the new login's password in a query you do not save.
+4. In the production SQL editor, store the connection in Vault as `tally_source_dsn` (user `aiba_tally_reader_prod`), then run `scripts/admin/setup-production-sample.sql`. The first copy starts within 5 minutes.
+5. Check: prod smoke green, figures equal to dev's for the same Tally date, sign-in email arrives. Only then go on to a real company, and keep the sample's id in both places whenever the reader script is run again.
+
+Linking a real company (after the staging gate, see Stage 5b): on the Tally sync DB, `scripts/source/tally-reader-prod.sql` (production reader `aiba_tally_reader_prod`, its own allow-list; refuses a company on dev's list, and dev's script refuses one on the production list; `tally-reader-prod.down.sql` removes it). In the production SQL editor, `scripts/admin/link-business.sql` with its six placeholders filled in a local copy that is never committed (business name, type, state, owner email, company id, consent version; refuses a `dev-` consent version or a name containing "sample").
 
 ## Purge how-to
 Removes per-run e2e users (`e2e-<run>-…@….test`) from **dev** (and, inside `regression.yml` staging runs, from staging with `--target staging`, which also needs `E2E_TARGET=staging` and `SUPABASE_REF` and refuses outside GitHub Actions; never prod); the fixture users only with `--include-fixture`; a non-`.test` email is never touched.
