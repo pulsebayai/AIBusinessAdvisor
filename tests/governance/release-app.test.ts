@@ -77,6 +77,11 @@ describe('01c AC-20: release-app.yml', () => {
     const steps = job('web').steps ?? [];
     const build = at('web', /^npm run build:web$/);
     const publish = at('web', /publish-web\.mjs/);
+    // These two are not checked by the publish step: without them errors go unseen and owners cannot give consent.
+    const filled = at('web', /::error::\$name is not set/);
+    expect(filled).toBeGreaterThan(0);
+    expect(filled).toBeLessThan(build);
+    expect(steps[filled].env).toEqual({ SENTRY_DSN: '${{ vars.SENTRY_DSN }}', SUPPORT_CONTACT: '${{ vars.SUPPORT_CONTACT }}' });
     expect(publish).toBe(steps.length - 1);
     expect(build).toBeGreaterThan(0);
     expect(build).toBeLessThan(publish);
