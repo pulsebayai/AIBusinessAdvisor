@@ -36,7 +36,7 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 ## Steps
 - [x] 1. Shared logic (AC-3 to AC-8). Tests first; codes read from the merged migrations. Proof: `npx jest packages/shared tests/scripts/health-codes`.
 - [x] 2. Section and Today (AC-1, 2, 16, 17, 19). Tests first. Proof: jest on the feature and Today; every earlier Today test passes with only the two added names.
-- [ ] 3. Browser tests, all commands, reviewer, PR-A.
+- [x] 3. Browser tests, all commands, reviewer, PR-A.
 - [ ] 4. PR-B: tests first (AC-10, 13 to 15, 18), then the migration.
 - [ ] 5. PR-C: page, feedback, business type (AC-9 to AC-14, 17).
 - [ ] 6. Live on dev with the sample company; TalkBack check with Raja; then close 05.
@@ -105,3 +105,11 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - Produced: lint 0, typecheck 0, Jest 73 suites / 2,542 tests passed, build exit 0; 59 browser tests (health, checks, freshness) passed on the web build with stubbed answers and a made-up session, because this machine has no Docker
 - State: PASS locally; the real local stack runs first in CI
 - Next: orchestrator: PR, merge when green
+
+#### orchestrator · step 3 · 2026-12-25
+- Produced: PR 54 merged with every check green, and deployed to dev (run 51764449634)
+- Mistake: the green run was on a base three commits old. Main already had 04b's button on Today, so two tests failed on main (`TodayConnection.test.tsx` lists the exact requests; `a11y-health.spec.ts` counted one button). The app was not affected. Both repaired in PR 56
+- Rule from now on: merge current main into the branch, wait for green on that commit, then merge
+- 05a: full dev regression run 51760622286 green, including `tests/hosted/health.hosted.ts`
+- State: done
+- Next: tester and builder: PR-B (step 4), when the schema lock arrives
