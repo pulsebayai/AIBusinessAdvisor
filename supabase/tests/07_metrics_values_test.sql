@@ -20,7 +20,7 @@
 -- A missing function fails its own named assertions (errors are caught and shown as 'ERROR <sqlstate> <message>').
 -- Hosted dev (`app.test_target = 'hosted'`): the 7 structure checks run; everything that loads Company M skips.
 begin;
-select plan(62);
+select plan(66);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -66,7 +66,7 @@ select is(pg_temp.q($$select has_schema_privilege('metrics_job', 'metrics', 'CRE
 
 select pg_temp.hosted() as hosted \gset
 \if :hosted
-select skip('hosted: Company M is written rows (rolled back); only the structure checks run on hosted', 55);
+select skip('hosted: Company M is written rows (rolled back); only the structure checks run on hosted', 59);
 \else
 set local client_min_messages = warning;
 \ir fixtures/metrics/company-m.psql
@@ -588,13 +588,25 @@ select is((select format('scanned %s of 6 M2 functions; findings: %s',
   'no function in schema metrics computes a cost itself (in_v, inward or opening/closing values, value ÷ quantity): stock is valued only by item_valuation');
 
 -- ============================================================================================================
+-- 03c AC-9 (Company M variant opening_bills): a customer whose opening is two opening bills (allocations of kind
+-- opening, no voucher), one part paid by an Agst Ref in the 90-day window, one unpaid and overdue. calc_values at
+-- 30 Apr and 31 May equals M's answers with the variant's rows (overdue_receivables, receivables_ageing with buckets,
+-- days_to_pay, and the receivables and debtor_days the opening balance moves); every other answer as M. The loop
+-- below also checks calc_ledger, calc_bills and calc_stock for it. Red until M-03c-2 (kind opening, nullable voucher).
+-- ============================================================================================================
+select is(pg_temp.in_variant('opening_bills', format('select pg_temp.cmp(%L, %L, %L::date[], %L, %L)', 'v:opening_bills:values',
+            'calc_values', array['2026-04-30', '2026-05-31']::date[], 'all', 'opening_bills')), '',
+  '03c AC-9 variant opening_bills: calc_values equals M''s answers with the variant''s changes, at 2026-04-30 and 2026-05-31');
+
+-- ============================================================================================================
 -- Variants with changed answers: every function at the variant's dates, each variant in its own subtransaction
 -- ============================================================================================================
 select is(pg_temp.in_variant(v, format('select pg_temp.cmp(%L, %L, %L::date[], %L, %L)', 'v:' || v || ':' || f, 'calc_' || f,
             (select array_agg(distinct as_of_date) from pg_temp.company_m_variant_answer where variant = v), f, v)), '',
   format('AC-2 variant %s: calc_%s equals M''s answers with the variant''s changes, at %s', v, f,
          (select string_agg(distinct as_of_date::text, ', ') from pg_temp.company_m_variant_answer where variant = v)))
-  from unnest(array['no_cost_item', 'no_cost_item_sold', 'no_cost_item_received', 'negative_inward_value', 'stock_only_purchase', 'books_from_last_year', 'duplicate_pair'])
+  from unnest(array['no_cost_item', 'no_cost_item_sold', 'no_cost_item_received', 'negative_inward_value', 'stock_only_purchase', 'books_from_last_year', 'duplicate_pair',
+                    'opening_bills'])
        with ordinality vu(v, vo)
  cross join unnest(array['ledger', 'bills', 'stock']) with ordinality fu(f, fo)
  order by vo, fo;
