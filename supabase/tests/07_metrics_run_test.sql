@@ -10,7 +10,7 @@
 -- local cron tick cannot run meanwhile. Released at the end.
 -- Hosted dev (`app.test_target = 'hosted'`): the structure checks run; everything that writes skips.
 begin;
-select plan(38);
+select plan(43);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -37,13 +37,13 @@ select is((select string_agg(format('%s %s %s %s %s', p.proname, r.rolname, p.pr
             where p.pronamespace = 'metrics'::regnamespace and p.proname in ('refresh_link', 'run_refresh', 'maintain')),
   'maintain metrics_job t {"search_path=\"\""} postgres ; '
   || 'refresh_link metrics_job t {"search_path=\"\"",plan_cache_mode=force_custom_plan} none ; '
-  || 'run_refresh metrics_job t {"search_path=\"\""} postgres',
-  'refresh_link, run_refresh, maintain: definer, owned by metrics_job, empty search_path, custom plans; EXECUTE only for postgres on the two cron calls');
+  || 'run_refresh metrics_job t {"search_path=\"\"",lock_timeout=5s} postgres',
+  'refresh_link, run_refresh, maintain: definer, owned by metrics_job, empty search_path, custom plans, 5 s lock limit; EXECUTE only for postgres on the two cron calls');
 select is(has_schema_privilege('metrics_job', 'metrics', 'CREATE'), false, 'metrics_job has no CREATE on schema metrics after M4');
 
 select pg_temp.hosted() as hosted \gset
 \if :hosted
-select skip('hosted: no rows are written', 35);
+select skip('hosted: no rows are written', 40);
 \else
 
 -- ---- The run lock, held elsewhere (first: this session has not taken it yet) ----------------------------------------
@@ -188,8 +188,16 @@ begin drop trigger t07_plant on metrics.metric_snapshot; return 'removed'; end $
 
 select is(concat_ws(' ', pg_temp.plant($$update app.mapping_state set published_run_id = 4002 where link_id = '14a00000-0000-4000-8000-00000000004d';$$),
     pg_temp.refresh_m(), pg_temp.last_run(pg_temp.m()), pg_temp.rows_id(pg_temp.mb()) = (select v from kv where k = 'm0'),
-    pg_temp.unplant(), pg_temp.refresh_m()), 'planted superseded superseded t removed ok',
-  'AC-13: a mapping published during the calculation discards it: superseded, stored rows untouched, the next run succeeds');
+    pg_temp.unplant()), 'planted superseded superseded t removed',
+  'AC-13: a mapping published during the calculation discards it: superseded, stored rows untouched');
+update app.mapping_state set published_run_id = 4002 where link_id = pg_temp.m();
+select is(concat_ws(' ', pg_temp.refresh_m(), pg_temp.q('select is_current from metrics.current_run(pg_temp.mb())'),
+    pg_temp.q('select mapping_run_id from metrics.metric_run where link_id = pg_temp.m() order by id desc limit 1')), 'ok true 4002',
+  'AC-13: the next run uses the new mapping and is the current one');
+select is(concat_ws(' ', pg_temp.plant($$update app.replica_state set last_status = 'untrusted' where link_id = '14a00000-0000-4000-8000-00000000004d';$$),
+    pg_temp.refresh_m(), pg_temp.last_run(pg_temp.m()), pg_temp.rows_id(pg_temp.mb()) = (select v from kv where k = 'm0'),
+    pg_temp.q('select is_current from metrics.current_run(pg_temp.mb())'), pg_temp.unplant()), 'planted superseded superseded t true removed',
+  'Decision 2: a copy found untrusted during the calculation discards it, so no gate is stored as failed; the earlier run stays current');
 select is(concat_ws(' ', pg_temp.plant($$update app.mapping_state set mapped_as_of = '2026-06-01 00:00:00+05:30' where link_id = '14a00000-0000-4000-8000-00000000004d';$$),
     pg_temp.refresh_m(), pg_temp.plant($$update app.mapping_state set mapped_as_of = '2026-05-31 23:59:59+05:30' where link_id = '14a00000-0000-4000-8000-00000000004d';$$),
     pg_temp.refresh_m(), pg_temp.unplant()), 'planted superseded planted ok removed',
@@ -283,6 +291,34 @@ select set_config('aiba.metrics_run_budget_ms', '', true);
 select is(concat_ws(' ', pg_temp.q('select metrics.run_refresh()'),
     pg_temp.cur(2, 2)), 'ok true', 'the company left out is calculated by the next run');
 select matches(pg_get_functiondef('metrics.run_refresh()'::regprocedure), '30000', 'the default time limit is 30 seconds');
+
+-- Nobody starves: Z1-Z3 are due again before every run, and each run has time for one company.
+create function pg_temp.next_link(p_map bigint) returns text language sql volatile as $$
+  select concat_ws(' ', pg_temp.publish(p_map), pg_temp.q('select metrics.run_refresh()'),
+    pg_temp.q('select right(link_id::text, 1) from metrics.metric_run order by id desc limit 1')) $$;
+select is(pg_temp.in_variant($$update metrics.metric_run set started_at = started_at - make_interval(hours => case link_id when pg_temp.zl(1) then 9 when pg_temp.zl(2) then 8 else 7 end), finished_at = finished_at - interval '9 hours'
+        where link_id in (pg_temp.zl(1), pg_temp.zl(2), pg_temp.zl(3));
+      select set_config('aiba.metrics_run_budget_ms', '200', true), pg_temp.plant('perform pg_sleep(0.3);')$$,
+    $$select concat_ws(', ', pg_temp.next_link(4120), pg_temp.next_link(4121), pg_temp.next_link(4122))$$),
+  'published 3 partial 1, published 3 partial 2, published 3 partial 3', 'the companies left out go first in the next run, before one that is due again');
+
+-- Changes after the due list was read: during Z1's calculation Z2's consent is revoked and Z3's copy turns untrusted.
+select is(pg_temp.in_variant($$update metrics.metric_run set started_at = started_at - interval '9 hours', finished_at = finished_at - interval '9 hours' where link_id = pg_temp.zl(1);
+      select pg_temp.publish(4130), pg_temp.plant('update app.source_consent set revoked_at = now() where business_id = ''b4b00000-0000-4000-8000-000000000002'' and revoked_at is null;
+        update app.replica_state set last_status = ''untrusted'' where link_id = ''14b00000-0000-4000-8000-000000000003'';')$$,
+    $$select concat_ws(' ', pg_temp.q('select metrics.run_refresh()'),
+      pg_temp.q('select string_agg(right(link_id::text, 1) || status, '','') from metrics.metric_run where mapping_run_id = 4130'))$$),
+  'ok 1ok', 'consent, link and health are checked again just before each company');
+-- A purge holding the company's rows: its run row cannot be written within the lock limit.
+create function public.t07_lock() returns trigger language plpgsql as $$
+begin
+  if new.link_id = '14b00000-0000-4000-8000-000000000001' then raise exception using errcode = '55P03'; end if;
+  return new;
+end $$;
+select is(pg_temp.in_variant($$update metrics.metric_run set started_at = started_at - interval '9 hours', finished_at = finished_at - interval '9 hours' where link_id = pg_temp.zl(1);
+      select pg_temp.publish(4131); create trigger t07_lock before insert on metrics.metric_run for each row execute function public.t07_lock()$$,
+    $$select concat_ws(' ', pg_temp.q('select metrics.run_refresh()'), pg_temp.cur(1, 3))$$),
+  'ok false true true', 'a company locked by its purge is passed over; the others are calculated');
 
 -- A new definition nobody calculates: failed once, then waits, never a loop.
 insert into metrics.metric_definition (code, version, label, unit, definition, definition_sha, areas, gates)

@@ -1,24 +1,26 @@
 -- 04a plan step 10: large companies made of n copies of Company M's records (load company-m.psql first).
---   pg_temp.scale_company(<k>, <n>): business b4c0…0k, link 14c0…0k, n x M's ledgers, items, vouchers, lines, bills,
+--   pg_temp.scale_company(<k>, <n>): business b4c0…kk, link 14c0…kk (2 digits), n x M's ledgers, items, vouchers, lines, bills,
 --   allocations and movements. Every id is remapped per copy, dates stay. So each rupee total is n x M's hand-worked
 --   answer, which makes the speed test an accuracy test at volume too.
---   n = 480 gives 24,000 vouchers, the size of Nexa x20. The copy's Tally sync is an hour ago (run_refresh takes it);
---   its as-of date is therefore today, and M's own as-of date is reached through calc_values(link, '2026-05-31').
-create function pg_temp.scale_company(k int, n int) returns text language plpgsql as $f$
+--   n = 480 gives 24,000 vouchers, the size of Nexa x20. The as-of date is M's, 31 May 2026.
+--   p_years = 2 dates half of the copies a year earlier, so the books start in January 2025: every one of the 14 kept
+--   dates is inside them, and most have no covered year before them and need the 3 previous months too. That is close
+--   to the most dates one calculation can need. The totals are then not n x M's.
+create function pg_temp.scale_company(k int, n int, p_years int default 1) returns text language plpgsql as $f$
 declare
-  t text; v_b uuid := ('b4c00000-0000-4000-8000-00000000000' || k)::uuid; v_l uuid := ('14c00000-0000-4000-8000-00000000000' || k)::uuid;
+  t text; v_b uuid := ('b4c00000-0000-4000-8000-0000000000' || lpad(k::text, 2, '0'))::uuid; v_l uuid := ('14c00000-0000-4000-8000-0000000000' || lpad(k::text, 2, '0'))::uuid;
   m_l uuid := '14a00000-0000-4000-8000-00000000004d'; cols text; exprs text;
 begin
   insert into app.business (id, name, sector, business_type, state_code) values (v_b, 'Large Company ' || k || ' (test)', 'electronics', 'distributor', 'KA');
   insert into app.membership (business_id, user_id, role) values (v_b, 'a0000000-0000-4000-8000-000000000001', 'owner');
   insert into app.source_link (id, business_id, source_system, source_company_id, sector)
-    values (v_l, v_b, 'tally', ('c4c00000-0000-4000-8000-00000000000' || k)::uuid, 'electronics');
+    values (v_l, v_b, 'tally', ('c4c00000-0000-4000-8000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'electronics');
   insert into app.source_consent (business_id, source_system, consent_text_version) values (v_b, 'tally', 'test-v1');
   insert into app.replica_state (link_id, business_id, last_run_id, last_attempt_at, last_status, source_last_sync_at, last_trusted_at, trusted_as_of)
-    values (v_l, v_b, 3200, now(), 'trusted', now() - interval '1 hour', now(), now() - interval '1 hour');
+    values (v_l, v_b, 3200, now(), 'trusted', '2026-05-31 18:30:00+05:30', now(), '2026-05-31 18:30:00+05:30');
   insert into app.mapping_state (link_id, business_id, seen_replica_run_id, last_run_id, last_attempt_at, last_status, src_fingerprint,
                                  published_run_id, published_version, published_at, mapped_replica_run_id, mapped_as_of)
-    values (v_l, v_b, 3200, 4200, now(), 'mapped', '{}', 4200, app.cdm_mapping_version(), now(), 3200, now() - interval '1 hour');
+    values (v_l, v_b, 3200, 4200, now(), 'mapped', '{}', 4200, app.cdm_mapping_version(), now(), 3200, '2026-05-31 18:30:00+05:30');
   insert into app.area_result (link_id, business_id, area, passed, reason, issue_count, run_id, published_at)
     select v_l, v_b, a, true, null, 0, 4200, now()
       from unnest(array['sales','purchases','party_balances','bills','cash_bank','stock','other']) a;
@@ -28,6 +30,7 @@ begin
                            when a.attname = 'link_id' then quote_literal(v_l) || '::uuid'
                            when a.attname = 'source_record_id' then 's.source_record_id || ''#'' || c.i'
                            when a.atttypid = 'uuid'::regtype then format('md5(s.%I::text || ''#%s#'' || c.i)::uuid', a.attname, k)
+                           when a.atttypid = 'date'::regtype then format('(s.%I - make_interval(years => c.i %% %s))::date', a.attname, p_years)
                            else 's.' || quote_ident(a.attname) end, ', ' order by a.attnum)
       into cols, exprs
       from pg_attribute a where a.attrelid = ('cdm.' || t)::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = '';

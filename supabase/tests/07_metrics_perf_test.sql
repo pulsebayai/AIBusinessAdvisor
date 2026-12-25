@@ -1,6 +1,7 @@
 -- 04a metrics-and-gates, plan step 10: speed at Nexa x20 (AC-16, local part; thresholds from the spec, never loosened).
 --   Two large companies of 24,000 vouchers each (480 copies of Company M, fixtures/metrics/metrics-scale.psql) plus M
---   and one small one, in one session, small ones first (a plan cached for a small company must not serve a large one).
+--   and twenty small ones, in one session, small ones first (a plan cached for a small company must not serve a large one).
+--   One of them has 17 months of books, close to the most dates one calculation can need.
 --   AC-16 refresh of a large company (as-of date, month-ends, comparison dates, gates) <= 10 s.
 --   AC-16 business_metrics and data_checks as the owner: p95 of 200 calls (after 20 warm-ups) < 50 ms.
 --   Volume accuracy: every rupee figure of a large company is 480 x M's hand-worked answer.
@@ -8,10 +9,10 @@
 --   companies are present (a join without its link filter reads them all).
 -- Times are printed with diag(). Runaway guard: statement_timeout 60 s. Hosted dev: skipped (no rows are written).
 begin;
-select plan(8);
+select plan(9);
 select coalesce(current_setting('app.test_target', true), '') = 'hosted' as hosted \gset
 \if :hosted
-select skip('hosted: no rows are written; hosted lag is metrics.hosted.ts', 8);
+select skip('hosted: no rows are written; hosted lag is metrics.hosted.ts', 9);
 \else
 set local client_min_messages = warning;
 set local statement_timeout = '60s';
@@ -19,8 +20,8 @@ select pg_advisory_lock(hashtextextended('aiba.metrics.run_refresh', 0));
 \ir fixtures/metrics/company-m.psql
 \ir fixtures/metrics/company-m.answers.psql
 \ir fixtures/metrics/metrics-scale.psql
-select is(concat_ws(' ', pg_temp.scale_company(1, 480), pg_temp.scale_company(2, 480), pg_temp.scale_company(4, 1)),
-  'large1 large2 large4', 'setup: two large companies and one small');
+select is(concat_ws(' ', pg_temp.scale_company(1, 480), pg_temp.scale_company(2, 480, 2), (select count(pg_temp.scale_company(k, 1)) from generate_series(4, 23) k)),
+  'large1 large2 20', 'setup: two large companies and twenty small');
 select is((select count(*)::int from cdm.voucher where link_id = '14c00000-0000-4000-8000-000000000001'), 24000, 'setup: a large company has 24,000 vouchers');
 
 create temp table ms (k text, v numeric);
@@ -42,10 +43,13 @@ select is(concat_ws(' ', pg_temp.timed('small', '14c00000-0000-4000-8000-0000000
 select diag('cdm rows read for two small companies: ' || (pg_temp.rows_read() - n0)) from rr;
 select cmp_ok((select pg_temp.rows_read() - n0 from rr), '<', (select count(*) from cdm.voucher) / 2,
   'calculating small companies reads fewer rows, over all their dates, than half the vouchers of the large ones');
-select is(concat_ws(' ', pg_temp.timed('large', '14c00000-0000-4000-8000-000000000001'), pg_temp.timed('large', '14c00000-0000-4000-8000-000000000002')),
+select is(concat_ws(' ', pg_temp.timed('large, 5 months', '14c00000-0000-4000-8000-000000000001'), pg_temp.timed('large, 17 months', '14c00000-0000-4000-8000-000000000002')),
   'ok ok', 'two large companies are calculated');
+select is((select count(distinct as_of_date) || ' dates: ' || count(*) filter (where comparison_basis = 'last_year') || ' last_year, ' || count(*) filter (where comparison_basis = 'prev_3m') || ' prev_3m'
+             from metrics.metric_snapshot where business_id = 'b4c00000-0000-4000-8000-000000000002' and code = 'net_sales_90d'), '14 dates: 2 last_year, 9 prev_3m',
+  'the second large company needs both kinds of comparison dates for its 14 kept dates');
 select diag('AC-16 refresh ms: ' || string_agg(k || ' ' || round(v), ', ' order by k, v)) from ms;
-select cmp_ok((select max(v) from ms where k = 'large'), '<=', 10000::numeric, 'AC-16: a company the size of Nexa x20 is calculated within 10 s');
+select cmp_ok((select max(v) from ms where k like 'large%'), '<=', 10000::numeric, 'AC-16: a company the size of Nexa x20 is calculated within 10 s');
 
 select is((select count(*) || ' checked, wrong: ' || coalesce(string_agg(format('%s %s', w.code, g.value), ', ') filter (where g.value is distinct from w.value * 480), 'none')
              from pg_temp.company_m_answer w

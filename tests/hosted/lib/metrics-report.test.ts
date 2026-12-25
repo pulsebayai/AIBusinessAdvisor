@@ -5,6 +5,7 @@
 import {
   LIMITS,
   METRICS_CRON_JOBS,
+  SETTLE_S,
   type MetricsReport,
   auditFindings,
   cronFindings,
@@ -21,6 +22,7 @@ function healthy(): MetricsReport {
     live_links: 1,
     is_sample: true,
     too_old: false,
+    published_s_ago: 900,
     is_current: true,
     definitions: 3,
     answers: { ok: ['receivables', 'payables'], no_value: ['stock_days'] },
@@ -49,6 +51,8 @@ test('skips: no live link, a company hidden as a whole, no lag sample; two links
   expect(liveSkipReason({ ...healthy(), live_links: 0 })).toContain('no active Tally link');
   expect(() => liveSkipReason({ ...healthy(), live_links: 2 })).toThrow('found 2');
   expect(currentSkipReason({ ...healthy(), too_old: true })).toContain('hidden as a whole');
+  expect(currentSkipReason({ ...healthy(), published_s_ago: SETTLE_S - 1 })).toContain('published 179 s ago');
+  expect(currentSkipReason({ ...healthy(), published_s_ago: SETTLE_S })).toBeNull();
   expect(lagSkipReason({ ...healthy(), lag: { samples: 0, p95_s: null } })).toContain('no new mapping');
 });
 

@@ -11,8 +11,8 @@
 --             definition (net of returns) and by the audit's method (purchase vouchers only, returns ignored, spec A4),
 --             the number of possible-duplicate groups, and how many of 7 audited customers have the audited overdue amount, as printed
 --             there (3 significant digits)
---   lag       first good calculation of a mapping run minus that mapping's end, last 7 days; only mappings that
---             finished after the job's first run for this company
+--   lag       end of each published mapping run to the first good calculation of it or of a later one, last 7 days;
+--             only mappings that finished after the job's first run for this company
 with live as (
   select l.id, l.business_id, b.is_sample
     from app.source_link l
@@ -27,11 +27,14 @@ jobs as (
 ans as materialized (select a.code, a.status from live cross join lateral metrics.metric_answer(live.business_id) a),
 dec15 as materialized (select v.* from live cross join lateral metrics.calc_values(live.id, date '2026-12-15') v),
 lag as (
-  select extract(epoch from r.done - mr.finished_at) as s
-    from (select q.mapping_run_id, min(q.finished_at) as done from metrics.metric_run q
-           where q.link_id = (select id from live) and q.status = 'ok' group by q.mapping_run_id) r
-    join cdm.mapping_link_run mr on mr.run_id = r.mapping_run_id and mr.link_id = (select id from live)
-   where mr.finished_at > now() - interval '7 days'
+  -- now() while a mapping is still waiting, so one that is never calculated counts as late
+  select extract(epoch from coalesce(r.done, now()) - mr.finished_at) as s
+    from cdm.mapping_link_run mr
+   cross join lateral (select min(q.finished_at) as done from metrics.metric_run q
+                        where q.link_id = mr.link_id and q.status = 'ok' and q.mapping_run_id >= mr.run_id
+                          and q.finished_at >= mr.finished_at) r
+   where mr.link_id = (select id from live) and mr.status = 'mapped' and mr.finished_at > now() - interval '7 days'
+     and mr.mapped_as_of > mr.finished_at - interval '48 hours'   -- older data is hidden, so it is not calculated
      and mr.finished_at > (select min(f.started_at) from metrics.metric_run f where f.link_id = (select id from live)))
 select 'METRICS_JSON ' || json_build_object(
   'live_links', (select count(*)
@@ -39,6 +42,7 @@ select 'METRICS_JSON ' || json_build_object(
                   where b.name = 'Nexa live sample' and l.source_system = 'tally' and l.unlinked_at is null),
   'is_sample', (select is_sample from live),
   'too_old', (select bool_or(s.reason_rank <= 8) from live cross join lateral app.area_status(live.business_id) s),
+  'published_s_ago', (select round(extract(epoch from now() - m.published_at)) from app.mapping_state m where m.link_id = (select id from live)),
   'is_current', (select c.is_current from live cross join lateral metrics.current_run(live.business_id) c),
   'definitions', (select count(*) from metrics.metric_definition d where d.is_current),
   'answers', coalesce((select json_object_agg(x.status, x.codes) from (select a.status, json_agg(a.code order by a.code) as codes from ans a group by a.status) x), '{}'::json),

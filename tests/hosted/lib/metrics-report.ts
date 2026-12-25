@@ -16,12 +16,15 @@ export const METRICS_CRON_JOBS = [
  * Never loosen here; a change needs a spec amendment.
  */
 export const LIMITS = { lagP95S: 120 } as const;
+/** A mapping published less than this ago may rightly not be calculated yet (the job runs every minute). */
+export const SETTLE_S = 180;
 export const AUDIT = { supplier_share_pct: 72.1, supplier_share_audit_pct: 72.4, duplicate_groups: 1, overdue_matched: 7 } as const;
 
 export type MetricsReport = {
   live_links: number;
   is_sample: boolean | null;
   too_old: boolean | null;
+  published_s_ago: number | null;
   is_current: boolean | null;
   definitions: number;
   answers: Record<string, string[]>;
@@ -59,7 +62,11 @@ export function liveSkipReason(r: MetricsReport): string | null {
 
 /** The latest calculation cannot be judged while step 3 hides the whole business (its own nightly check fails then). */
 export function currentSkipReason(r: MetricsReport): string | null {
-  return liveSkipReason(r) ?? (r.too_old === true ? 'the sample company is hidden as a whole (e.g. Tally sync over 48 h old)' : null);
+  const live = liveSkipReason(r);
+  if (live) return live;
+  if (r.too_old === true) return 'the sample company is hidden as a whole (e.g. Tally sync over 48 h old)';
+  if (r.published_s_ago !== null && r.published_s_ago < SETTLE_S) return `a mapping was published ${r.published_s_ago} s ago, its calculation may still be due`;
+  return null;
 }
 
 export function lagSkipReason(r: MetricsReport): string | null {
