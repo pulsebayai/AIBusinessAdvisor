@@ -15,7 +15,7 @@
 -- Stub companies A/B/C/X/Y = 5c000000-0000-4000-8000-00000000000{1..5}; dev's list is A, C, F, X, Y (B is not on
 -- it), so the production reader gets B. 5c…a7 is a synthetic id on no list. Voucher ids of company N start 5e00000N.
 begin;
-select plan(101);
+select plan(102);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -447,6 +447,14 @@ select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written
   else is(pg_temp.q($$with l as (insert into app.source_link (business_id, source_system, source_company_id, sector)
         values ('b0000000-0000-4000-8000-000000000002', 'tally', '5c000000-0000-4000-8000-0000000000b2', 'electronics') returning 1)
       select count(*)::text from l$$), '1', 'setup: company 5c…b2 already has an active link') end;
+
+-- the script runs on a marked staging database only: a real owner gives consent in the app (setup-business.sql)
+select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
+  else collect_tap(
+    ok(pg_temp.raised(pg_temp.link('owner@nexa.test', '5c000000-0000-4000-8000-0000000000b1', 'Pilot Computers (test)', 'retailer', 'KA', 'pilot-consent-1'),
+         'staging only'), 'AC-5 refused on a database without the staging marker (dev, production)')
+  ) end;
+do $$ begin if not pg_temp.hosted() then create schema aiba_env_staging; end if; end $$;
 
 select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 8)
   else collect_tap(
