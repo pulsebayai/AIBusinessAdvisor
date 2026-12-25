@@ -124,7 +124,10 @@ async function renderToday(first = row()) {
   await screen.findByText(first.business_name);
 }
 
-const calls = () => client.rpc.mock.calls.length;
+// 03 D3(a): from 03 a fresh/stale load also calls today_checks (TodayChecks.test.tsx), so the
+// poll counts here are today_header calls only.
+const headerCalls = () => client.rpc.mock.calls.filter((c) => c[0] === 'today_header');
+const calls = () => headerCalls().length;
 
 /** Cold-start warm-up, as in TodayScreen.test.tsx (loads RN's lazy modules outside any test). */
 beforeAll(async () => {
@@ -186,7 +189,7 @@ describe('UX-AC-9 silent poll every 5 min while open and active', () => {
     expect(calls()).toBe(1);
     await tick(1);
     expect(calls()).toBe(2);
-    expect(client.rpc).toHaveBeenLastCalledWith('today_header');
+    expect(headerCalls().at(-1)).toEqual(['today_header']); // 03 D3(a): the last today_header call, no args
     await tick(POLL);
     expect(calls()).toBe(3);
   });
