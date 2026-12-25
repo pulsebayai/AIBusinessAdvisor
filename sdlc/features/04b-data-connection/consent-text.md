@@ -42,6 +42,7 @@ Button: **I agree, start copying** · Second button: **Not now**
 5. Does the person who agrees need to confirm that they may act for the business?
 
 ## Facts still to confirm before use
+- The contact address comes from the app build, not from the stored text. Before the reviewed version is published, write the final address into the wording itself, so that what an owner agreed to never depends on a build.
 - How many days backups are kept. It depends on the production database plan, and the final text must state it.
 - `{contact}`: a monitored address, chosen by Raja. It is a setting, not stored in this public repository.
 - "Our own staff" and "do not share": Raja must confirm that these are true of the company, not only of the software.

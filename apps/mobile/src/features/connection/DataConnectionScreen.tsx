@@ -182,7 +182,7 @@ function NoConsent({ business }: { business: Business }) {
       {withdrawn}
       {!connection.canManage ? (
         <Text>{c.askOwnerAccess(business.name)}</Text>
-      ) : !connection.canGive ? (
+      ) : !connection.canGive || !supportContact() ? (
         <Text>{c.preparing}</Text>
       ) : withdrawn ? (
         <Button variant="ghost" label={c.buttons.giveAgain} onPress={() => router.push('/consent')} />

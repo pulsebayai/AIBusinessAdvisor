@@ -7,7 +7,8 @@
 --   __CONSENT_TEXT_VERSION__  consent text version, e.g. dev-sample-1 (1-40 characters)
 -- One statement, so one transaction: either the business, owner membership, link and consent are all created,
 -- or nothing is. Raises (and creates nothing) if a placeholder is left, the user does not exist, the source
--- company already has an active link, or an owner here has already agreed to a reviewed wording. Error messages name no email or company id.
+-- company already has an active link, this is not a dev database (it has no test user), or an owner here has already
+-- agreed to a reviewed wording. Error messages name no email or company id.
 do $$
 declare
   v_email   text := btrim('__OWNER_EMAIL__');
@@ -19,6 +20,9 @@ declare
 begin
   if v_email like '\_\_%\_\_' or v_company like '\_\_%\_\_' or v_version like '\_\_%\_\_' then
     raise exception 'link-tally-company: replace every __PLACEHOLDER__ before running' using errcode = '22023';
+  end if;
+  if not exists (select from auth.users u where u.email = 'owner@nexa.test') then   -- fixtures are never loaded on prod
+    raise exception 'link-tally-company: not a dev database; use setup-business.sql' using errcode = '42501';
   end if;
   if exists (select from app.source_consent c join app.consent_text t on t.version = c.consent_text_version
               where t.reviewed_on is not null) then
