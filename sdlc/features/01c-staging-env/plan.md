@@ -3,7 +3,7 @@ Spec: ./spec.md · Status: approved (Raja, 2026-12-25, default recommendations) 
 
 ## Files that change (PR 1)
 - **Tester:** `supabase/tests/08_release_scripts_test.sql` (new; skipped when `app.test_target` = hosted), `tests/scripts/{preflight,db-guard,purge-test-data}.test.ts`, `tests/scripts/{staging-marker,release-migrate}.test.ts` (new), `tests/governance/workflows.test.ts`, `tests/hosted/lib/{hosted-env,admin-target}.test.ts`, `tests/hosted/lib/hosted-env.ts`, `e2e/helpers/target.ts`, `e2e/hosted/sentry-canary.spec.ts`
-- **Builder:** `scripts/source/tally-reader.sql`, `scripts/source/tally-reader-prod.sql` + `.down.sql` (new), `scripts/admin/{link-business,mark-staging}.sql` (new), `scripts/db/source-stub.mjs` (stores the new scripts verbatim in `stub_admin.reader_script`), `scripts/hosted/{preflight,db-guard,purge-test-data}.mjs`, `scripts/hosted/staging-marker.mjs` (new), `scripts/release/migrate.mjs` (new), `.github/workflows/regression.yml`, `.github/workflows/deploy-staging.yml` (new), `sdlc/releases/README.md`
+- **Builder:** `scripts/source/tally-reader.sql`, `scripts/source/tally-reader-prod.sql` + `.down.sql` (new), `scripts/admin/{link-business,mark-staging}.sql` (new), `scripts/db/source-stub.mjs` (stores the new scripts verbatim in `stub_admin.reader_script`), `scripts/hosted/{preflight,db-guard,purge-test-data}.mjs`, `scripts/hosted/staging-marker.mjs` (new), `scripts/release/migrate.mjs` (new), `.github/workflows/regression.yml`, `.github/workflows/deploy-staging.yml` (new), `sdlc/releases/README.md`, `sdlc/releases/_template.md`
 
 ## Migrations
 None.
@@ -14,7 +14,7 @@ None.
 - [ ] 3. Workflows (AC-12, AC-13). Proof: `workflows.test.ts`.
 - [ ] 4. Release script (AC-14 to AC-17). Proof: `release-migrate.test.ts`.
 - [ ] 5. README, full suite, review, PR.
-- [ ] 6. PR 2: app builds (`staging`, `production` profiles, iOS bundle id, `check-eas-env` per target, `app` job in deploy-staging). Merge after the EAS quota resets.
+- [ ] 6. PR 2: Android app builds (`staging`, `production` profiles, `check-eas-env` per target, `app` job in deploy-staging). Merge after the EAS quota resets.
 - [ ] 7. After Raja creates staging: first deploy, full run green, evidence stored.
 
 ## Decisions
@@ -36,6 +36,8 @@ None.
 | 12 | `tests/governance/workflows.test.ts` (`01c AC-12`, changed AC-10 env assertion) |
 | 13 | `tests/governance/workflows.test.ts` (`01c AC-13`) |
 | 14–17 | `tests/scripts/release-migrate.test.ts` |
+
+- Raja, 2026-12-25: Android first, iPhone later. No iOS work in 01c; `_template.md` marks the iOS checks as deferred for R1. **Flag for architecture.md** (lock with 05): policy 3(c) reads "real device, Android; iOS from the first iPhone release".
 
 ## Deviations from plan
 ## Session log

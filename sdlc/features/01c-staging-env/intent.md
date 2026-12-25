@@ -10,7 +10,7 @@ R1 cannot be released. The release policy requires a full regression run on stag
 2. One manual workflow deploys migrations to staging; one script, run by Raja, does the same for staging or production with the same steps.
 3. Production has its own Tally reader login, and neither reader can be given a company the other one holds.
 4. A real business can be linked with its own name, consent version and owner.
-5. Staging and production app builds exist, including iPhone (second PR).
+5. Staging and production Android builds exist (second PR).
 
 ## Success metrics
 - A staging full run is green and its summary is stored as release evidence.
@@ -21,4 +21,4 @@ R1 cannot be released. The release policy requires a full regression run on stag
 Public repo: no staging or production ref in it. `prod` holds no secrets. Agents never run anything against staging or production. No schema lock: no migrations. No paid service is created by Claude.
 
 ## Out of scope
-Maestro on an Android emulator (01b moved it here; proposed as 01d, because the manual phone checklist covers R1), store submission, phone OTP, the consent wording, any change to figures.
+iPhone: Raja decided on 2026-12-25 to ship Android first and iPhone later. Maestro on an Android emulator (01b moved it here; proposed as 01d, because the manual phone checklist covers R1), store submission, phone OTP, the consent wording, any change to figures.

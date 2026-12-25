@@ -6,7 +6,7 @@ Procedure: architecture.md "Release & regression policy" (Stage 5b). Copy this f
 ## Gate
 - [ ] (a) `main` CI green on the release commit (link)
 - [ ] (b) Regression (full suite) passes against **staging** (link)
-- [ ] (c) Manual checklist below signed off on staging, real devices (Android + iOS)
+- [ ] (c) Manual checklist below signed off on staging, real device (Android; iOS from the first iPhone release)
 - [ ] (d) Raja's approval (in chat; quote date)
 - [ ] Shipped-figure gate (PRD §15.1): every ₹ figure enabled for a business reconciles to Tally on that business
 
@@ -33,7 +33,8 @@ Run summary: `sdlc/releases/<Rn>/evidence/<yyyy-mm-dd>-<target>-<mode>/summary.m
 | Feature | AC | Test | Result |
 |---|---|---|---|
 
-## Manual checklist (staging, real device: Android + iOS)
+## Manual checklist (staging, real device: Android; iOS from the first iPhone release)
+R1 is Android only (Raja, 2026-12-25): mark each iOS part "deferred, no iPhone build". It is required again for the first release that ships an iPhone app.
 Tester: · Devices / OS versions: · Build / EAS channel:
 Still manual after 01b (intent): focus ring, TalkBack/VoiceOver, OTP autofill, warm start, native back after sign-out (until Maestro in 01c), iOS anything.
 - [ ] Sign in with email OTP, and sign out
