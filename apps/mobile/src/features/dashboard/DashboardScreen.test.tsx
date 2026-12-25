@@ -84,7 +84,7 @@ async function open() {
   await render(<DashboardScreen />);
   await settle();
 }
-const AVERAGE = '3-month average: the same day in each of the last 3 months.';
+const AVERAGE = '3-month average: figures up to the same day in each of the last 3 months.';
 const ERROR = "We couldn't load your figures. Try again.";
 
 describe('DashboardScreen', () => {
@@ -109,6 +109,7 @@ describe('DashboardScreen', () => {
     expect(screen.getByText('₹1.20Cr')).toBeOnTheScreen();
     expect(screen.getByText('₹1,19,90,427')).toBeOnTheScreen();
     expect(screen.getByText('9.0% margin. No comparison yet')).toBeOnTheScreen();
+    expect(screen.getByText('Sales less the cost of the goods you sold, not all purchases.')).toBeOnTheScreen();
   });
 
   it('names what a figure is compared with', async () => {
