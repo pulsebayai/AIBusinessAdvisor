@@ -432,3 +432,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - Results (local stack only): 03a job file 97/97; planted wrong 03a literals (uncommitted, reverted; `f,not_built,1`, `not_built 9`) → exactly 25 and 26 fail; full `npm run test:db` 21 files / 1284 PASS. 03b side not run here (checked by the stock tester).
 - Open issues: none. Not pushed.
 - Next: orchestrator (PR-1 proof note if wanted).
+
+#### orchestrator · Step 16(a) on dev · 2026-12-25
+- PR 28 merged as 02415e7 (Raja's approval on the card). deploy-dev 51716408443: migrate and drift green.
+- Read-only, counts only: `aiba-cdm-map` and `aiba-cdm-maintain` active; one mapping run `ok`, link `mapped`, cause `new_link`, 1285 ms, 5374 rows, version 03a.1; the six ledger areas usable (every check `failed_count` 0), stock `being_checked`/`not_built`. (a) passes.
+- (b) waits for Raja's phone; (c) dispatched on main; PR-2 opened as #29.
