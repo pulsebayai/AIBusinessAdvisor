@@ -35,7 +35,9 @@ grant select on metrics.insight_method, metrics.insight_certification to metrics
 -- p_fig    = {"<code>": {"status", "reason", "value", "cmp", "basis", "version", "as_of"}}   (metric_answer, every status)
 -- p_cards  = {"<rule>": {"state", "reason"}}                         (action_answer)
 -- Order of decision per item: (1) an input without a value, or whose check does not apply to the business: quiet;
--- (2) a rating or card that rules it out: quiet; (3) anything hidden: unknown, with the first reason; (4) the test.
+-- (2) a rating or card that rules it out: quiet (a rating not applicable, or not enough data for a reason in q.vital;
+-- a good-news rating that is not Healthy; a card that fires); (3) anything hidden, including a rating with not enough
+-- data for any other reason (a failing or missing data check): unknown, with the first reason; (4) the test.
 -- Every test is exact: no division, no rounding. Rounded numbers appear only under figures.shown, for the text.
 create function metrics.judge_insights(p_def jsonb, p_health jsonb, p_vit jsonb, p_fig jsonb, p_cards jsonb)
 returns table (rank int, code text, kind text, state text, hidden_reason text, figures jsonb)
@@ -56,9 +58,14 @@ language sql immutable security invoker set search_path = '' as $$
     (8, 'collections_faster', 'good', array['debtor_days'], 'collections', null, 'collections_faster'),
     (9, 'stock_faster', 'good', array['stock_days'], 'stock', null, 'stock_faster')),
   -- A gate that does not apply to the business (no credit sales, no stock items, no recent sales) hides nothing: there is nothing to judge.
-  n(code, st, reason) as (select x.key, case when x.value ->> 'status' = 'off' and x.value ->> 'reason' in ('G1_no_credit_sales','G3_no_stock_items',
-      'G4_no_stock_items','G4_no_recent_sales') then 'does_not_apply' else coalesce(x.value ->> 'status', 'not_certified') end, x.value ->> 'reason'
-      from jsonb_each(coalesce(p_fig, '{}')) x),
+  -- q.vital = the reasons of a vital `not_enough_data` that mean the same: such a gate, a figure without a value, or no comparison
+  -- (vital_answer's reasons). Any other reason of `not_enough_data` is a failing or unknown data check (e.g. G4_cost_coverage_low,
+  -- G3_negative_stock, G3_not_checked): the item is hidden with that reason, so the page says something is being checked.
+  q(gate, vital) as (select array['G1_no_credit_sales','G3_no_stock_items','G4_no_stock_items','G4_no_recent_sales'],
+      array['G1_no_credit_sales','G3_no_stock_items','G4_no_stock_items','G4_no_recent_sales','no_value','no_comparison']),
+  n(code, st, reason) as (select x.key, case when x.value ->> 'status' = 'off' and x.value ->> 'reason' = any(q.gate)
+      then 'does_not_apply' else coalesce(x.value ->> 'status', 'not_certified') end, x.value ->> 'reason'
+      from q cross join jsonb_each(coalesce(p_fig, '{}')) x),
   x as (select
       (p_fig #>> '{top_supplier_share_pct,value}')::numeric as sup, (p_fig #>> '{top_supplier_share_pct,cmp}')::numeric as sup_c,
       (p_fig #>> '{top3_customer_share_pct,value}')::numeric as cus, (p_fig #>> '{top3_customer_share_pct,cmp}')::numeric as cus_c,
@@ -73,6 +80,9 @@ language sql immutable security invoker set search_path = '' as $$
       p_fig #>> '{net_purchases_90d,basis}' is not distinct from p_fig #>> '{net_sales_90d,basis}' as same_basis),
   j as (select i.*, p_vit -> i.vital ->> 'status' as vst, p_vit -> i.vital ->> 'reason' as vreason, p_vit -> i.vital ->> 'rating' as vrating,
       p_cards -> i.card ->> 'state' as cst, p_cards -> i.card ->> 'reason' as creason,
+      -- The vital rules the item out: not applicable, or not enough data for a reason that means nothing to judge.
+      coalesce(p_vit -> i.vital ->> 'status' = 'not_applicable' or (p_vit -> i.vital ->> 'status' = 'not_enough_data'
+        and p_vit -> i.vital ->> 'reason' = any(q.vital)), false) as v_quiet,
       (p_health -> 'limits' ->> (p_def #>> array['health_limits', i.hl]))::numeric as hlim,
       exists (select from unnest(i.needs) c join n on n.code = c where n.st in ('no_value','does_not_apply')) as no_value,
       -- The first reason it is hidden: certification first, then the figures' own reasons, then the rating's, then the card's.
@@ -84,14 +94,16 @@ language sql immutable security invoker set search_path = '' as $$
              or (i.vital is not null and coalesce(p_vit -> i.vital ->> 'status', 'not_certified') = 'not_certified')
           union all select 3, 'rating_limit_missing' where i.hl is not null and l.h_ok
              and not coalesce((p_health -> 'limits' ->> (p_def #>> array['health_limits', i.hl]))::numeric > 0, false)
+          -- The rating's reason: being checked, no data, pending, or not enough data because a data check fails or is not done.
           union all select 9, coalesce(p_vit -> i.vital ->> 'reason', p_vit -> i.vital ->> 'status') where i.vital is not null
-             and p_vit -> i.vital ->> 'status' not in ('rated','not_applicable','not_enough_data','not_certified')
+             and p_vit -> i.vital ->> 'status' not in ('rated','not_applicable','not_certified')
+             and not (p_vit -> i.vital ->> 'status' = 'not_enough_data' and coalesce(p_vit -> i.vital ->> 'reason' = any(q.vital), false))
           union all select case when p_cards -> i.card ->> 'state' is null or p_cards -> i.card ->> 'reason' = 'not_certified' then 4 else 10 end,
                  case when p_cards -> i.card ->> 'state' is null or p_cards -> i.card ->> 'reason' = 'not_certified' then 'card_not_certified'
                       else coalesce(p_cards -> i.card ->> 'reason', 'hidden') end
            where i.card is not null and coalesce(p_cards -> i.card ->> 'state', 'unknown') not in ('fires','quiet')) z
         order by z.k, z.r limit 1) as hidden
-      from i cross join l),
+      from i cross join l cross join q),
   t as (select j.*, case j.code
       when 'supplier_share' then x.sup > l.share or x.sup - x.sup_c > l.share_up
       when 'customer_share' then x.cus > l.share or x.cus - x.cus_c > l.share_up
@@ -107,7 +119,7 @@ language sql immutable security invoker set search_path = '' as $$
       from j cross join x cross join l),
   s as (select t.*, case
       when t.no_value then 'quiet'
-      when t.vst in ('not_applicable','not_enough_data') then 'quiet'
+      when t.v_quiet then 'quiet'
       when t.kind = 'good' and t.vst = 'rated' and t.vrating is distinct from 'healthy' then 'quiet'
       when t.cst = 'fires' then 'quiet'                  -- the card applies: open, held, done or dismissed, it is the card's
       when t.hidden is not null then 'unknown'
@@ -159,6 +171,8 @@ language sql stable security definer set jit = off set search_path = '' as $$
    order by x.rank $$;
 
 -- App-facing: owner and accountant only, with open consent; anyone else gets no rows. Quiet items are left out.
+-- The membership test has no column of x, so the planner makes it a one-time filter: for anyone else insight_answer is
+-- never run (EXPLAIN ANALYZE on Postgres 16: "One-Time Filter", "never executed"). No separate guard.
 -- figures are given for shown items only, and never hold a name.
 create function metrics.insights(p_business_id uuid)
 returns table (rank int, code text, kind text, state text, hidden_reason text, figures jsonb, method_version int, provisional boolean,
