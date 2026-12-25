@@ -2,6 +2,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './helpers/test';
+import { routeNoHealth } from './helpers/today-checks';
 import { BUSINESS, STATE } from './helpers/users';
 
 // 02 step 5 (tests first): UX-AC-13..16 for the Today freshness line on the web build.
@@ -25,6 +26,8 @@ type HeaderRoute = { mode: Mode };
 
 async function routeHeader(page: Page, initial: Mode): Promise<HeaderRoute> {
   const ctl: HeaderRoute = { mode: initial };
+  // 05b: a fresh or stale header must not reach real, rated health data on hosted dev.
+  await routeNoHealth(page);
   await page.route(RPC, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const m = ctl.mode;

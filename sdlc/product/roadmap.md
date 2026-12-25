@@ -16,7 +16,7 @@ Updated: 2026-12-25 · Architecture lock: 03c · Schema lock: 03c
 | 06a | action-rules | Card rules ADV-01, 07, 08, 09 and supplier bills, weekly plan, due days, "Why?", Tally entries, done and dismiss; no screen | Habit, Trust | 05a | metrics.action*, job | yes | — | R1 | in-progress |
 | 06b | action-screens | Today cards, day strip, "Why?", entries, done and dismiss with a reason, fix link on each vital | Habit, Trust | 06a, 05b | Today | no | — | R1 | planned |
 | 06c | insights-and-tasks | All insights (watch items, good news) and All tasks | Habit | 06a, 04b | All insights, All tasks | yes | — | R1 | planned |
-| 07 | classic-dashboard | Classic dashboard (FR-170); All tasks moved to 06c | Trust | 04a | Classic | no | — | R1 | in-progress (merged and live on dev, PRs #39, #47, #53; open: green dev regression, TalkBack check) |
+| 07 | classic-dashboard | Classic dashboard (FR-170); All tasks moved to 06c | Trust | 04a | Classic | no | — | R1 | in-progress (merged and live on dev, PRs #39, #47, #53; one green dev regression, run 51760622286; open: phone check with TalkBack) |
 | 08 | web-app | The app in the browser as a second channel: content policy, sign-in limits, sign out everywhere; dev only until Raja approves it for real businesses | Habit | 01b | app shell, session, web build, deploy | yes | — | R1 | in-progress (W1, W2, W3, W5 merged, PR #44; W4 and W6 in draft PR #49, waiting for the production app settings after 1 January) |
 
 Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, assign, Ask AI with eval set, accountant invite) · R3 X1 reminders, X2 GSTR-2B upload, X3 compliance calendar, X4 credit-limit risk, cash forecast (G2) · then P1/P2 per PRD §17.
