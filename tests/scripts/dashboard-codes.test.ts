@@ -1,6 +1,6 @@
 /**
- * 07 AC-10 — every status and reason the database can return has words. The codes are read from the migrations and the
- * dashboard's own SQL, so a new code without a text fails here.
+ * 07 AC-10 — every status and reason the database can return has words. The codes are read from the migrations,
+ * so a new code without a text fails here.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,6 @@ const sql = readdirSync(dir)
   .sort()
   .map((f) => readFileSync(path.join(dir, f), 'utf8'))
   .join('\n');
-const design = readFileSync(path.join(root, 'sdlc/features/07-classic-dashboard/design/m1-classic_dashboard.sql'), 'utf8');
 
 /** Body of the last definition of a function. */
 function body(source: string, name: string): string {
@@ -58,7 +57,7 @@ describe('07 dashboard codes', () => {
     const statuses = matches(body(sql, 'metrics.metric_answer'), /then '([a-z_]+)'/g).filter((s) => s !== 'off');
     expect(statuses).toEqual(expect.arrayContaining(['not_certified', 'pending', 'no_value']));
     for (const s of statuses) expect([s, reasonText(s, null)]).not.toEqual([s, UNKNOWN]);
-    const supplier = matches(body(design, 'metrics.classic_dashboard'), /then '([a-z]+_[a-z_]+)'/g);
+    const supplier = matches(body(sql, 'metrics.classic_dashboard'), /then '([a-z]+_[a-z_]+)'/g);
     expect(supplier.sort()).toEqual(['supplier_bills_unknown', 'supplier_due_dates', 'untracked_suppliers']);
     for (const r of supplier) expect([r, reasonText('off', r)]).not.toEqual([r, UNKNOWN]);
   });
