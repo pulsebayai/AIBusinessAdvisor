@@ -75,7 +75,7 @@ import path from 'node:path';
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Modal } from 'react-native';
 import { parse } from 'yaml';
 
 import { reportFigureLooksWrong } from '../../lib/figureReport';
@@ -220,6 +220,22 @@ let slug: string;
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1] as Record<string, unknown>);
 /** The page's own "Why?" requests (Today's card names ask with a limit of 2). */
 const whyCalls = () => calls('action_why').filter((a) => a.p_limit === 20);
+
+/** Cold-start warm-up, as in TodayScreen.test.tsx (loads RN's lazy modules, `Modal` included, outside any test). */
+beforeAll(async () => {
+  jest.useFakeTimers({ now: NOW });
+  expect(Modal).toBeDefined();
+  rpc.mockReturnValue(new Promise(() => {}));
+  store.get.mockResolvedValue(null);
+  params.mockReturnValue({ type: 'supplier-bills' });
+  (useSession as jest.Mock).mockReturnValue({ session: { user: { id: 'u1', email: 'owner@nexa.test' } }, status: 'signedIn', signOut: jest.fn() });
+  await render(<ActionScreen slug="supplier-bills" />);
+  await act(async () => {
+    screen.unmount();
+  });
+  jest.clearAllTimers();
+  jest.useRealTimers();
+}, 60_000);
 
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
