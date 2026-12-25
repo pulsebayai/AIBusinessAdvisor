@@ -200,3 +200,54 @@ jobs:
             echo "::error::The native fingerprint changed and no EAS dev build could be started (cause in the EAS output above, for example the monthly build quota), so installed dev builds keep the old runtime and will not receive this update."
             exit 1
           fi
+
+  # A19: the same app as a web page, so Raja can check screens without a phone. Public address, dev data
+  # only. Own job: a web failure never blocks the phone update, and the reverse.
+  web:
+    name: web (dev web address)
+    needs: drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: dev
+      url: https://aibusinessadvisor--dev.expo.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Public values only (the same four the hosted e2e build gets); preflight has checked the first two.
+      - name: Build the web app
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          EXPO_PUBLIC_APP_ENV: dev
+          EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+        run: npm run build:web
+      - name: Bundle holds no server-side key
+        run: node scripts/check-bundle-secrets.mjs apps/mobile/dist
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: 28.5.0
+          token: ${{ secrets.EXPO_TOKEN }}
+      # --dev-domain names the project's address on the first deploy and must equal it afterwards.
+      # Never --prod: the plain address stays free for a real release.
+      - name: Publish to the dev web address
+        working-directory: apps/mobile
+        run: eas deploy --dev-domain aibusinessadvisor --alias dev --export-dir dist --non-interactive
+      # The address must serve this build, on the start page and on a deep link (single-page app).
+      - name: Check the dev web address
+        run: |
+          bundle="$(grep -oE 'index-[0-9a-f]{32}\.js' apps/mobile/dist/index.html | head -n 1)"
+          if [ -z "$bundle" ]; then echo "::error::No main bundle found in the web build."; exit 1; fi
+          for path in / /sign-in; do
+            ok=false
+            for attempt in 1 2 3 4 5 6; do
+              if curl -fsS --max-time 20 "https://aibusinessadvisor--dev.expo.app$path" | grep -qF "$bundle"; then ok=true; break; fi
+              sleep 10
+            done
+            if [ "$ok" != "true" ]; then echo "::error::The dev web address does not serve this build at $path."; exit 1; fi
+            echo "web: $path serves this build"
+          done

@@ -75,6 +75,8 @@ Names below are the spec's "API / interfaces" table. All `dev`-environment items
 
 - [x] 18. **Fingerprint gate reads `fingerprint.hash` (spec A18, follow-up F5)** (build done 2026-12-25; Phase 2 deploy-dev gate line pending on main) (≈0.1 d; on `claude/project-thread-86obwo`, PR to main) — **tests first (tester)** per spec A18 Tests — build (builder): `scripts/eas-fingerprint-gate.mjs` (R1), `deploy-dev.yml` build step (R2); nothing else — proof: `npx jest tests/scripts/eas-fingerprint-gate tests/governance/workflows` + the 6 commands; PR CI green. Phase 2: the merge's deploy-dev gate line is "unchanged" or "changed", never "has no fingerprint".
 
+- [x] 19. **Dev app at a web address (spec A19)** (build done 2026-12-25; Phase 2 pending on main: `web` job green, sign-in and Today at the address) — tests first in `tests/governance/workflows.test.ts`, then `deploy-dev.yml` job `web`, `sdlc/releases/README.md` — proof: `npx jest tests/governance/workflows` + the 6 commands; PR CI green.
+
 ### Estimate [Uncertain]
 Phase 1 ≈ 8.5 d (steps 1–9). Phase 2 ≈ 4 d effort (steps 10–16) + 5 nights elapsed + Raja's setup lead time (SES/DNS done per Raja; Sentry/Expo/GitHub env ≈ 1 h of his time). **Total ≈ 12.5 d effort ≈ 2.5 weeks** (was ≈ 15 d with Maestro). Still slightly over the 2-week rule because Phase 2 is hosted-first-run work; the calendar is driven by Raja's setup and the 5-night wait, not agent effort. 01a finished much faster than its estimate, so these are ceilings, not forecasts.
 
@@ -761,3 +763,8 @@ Verifier PASS on 5a–8a after F1 (6a54e17): clean-worktree lint 0, typecheck 0,
 - Deviations from plan: none.
 - Open issues: Phase 2 — after merge, the deploy-dev gate line must read "unchanged" or "changed", never "has no fingerprint". Until 2027-01-01 (Expo Free monthly Android build quota) a deploy with a real native change stays red by design (R2).
 - Next: orchestrator commits (`build:`), PR to main, CI green, merge; Phase 2 check on the merge's deploy-dev run.
+
+#### tester + builder · step 19 (A19 dev web address) · 2026-12-25
+- Produced: tests first (13 red: job list ×10, A19 ×3), then `deploy-dev.yml` job `web`, README and spec A19.
+- Deviations: tests and build done by one session, not separate role agents (one workflow job).
+- Next: merge on green, then the Phase 2 check at the address. The architecture lock holder (05) adds the decision-log row for A19.
