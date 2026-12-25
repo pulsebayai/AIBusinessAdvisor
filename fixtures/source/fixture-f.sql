@@ -130,7 +130,7 @@
 -- | o2  | o1 + V27 Receipt 21 Dec: Bank -3,000; Asha +3,000 Agst Ref OB-1 +3,000; Asha closing "-7000.00", Bank closing -116,000 | all 7 usable |
 -- | o3  | o2 with the Agst Ref naming "OB-9" (not in the list)                                   | B5 agst_ref_matched OB-9 (+3,000); B1 passes       |
 -- | o4  | Bharat opening and closing "-2500.00", list [OB-B1 -2,000 New Ref, 20261101, ISADVANCE No; On Account -1,000; OB-ADV +500, 20261120, no BILLTYPE, ISADVANCE Yes] | all 7 usable (AC-5(a)) |
--- | o5  | Chand opening "8000.00", closing "21000.00", list [OP-1 +5,000 New Ref, 20261001]      | B2 opening_bills_mismatch 8,000/5,000/3,000; B1 21,000/18,000/3,000 |
+-- | o5  | Chand opening "8000.00", closing "21000.00", a lone object (no array) OP-1 +5,000 New Ref, 20261001 | B2 opening_bills_mismatch 8,000/5,000/3,000; B1 21,000/18,000/3,000 |
 -- | o6  | o1's list without the placeholder, OB-2 OPENINGBALANCE "-2,000.00" (unreadable)        | B3 unreadable_amount :O2; B2 mismatch -7,000/null/null; B1 -10,000/-8,000/-2,000 |
 -- | o7a | as o6 (2 elements) with OB-2 readable (-2,000) but no NAME                             | B3 bill_ref_readable :O2; B1 -10,000/-8,000/-2,000  |
 -- | o7b | OB-2 without BILLDATE                                                                  | B3 opening_bill_date :O2; B1 as o7a                 |
@@ -167,7 +167,9 @@
 --   -2,000; OB-ADV advance (no BILLTYPE, ISADVANCE Yes) 2026-11-20, due none, +500. f-led-08:O2 kind on_account,
 --   bill_id null, no voucher, OD, -1,000, alloc_no 2. B2: -2,000 - 1,000 + 500 = -2,500. B1: F-101 -2,000 + ADV-1
 --   +2,000 + OB-B1 -2,000 + OB-ADV +500 = -1,500, on account -1,000 -> -2,500. C1: -2,500 + (3,000 - 5,000 + 2,000).
--- o5 (AC-5(b)): OP-1 new_ref 2026-10-01, 45 (party default), due 2026-11-15, +5,000. B1 Chand: P-501 13,000 + 5,000.
+-- o5 (AC-5(b), AC-1 lone object): lands as [{"NAME": "OP-1", "BILLDATE": "20261001", "OPENINGBALANCE": "5000.00",
+--   "BILLTYPE": "New Ref"}]. OP-1 new_ref 2026-10-01, 45 (party default), due 2026-11-15, +5,000. B1 Chand: P-501
+--   13,000 + 5,000 = 18,000.
 -- o6 (AC-5(e)): OB-2 has no row (unreadable); OB-1 as o1. B1 Asha: -4,500 - 5,000 + 1,500 = -8,000.
 -- o7a-o7e (AC-6): OB-2 has no row; B2 passes (-5,000 - 2,000 = -7,000, every amount readable); B1 as o6.
 -- o8: OB-2 bill date 2026-12-05, due 2027-01-04 (party_default 30). B2 and B1 as o1.
@@ -526,10 +528,10 @@ begin
         {"NAME": "OB-ADV", "BILLDATE": "20261120", "OPENINGBALANCE": "500.00", "ISADVANCE": "Yes"}]}'::jsonb
      where company_id = c_company and guid = 'f-led-08';
   end if;
-  -- o5: Chand opening 8,000 but only OP-1 5,000 listed (an unlisted left-over of 3,000).
+  -- o5: Chand opening 8,000 but only OP-1 5,000 listed (an unlisted left-over of 3,000), as a lone object (not an array).
   if p_variant = 'o5' then
-    update public.tally_masters set data = data || '{"OPENINGBALANCE": "8000.00", "CLOSINGBALANCE": "21000.00", "BILLALLOCATIONS.LIST": [
-        {"NAME": "OP-1", "BILLDATE": "20261001", "OPENINGBALANCE": "5000.00", "BILLTYPE": "New Ref"}]}'::jsonb
+    update public.tally_masters set data = data || '{"OPENINGBALANCE": "8000.00", "CLOSINGBALANCE": "21000.00", "BILLALLOCATIONS.LIST":
+        {"NAME": "OP-1", "BILLDATE": "20261001", "OPENINGBALANCE": "5000.00", "BILLTYPE": "New Ref"}}'::jsonb
      where company_id = c_company and guid = 'f-led-09';
   end if;
   -- o6, o7a-o7e, o8: Asha [OB-1, OB-2] with one fault (or o8's late date) on OB-2.
