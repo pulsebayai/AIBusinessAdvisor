@@ -1,8 +1,10 @@
+import { router, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
 import { useSession } from '../../lib/session';
+import { MENU_PAGES, menuItems } from '../../navigation/menuItems';
 import {
   AppHeader,
   AppMenu,
@@ -38,6 +40,11 @@ export function TodayScreen() {
     setSigningOut(true);
     setMenuOpen(false);
     void signOut();
+  };
+
+  const openPage = (href: Href) => {
+    setMenuOpen(false);
+    router.push(href);
   };
 
   return (
@@ -98,14 +105,12 @@ export function TodayScreen() {
       <AppMenu
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
-        items={[
-          {
-            label: copy.buttons.signOut,
-            helper: copy.menu.signOutHelper,
-            onPress: doSignOut,
-            disabled: signingOut,
-          },
-        ]}
+        items={menuItems(MENU_PAGES, openPage, {
+          label: copy.buttons.signOut,
+          helper: copy.menu.signOutHelper,
+          onPress: doSignOut,
+          disabled: signingOut,
+        })}
       />
     </ScreenContainer>
   );
