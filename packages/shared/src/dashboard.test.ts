@@ -149,8 +149,8 @@ describe('comparisonText (AC-9)', () => {
   it.each([
     [4238008.32, 3738075.97, 'prev_3m', 'inr', `Up 13% on ${last3}`],
     [96, 100, 'last_year', 'inr', 'Down 4% on the same date last year'],
-    [100.4, 100, 'last_year', 'inr', 'Same as the same date last year'],
-    [99.6, 100, 'prev_3m', 'inr', `Same as ${last3}`],
+    [100.4, 100, 'last_year', 'inr', 'No change on the same date last year'],
+    [99.6, 100, 'prev_3m', 'inr', `No change on ${last3}`],
     [1099, 100, 'prev_3m', 'inr', `Up 999% on ${last3}`],
     [1100, 100, 'prev_3m', 'inr', 'Average of the last 3 months at this point: ₹100'],
     [100, 0, 'prev_3m', 'inr', 'Average of the last 3 months at this point: ₹0'],
@@ -158,7 +158,7 @@ describe('comparisonText (AC-9)', () => {
     [-100, 100, 'last_year', 'inr', 'Down 200% on the same date last year'],
     [9.0156, 9.4496, 'prev_3m', 'percent', `Down 0.4 points on ${last3}`],
     [9.5, 9.4, 'last_year', 'percent', 'Up 0.1 points on the same date last year'],
-    [9.42, 9.4, 'last_year', 'percent', 'Same as the same date last year'],
+    [9.42, 9.4, 'last_year', 'percent', 'No change on the same date last year'],
     [1, -2, 'last_year', 'percent', 'Up 3.0 points on the same date last year'],
   ] as const)('%p against %p (%s, %s)', (value, previous, basis, unit, text) => {
     expect(comparisonText(value, { value: previous, basis }, unit)).toBe(text);
