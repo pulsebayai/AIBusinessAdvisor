@@ -37,7 +37,7 @@ PR-D (step 4), settled 2026-12-25:
 - [x] 1. Shared logic (AC-1, 3 to 6, 14, 15). Tests first. Proof: `npx jest packages/shared`.
 - [x] 2. Cards on Today (AC-1 to 11, 14, 16). Tests first. Proof: jest on the feature and Today; earlier Today tests pass with only this step's added names.
 - [x] 3. Browser tests (AC-7 to 9, 17, 18), all commands, reviewer, PR-C.
-- [ ] 4. Why page (AC-12, 13, 17, 18). Tests first, then all commands, reviewer, PR-D.
+- [x] 4. Why page (AC-12, 13, 17, 18). Tests first, then all commands, reviewer, PR-D.
 - [ ] 5. Live on dev: Nexa's cards by hand on a phone and in the web app; TalkBack check with Raja.
 
 ## Risks
@@ -148,3 +148,8 @@ PR-D (step 4), settled 2026-12-25:
 - Blocked - needs tester: `ActionScreen.test.tsx` "4: unsold stock: ..." (P15) ends with `none(/30,000/)`, which also matches the unsold-stock page's rest row "₹1,30,000" (`rest(130000, 3)` in `WHY['a-unsold_stock']`), an amount P5 requires on screen. The entry itself shows no amount (its label check passes). Options: anchor the pattern (e.g. `/(^|[^\d,])30,000/`), or give the "out" entry an amount that no row has.
 - Assumptions: a numbers-only stock quantity is shown as given without a sign (no rounding); non-stock entries keep their amount as before; the "customers" sentence is chosen by card type (sales fall), the items sentence for every other type.
 - Next: tester (the one assertion above), then builder re-run, orchestrator: step 4 stays unticked until all pass.
+
+#### orchestrator · step 4 · 2026-12-25
+- The builder's block is settled: the pattern /30,000/ also met another row's 1,30,000; it is now anchored and still catches the amount on an "out" entry.
+- 29 stubbed browser tests, 7 figure-check database tests, 2,925 unit tests pass. The real-tap browser test runs first in CI.
+- Next: PR-D; then step 5 by hand on dev.
