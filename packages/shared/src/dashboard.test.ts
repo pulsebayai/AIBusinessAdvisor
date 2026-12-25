@@ -5,6 +5,7 @@
 import {
   DASHBOARD_CODES,
   comparisonText,
+  formatFigureDate,
   reasonText,
   toDashboard,
   type DashboardRow,
@@ -205,5 +206,15 @@ describe('reasonText (AC-10)', () => {
     ['constructor', 'toString', UNKNOWN],
   ])('%s · %s', (status, reason, text) => {
     expect(reasonText(status, reason)).toBe(text);
+  });
+});
+
+describe('formatFigureDate', () => {
+  it('gives the day and the month name without a time zone', () => {
+    expect(formatFigureDate('2026-12-24')).toEqual({ day: '24 Dec 2026', month: 'December' });
+    expect(formatFigureDate('2027-01-01')).toEqual({ day: '1 Jan 2027', month: 'January' });
+  });
+  it.each(['', '2026-13-01', '24-12-2026'])('gives null for %p', (value) => {
+    expect(formatFigureDate(value)).toBeNull();
   });
 });
