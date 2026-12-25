@@ -1,5 +1,5 @@
 # Spec: Health rating rules (05a)
-Intent: ./intent.md (approved 2026-12-25) · Status: draft · Updated: 2026-12-25
+Intent: ./intent.md (approved 2026-12-25) · Status: approved (Raja, 2026-12-25, decision card: "Approve the spec") · Updated: 2026-12-25
 Scope: 05a only: the rules, their calculation, the daily record and the sector ranges. **05a adds no screen.** The Today section, drill-down, feedback and business type question are 05b, with their own spec.
 Built on 04a's approved spec. If 04a changes a name listed under "Input contract", only M1 changes here.
 
@@ -13,6 +13,11 @@ Built on 04a's approved spec. If 04a changes a name listed under "Input contract
 **A business with opening customer or supplier balances on bill-tracked accounts cannot get a score today.** Step 3 hides all bill figures for it, because Tally's opening bill details are not copied yet. Cash and collections both need bills, which leaves at most two vitals. [Certain, from step 3's check B2] Most trading companies carry balances forward, so this probably affects most of them. [Likely]
 
 This does not block 05a, and Nexa is unaffected. It does block R1's exit test on a real business. The fix is a separate piece of work in step 3: copy the opening bill details and map them. [readiness_check.sql](readiness_check.sql) counts how many companies are affected. **Recommendation:** run it after this weekend's sync, and add that work to the roadmap if any pilot company is affected.
+
+## Amendment A1 (2026-12-25, approved together with plan.md)
+- **Two existing tests need one added name each.** `06_cdm_shape_test` rejects any unknown `aiba-*` job, so it must allow `aiba-health-record`. `hosted-config.test` lists the hosted check files exactly, so it must list `health.hosted.ts`. Both stay as strict as before.
+- **The reviewed text exists:** [design/r1-health.yaml](design/r1-health.yaml), copied unchanged into `packages/metrics/`.
+- **Retested on 04a's real calculations** (its merged code plus its open PR 34, on its example company): figures flow through, old data hides every rating, the record is idle on a second pass, and re-rating stored inputs gives the same answers. [Certain]
 
 ## Acceptance criteria
 - **AC-1 Rules** For each limit there is a case exactly on it and one just past it, and the rating equals the tester's hand-worked answer. Exactly on a limit gives the milder rating.
@@ -52,7 +57,7 @@ This does not block 05a, and Nexa is unaffected. It does block R1's exit test on
 | Figures, statuses, comparisons | `metrics.metric_answer`, the only way ratings read current figures |
 | Current calculation | `metrics.current_run` |
 | Last month-end | `metrics.metric_snapshot`, `business` rows |
-| Supplier bill quality | G2 measures `pct_without_due_date` and **`pct_untracked_suppliers`, added by 04a's amendment A3** (PR 33, not merged on 2026-12-25). Null means a supplier balance could not be read, so cash is not rated |
+| Supplier bill quality | G2 measures `pct_without_due_date` and **`pct_untracked_suppliers`, added by 04a's amendment A3** (PR 33, merged). Null means a supplier balance could not be read, so cash is not rated |
 
 ## Data model and interfaces
 Exact SQL: [design/m1-health_rules.sql](design/m1-health_rules.sql), rollback [design/m1-health_rules.down.sql](design/m1-health_rules.down.sql).
@@ -85,7 +90,7 @@ Run on Postgres 16 with all merged migrations and 04a's M1; the figures were ent
 - Nexa: cash Act now, margin Healthy, collections Watch, stock Healthy; **70, "Fair"**, and also 70 at 30 Nov.
 - Every limit was checked on and just past. A failed stock check, a failed bills area, a cash-only shop, no comparison, a missing supplier measure, an uncertified business, sales staff and a consent purge all behaved as specified.
 - The rollback leaves the schema identical. Reads took about 20 ms.
-- **Not tested:** Postgres 17, a non-superuser owner, realistic volume, and 04a's real calculations.
+- **Not tested:** Postgres 17, a non-superuser owner and realistic volume.
 
 ## Non-functional requirements
 - **Security:** answers leave the database only through the three app functions. `record_health` runs as `metrics_job`.
@@ -93,7 +98,7 @@ Run on Postgres 16 with all merged migrations and 04a's M1; the figures were ent
 - **Accessibility:** no user interface in 05a.
 
 ## Existing code affected
-New: 2 migrations and rollbacks, `r1-health.yaml`, an extension of the definitions generator, tests, regenerated types. No existing table, function or test changes.
+New: 2 migrations and rollbacks, `r1-health.yaml`, an extension of the definitions generator, tests, regenerated types. No existing table or function changes. Two existing tests that list allowed names each gain one entry (A1).
 
 ## Test strategy
 | AC | Level · file |

@@ -107,7 +107,7 @@ language sql stable security definer set jit = off set search_path = '' as $$
   a as materialized (select m.* from metrics.metric_answer(p_business_id) m where m.code in (select n.code from need n)),
   f as (select n.vital, jsonb_object_agg(n.code, jsonb_build_object('value', a.value, 'cmp', a.comparison_value,
              'basis', a.comparison_basis, 'version', a.version)) as fig,
-           max(a.comparison_basis) filter (where n.is_main) as basis, max(a.as_of_date) as as_of, min(a.source_as_of) as src
+           case when n.vital = 'cash' then 'none' else max(a.comparison_basis) filter (where n.is_main) end as basis, max(a.as_of_date) as as_of, min(a.source_as_of) as src
           from need n left join a on a.code = n.code group by n.vital),
   bad as (select distinct on (n.vital) n.vital, coalesce(a.status, 'not_certified') as st, a.reason
             from need n left join a on a.code = n.code where a.status is distinct from 'ok'
