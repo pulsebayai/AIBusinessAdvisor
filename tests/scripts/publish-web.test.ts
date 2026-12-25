@@ -118,7 +118,7 @@ test.each([
   expect(r.out).toContain(message);
 });
 
-test('no workflow calls it yet: staging and production wait for Raja', () => {
+test('only the manual release workflow calls it (01c AC-20)', () => {
   const dir = path.join(repoRoot, '.github', 'workflows');
-  expect(readdirSync(dir).filter((f) => readFileSync(path.join(dir, f), 'utf8').includes('publish-web.mjs'))).toEqual([]);
+  expect(readdirSync(dir).filter((f) => readFileSync(path.join(dir, f), 'utf8').includes('publish-web.mjs'))).toEqual(['release-app.yml']);
 });
