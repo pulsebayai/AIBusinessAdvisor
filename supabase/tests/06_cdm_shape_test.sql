@@ -177,11 +177,13 @@ select is(pg_temp.q($$select relrowsecurity::text || ' ' || (select relrowsecuri
                      from pg_class where oid = 'app.mapping_state'::regclass$$),
   'true true', 'RLS is on for app.mapping_state and app.area_result');
 select is(pg_temp.policies('app', 'mapping_state'),
-  'cdm_mapper_all ALL {cdm_mapper} true true;mapping_state_select_member SELECT {authenticated} app.is_member(business_id) ',
-  'app.mapping_state policies: cdm_mapper_all, and members SELECT via app.is_member');
+  'cdm_mapper_all ALL {cdm_mapper} true true;mapping_state_select_member SELECT {authenticated} app.is_member(business_id) ;'
+  'metrics_job_read SELECT {metrics_job} true ',
+  'app.mapping_state policies: cdm_mapper_all, members SELECT via app.is_member, and 04a''s metrics_job_read (SELECT to metrics_job, true)');
 select is(pg_temp.policies('app', 'area_result'),
-  'area_result_select_member SELECT {authenticated} app.is_member(business_id) ;cdm_mapper_all ALL {cdm_mapper} true true',
-  'app.area_result policies: cdm_mapper_all, and members SELECT via app.is_member');
+  'area_result_select_member SELECT {authenticated} app.is_member(business_id) ;cdm_mapper_all ALL {cdm_mapper} true true;'
+  'metrics_job_read SELECT {metrics_job} true ',
+  'app.area_result policies: cdm_mapper_all, members SELECT via app.is_member, and 04a''s metrics_job_read (SELECT to metrics_job, true)');
 select is(pg_temp.q($$select string_agg(t || ' ' || r || ':' || pg_temp.privs(r, 'app.' || t), ', ' order by t collate "C", o)
                      from unnest(array['area_result', 'mapping_state']) t
                     cross join unnest(array['anon', 'authenticated', 'service_role', 'cdm_mapper', 'replica_writer']) with ordinality u(r, o)$$),
@@ -388,8 +390,10 @@ select is(pg_temp.q($$select string_agg(t || ':' || coalesce((select relrowsecur
   (select string_agg(t || ':true', ', ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t),
   'AC-4: row level security is on for every cdm base table');
 select is(pg_temp.q($$select string_agg(t || ': ' || pg_temp.policies('cdm', t), '; ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t$$),
-  (select string_agg(t || ': cdm_mapper_all ALL {cdm_mapper} true true', '; ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t),
-  'AC-4: every cdm base table has exactly one policy, cdm_mapper_all (ALL, to cdm_mapper, using/check true)');
+  (select string_agg(t || ': cdm_mapper_all ALL {cdm_mapper} true true'
+                      || case when t = any (pg_temp.record_tables()) then ';metrics_job_read SELECT {metrics_job} true ' else '' end,
+                     '; ' order by t collate "C") from unnest(pg_temp.cdm_tables()) t),
+  'AC-4: every cdm base table has cdm_mapper_all (ALL, to cdm_mapper, using/check true); the record tables also exactly 04a''s metrics_job_read (SELECT to metrics_job, true), the history tables nothing else');
 select is(pg_temp.q($$select string_agg(t || ' ' || r || ':' || pg_temp.privs(r, 'cdm.' || t), ', ' order by t collate "C", o)
                      from unnest(pg_temp.cdm_tables() || array['cash_account', 'party']) t
                     cross join unnest(array['anon', 'authenticated', 'service_role', 'replica_writer']) with ordinality u(r, o)$$),
