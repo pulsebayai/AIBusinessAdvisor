@@ -1,5 +1,5 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-25 · Architecture lock: 04 · Schema lock: 04
+Updated: 2026-12-25 · Architecture lock: 05 · Schema lock: 05
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -9,18 +9,19 @@ Updated: 2026-12-25 · Architecture lock: 04 · Schema lock: 04
 | 02 | tally-replica | Replicate Tally sync tables into `src_tally` (scheduled 5-min pull), freshness and source-vs-replica count checks; per-source consent | Trust | 01b | src_tally, consent, jobs | yes | — | R1 | shipped (PRs #19–#21, #23, 2026-12-24) |
 | 03a | cdm-mapping | Map `src_tally` → `cdm` (ledgers, parties, vouchers, bills, cash and bank) with source/freshness fields; exact reconciliation after every run; figures older than 48 h hidden; Today line says whether figures match Tally | Trust | 02 | cdm.*, mapping job, Today | yes | — | R1 | in-progress (merged, PRs #28–#29; open: first live feed, TalkBack check) |
 | 03b | cdm-stock | Items, stock movements, valuation and the stock check (quantity exact, value within 0.5%) | Trust | 03a | cdm.item, cdm.stock_movement, mapping job | yes | — | R1 | in-progress (merged, PR #30; open: one green nightly, phone check) |
-| 04 | metrics-and-gates | Certified metric definitions (Ossie YAML), metric snapshots, data gates G1–G4, the 15 Dec audit fixes; Data connection screen | Trust | 03a, 03b | metrics.*, Data & team screen | yes | — | R1 | in-progress |
-| 05 | health-score | Score + 4 vitals, drill-down with own history and electronics benchmark ranges, "feels right?" feedback; sector profile onboarding | Health credibility | 04 | health_snapshot, benchmark_range, sector_profile, Today | no | — | R1 | planned |
-| 06 | action-cards | Rules ADV-01–09 (electronics), ₹ impact + ranking, due days, day strip, "Why?", Tally entries, All insights | Habit, Trust | 04 | advisory, action_schedule, Today, All insights | no | — | R1 | planned |
-| 07 | classic-dashboard | Classic dashboard (FR-170) and All tasks | Trust | 04 | Classic, All tasks | no | — | R1 | planned |
+| 04a | metrics-and-gates | Certified metric definitions (Ossie YAML), 35 metrics recalculated within about a minute of new data, data gates G1–G4, the 15 Dec audit fixes; no screen | Trust | 03a, 03b | metrics.*, metrics job | yes | — | R1 | shipped (PRs #26, #33, #34, 2026-12-25; figures show only for the sample company until an accountant certifies the definitions) |
+| 04b | data-connection | Data connection screen: per-area checks, gate results and how to fix them in Tally; consent screen | Trust | 04a | Data & team screen, consent | no | — | R1 | planned |
+| 05 | health-score | Score + 4 vitals, drill-down with own history and electronics benchmark ranges, "feels right?" feedback; sector profile onboarding | Health credibility | 04a | health_snapshot, benchmark_range, sector_profile, Today | no | — | R1 | planned |
+| 06 | action-cards | Rules ADV-01–09 (electronics), ₹ impact + ranking, due days, day strip, "Why?", Tally entries, All insights | Habit, Trust | 04a | advisory, action_schedule, Today, All insights | no | — | R1 | planned |
+| 07 | classic-dashboard | Classic dashboard (FR-170) and All tasks | Trust | 04a | Classic, All tasks | no | — | R1 | planned |
 
 Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, assign + dismiss, Ask AI with eval set, accountant invite) · R3 X1 reminders, X2 GSTR-2B upload, X3 compliance calendar, X4 credit-limit risk, cash forecast (G2) · then P1/P2 per PRD §17.
 
 ## Releases
 Every release passes the Release & regression policy (architecture.md). Records and evidence live in sdlc/releases/.
-- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–07 · Status: in-progress (01a, 01b, 02 shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
+- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–07 · Status: in-progress (01a, 01b, 02, 04a shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
 - R2 — Engagement · Status: planned
 - R3 — Pilot expansion (X1–X4, cash forecast) · Status: planned
 
 ## Batches
-(filled in by the Parallel planning checkpoint; candidates after 04: 05 ∥ 07, then 06)
+(filled in by the Parallel planning checkpoint; candidates after 04a: 05 ∥ 07, then 06; 04b fits beside either)

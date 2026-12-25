@@ -78,7 +78,7 @@ Per step: the tester commits failing tests and logs the reason they fail; the bu
 ### PR-C: running it
 - [x] 9. **M4 job** (1.25 d). Tests: `07_metrics_run_test.sql` for AC-7 and AC-13 to AC-18; both jobs by name and exactly two with the `aiba-metrics-` prefix; a failure in one company leaves the other complete; a rightly empty metric does not make a company due again; a definition with no calculation fails the run instead of looping; after the 30-second limit no new company starts, and the next run takes the ones left out first; retry after 5 minutes; `maintain()` never deletes a run that a value or gate points to. One end-to-end case runs step 3's own fixture through pull, mapping and metrics. *Fails first:* `run_refresh` missing. Build: M4, following Decisions 2 and 3.
 - [x] 10. **Speed and hosted checks** (1 d). Tests: `07_metrics_perf_test.sql` at Nexa ×20 (≤ 10 s calculation, < 50 ms reads); `metrics.hosted.ts` for AC-16 lag and AC-19. Both are expected to pass first time, so the tester proves each can fail with a planted, uncommitted fault. Proof: the 6 commands; `test:hosted` runs after the merge. **Reviewer, then open PR-C.**
-- [ ] 11. **Live on dev** (0.25 d). After the merge and deploy, Raja runs `set-sample-business.sql`. Then: every Nexa metric is `ok` except those behind G2; values are compared with the catalogue; a full regression run on dev is green. Architecture rows are written, the locks released, and 04a is marked shipped.
+- [x] 11. **Live on dev** (0.25 d). After the merge and deploy, Raja runs `set-sample-business.sql`. Then: every Nexa metric is `ok` except those behind G2; values are compared with the catalogue; a full regression run on dev is green. Architecture rows are written, the locks released, and 04a is marked shipped.
 
 ## Decisions (approving this plan accepts them)
 1. **Our own test company instead of extending step 3's.** The spec says to extend step 3's example company. Doing that would change step 3's hand-worked answers each time we add a case. Company M is separate, and one end-to-end case still uses step 3's company.
@@ -195,3 +195,10 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - The job assumes the longest window is 90 days; a longer one must change `refresh_link` too (comment there).
 - Existing test edited: one line in the exact list of hosted check files (`hosted-config.test.ts`); asked Raja, the merge waits for the answer.
 - Next: PR-C, then step 11.
+#### orchestrator · step 11 (live on dev) · 2026-12-25
+- PR-C merged (#34, `046ef47`) on green CI, where the 17-month company took 3.8 s. Migrations and drift check passed on dev. That deploy run is red only at its Android build (Expo's free quota); the cause is fixed in #35.
+- The job calculated the sample company once, in 0.6 s, for its latest mapping. At 23 Dec cash, receivables, overdue, payables, stock value and both stock ages equal the catalogue's table.
+- `set-sample-business.sql` was run on dev by Claude at Raja's request (decision card: "Run it for me"). All 35 metrics now read `ok`; no current metric depends on G2.
+- Full regression on dev: run 51746236261, green, on `76af035`.
+- Still needed before a real company sees a figure: the accountant's certification, and opening bill details from Tally (spec §Risks). If Nexa's Tally sync is over 48 h old, its figures are hidden and the job waits.
+- Locks go to 05 (health score). 04b has no plan yet.
