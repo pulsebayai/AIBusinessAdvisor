@@ -124,6 +124,8 @@ test.describe('action cards a11y', () => {
     await page.keyboard.press('Enter');
     await expect(cancel).toHaveCount(0);
     expect(ctl.tapBodies).toHaveLength(1);
+    // Focus comes back to that card's own Dismiss button.
+    await expect(page.getByRole('button', { name: 'Dismiss: Collect overdue customer bills', exact: true })).toBeFocused();
   });
 
   test('AC-17: the accountant\'s view passes axe', async ({ page }) => {

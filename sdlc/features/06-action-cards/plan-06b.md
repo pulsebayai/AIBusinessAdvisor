@@ -26,7 +26,7 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 ## Steps
 - [x] 1. Shared logic (AC-1, 3 to 6, 14, 15). Tests first. Proof: `npx jest packages/shared`.
 - [x] 2. Cards on Today (AC-1 to 11, 14, 16). Tests first. Proof: jest on the feature and Today; earlier Today tests pass with only this step's added names.
-- [ ] 3. Browser tests (AC-7 to 9, 17, 18), all commands, reviewer, PR-C.
+- [x] 3. Browser tests (AC-7 to 9, 17, 18), all commands, reviewer, PR-C.
 - [ ] 4. Why page (AC-12, 13, 17, 18). Tests first, then all commands, reviewer, PR-D.
 - [ ] 5. Live on dev: Nexa's cards by hand on a phone and in the web app; TalkBack check with Raja.
 
@@ -78,3 +78,8 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 - Assumptions: on web, focus after Cancel is set in the modal's `onDismiss` (react-native-web calls it after its focus trap has restored focus to the element focused when the sheet opened, which would otherwise override ours); on native it is set in an effect once the sheet is closed, as for the result line. A failed dismiss always returns focus to Dismiss (C17 names `why: 'failed'`; `too_late` cannot follow a dismiss). The "Figure looks wrong" report is still sent if the business changed while the tap was out (it was saved). The second reload is immediate, not after 1 s.
 - Open: the web focus path is not covered by a Jest test (Platform.OS is ios); proof belongs to step 3's browser tests.
 - Next: step 3 (browser tests, all commands, reviewer).
+
+#### orchestrator · step 3 · 2026-12-25
+- All 19 card browser tests pass on the web build (stubbed answers), one new: after Cancel, focus lands on that card's Dismiss button.
+- One new test corrected before merge: "a hidden card has no amount" looked for ₹ on the whole page and met the Cash tile's own figure; it now looks at the cards only.
+- Next: PR-C; then tester, step 4.
