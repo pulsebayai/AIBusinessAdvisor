@@ -22,7 +22,7 @@
  * zone proves the child really ran in that zone. Fixed `now` values only; no real clock.
  */
 import * as shared from './index';
-import { formatAsOf } from './formatAsOf';
+import { formatAsOf, formatDay } from './formatAsOf';
 
 // packages/shared has no Node types (lib es2022, types jest): reach Node APIs untyped.
 type SpawnSync = (
@@ -262,5 +262,16 @@ describe('UX-AC-3 review: future on the same IST day → absolute date, never "t
   it('as_of equal to now is still "today" (guard: only later than now is future)', () => {
     const out = formatAsOf('2026-12-22T06:00:00Z', new Date('2026-12-22T06:00:00Z'));
     expect(out.text).toBe(`today, 11:30${NBSP}AM`);
+  });
+});
+
+describe('formatDay (04b): the day in words, always Indian time', () => {
+  it.each([
+    ['2026-12-25T07:46:34Z', '25 December 2026'],
+    ['2026-12-25T18:30:00Z', '26 December 2026'], // midnight IST
+    ['2027-01-01T00:00:00+05:30', '1 January 2027'],
+  ])('%s → %s', (iso, want) => expect(formatDay(iso)).toBe(want));
+  it('throws for an invalid time, like formatAsOf', () => {
+    expect(() => formatDay('never')).toThrow(RangeError);
   });
 });
