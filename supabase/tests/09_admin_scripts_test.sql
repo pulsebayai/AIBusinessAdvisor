@@ -1,7 +1,7 @@
 -- 04b plan step 5: the two admin scripts, run as they are. Each block below is the script with its placeholders filled in;
 -- tests/scripts/admin-scripts.test.ts fails when a block and its script differ.
 begin;
-select plan(14);
+select plan(15);
 create function pg_temp.setup() returns void language plpgsql as $f$ begin execute $script$
 do $$
 declare
@@ -18,6 +18,9 @@ begin
   if exists (select from unnest(array[v_email, v_company, v_name, v_sector, v_type, v_state]) x where x = '' or x like '\_\_%\_\_') then
     raise exception 'setup-business: replace every __PLACEHOLDER__ before running' using errcode = '22023';
   end if;
+  if position('sample' in lower(v_name)) > 0 then
+    raise exception 'setup-business: a real business name may not contain "sample"' using errcode = '22023';
+  end if;
   v_company_id := v_company::uuid;   -- 22P02 if not a uuid
 
   select u.id into v_user from auth.users u where lower(u.email) = lower(v_email);
@@ -29,8 +32,47 @@ begin
     raise exception 'setup-business: that source company already has an active link' using errcode = '23505';
   end if;
 
-  insert into app.business (name, sector, business_type, state_code)
-    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state) returning id into v_business;
+  insert into app.business (name, sector, business_type, state_code, is_sample)
+    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state, false) returning id into v_business;
+  insert into app.membership (business_id, user_id, role) values (v_business, v_user, 'owner');
+  insert into app.source_link (business_id, source_system, source_company_id, sector)
+    values (v_business, 'tally', v_company_id, v_sector::app.sector);
+
+  raise notice 'setup-business: created business %; it waits for the owner''s consent in the app', v_business;
+end $$;
+$script$; end $f$;
+create function pg_temp.setup_sample() returns void language plpgsql as $f$ begin execute $script$
+do $$
+declare
+  v_email    text := btrim('Owner@nexa.test');
+  v_company  text := btrim('c4b00000-0000-4000-8000-000000000001');
+  v_name     text := btrim('Nexa Sample Two');
+  v_sector   text := btrim('electronics');
+  v_type     text := btrim('retailer');
+  v_state    text := btrim('KA');
+  v_company_id uuid;
+  v_user     uuid;
+  v_business uuid;
+begin
+  if exists (select from unnest(array[v_email, v_company, v_name, v_sector, v_type, v_state]) x where x = '' or x like '\_\_%\_\_') then
+    raise exception 'setup-business: replace every __PLACEHOLDER__ before running' using errcode = '22023';
+  end if;
+  if position('sample' in lower(v_name)) > 0 then
+    raise exception 'setup-business: a real business name may not contain "sample"' using errcode = '22023';
+  end if;
+  v_company_id := v_company::uuid;   -- 22P02 if not a uuid
+
+  select u.id into v_user from auth.users u where lower(u.email) = lower(v_email);
+  if v_user is null then
+    raise exception 'setup-business: no user with that email; the owner must sign in to the app once first' using errcode = 'P0002';
+  end if;
+  if exists (select from app.source_link l
+              where l.source_system = 'tally' and l.source_company_id = v_company_id and l.unlinked_at is null) then
+    raise exception 'setup-business: that source company already has an active link' using errcode = '23505';
+  end if;
+
+  insert into app.business (name, sector, business_type, state_code, is_sample)
+    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state, false) returning id into v_business;
   insert into app.membership (business_id, user_id, role) values (v_business, v_user, 'owner');
   insert into app.source_link (business_id, source_system, source_company_id, sector)
     values (v_business, 'tally', v_company_id, v_sector::app.sector);
@@ -54,6 +96,9 @@ begin
   if exists (select from unnest(array[v_email, v_company, v_name, v_sector, v_type, v_state]) x where x = '' or x like '\_\_%\_\_') then
     raise exception 'setup-business: replace every __PLACEHOLDER__ before running' using errcode = '22023';
   end if;
+  if position('sample' in lower(v_name)) > 0 then
+    raise exception 'setup-business: a real business name may not contain "sample"' using errcode = '22023';
+  end if;
   v_company_id := v_company::uuid;   -- 22P02 if not a uuid
 
   select u.id into v_user from auth.users u where lower(u.email) = lower(v_email);
@@ -65,8 +110,8 @@ begin
     raise exception 'setup-business: that source company already has an active link' using errcode = '23505';
   end if;
 
-  insert into app.business (name, sector, business_type, state_code)
-    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state) returning id into v_business;
+  insert into app.business (name, sector, business_type, state_code, is_sample)
+    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state, false) returning id into v_business;
   insert into app.membership (business_id, user_id, role) values (v_business, v_user, 'owner');
   insert into app.source_link (business_id, source_system, source_company_id, sector)
     values (v_business, 'tally', v_company_id, v_sector::app.sector);
@@ -90,6 +135,9 @@ begin
   if exists (select from unnest(array[v_email, v_company, v_name, v_sector, v_type, v_state]) x where x = '' or x like '\_\_%\_\_') then
     raise exception 'setup-business: replace every __PLACEHOLDER__ before running' using errcode = '22023';
   end if;
+  if position('sample' in lower(v_name)) > 0 then
+    raise exception 'setup-business: a real business name may not contain "sample"' using errcode = '22023';
+  end if;
   v_company_id := v_company::uuid;   -- 22P02 if not a uuid
 
   select u.id into v_user from auth.users u where lower(u.email) = lower(v_email);
@@ -101,8 +149,8 @@ begin
     raise exception 'setup-business: that source company already has an active link' using errcode = '23505';
   end if;
 
-  insert into app.business (name, sector, business_type, state_code)
-    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state) returning id into v_business;
+  insert into app.business (name, sector, business_type, state_code, is_sample)
+    values (v_name, v_sector::app.sector, v_type::app.business_type, v_state, false) returning id into v_business;
   insert into app.membership (business_id, user_id, role) values (v_business, v_user, 'owner');
   insert into app.source_link (business_id, source_system, source_company_id, sector)
     values (v_business, 'tally', v_company_id, v_sector::app.sector);
@@ -160,6 +208,7 @@ insert into auth.users (id, email) select 'a9b00000-0000-4000-8000-000000000001'
 create function pg_temp.made() returns setof app.business language sql as $$ select * from app.business where name = 'Setup Test Traders' $$;
 
 select throws_ok('select pg_temp.setup_blank()', '22023', null, 'setup: a placeholder left in stops it');
+select throws_ok('select pg_temp.setup_sample()', '22023', null, 'setup: a sample name stops it');
 select throws_ok('select pg_temp.setup_stranger()', 'P0002', null, 'setup: an owner who never signed in stops it');
 select is((select count(*) from pg_temp.made()), 0::bigint, 'setup: a stopped run creates nothing');
 select lives_ok('select pg_temp.setup()', 'setup: runs once');

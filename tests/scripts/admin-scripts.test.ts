@@ -45,6 +45,7 @@ describe('admin scripts in 09_admin_scripts_test.sql', () => {
   it.each([
     ['setup', 'setup-business.sql'],
     ['setup_blank', 'setup-business.sql'],
+    ['setup_sample', 'setup-business.sql'],
     ['setup_stranger', 'setup-business.sql'],
     ['link_sample', 'link-tally-company.sql'],
   ])('%s is %s with its placeholders filled in', (name, file) => {
