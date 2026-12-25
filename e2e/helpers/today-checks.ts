@@ -6,13 +6,15 @@ import { BUSINESS } from './users';
 /**
  * 03 step 15: shared helpers for `today-checks.spec.ts` and `a11y-checks.spec.ts`.
  * `routeToday` fulfils both Today RPCs by `page.route` (no DB state needed beyond the signed-in
- * fixture owner); change `ctl.header` / `ctl.checks` between polls to change the next answers.
+ * fixture owner), and the two health RPCs with no rows (05b, `routeNoHealth`); change `ctl.header` / `ctl.checks` between polls to change the next answers.
  * The line helpers read the freshness line as 02's specs do (aria-label "Data status: …",
  * visible words without the aria-hidden icon, NBSP kept).
  */
 
 export const HEADER_RPC = '**/rest/v1/rpc/today_header';
 export const CHECKS_RPC = '**/rest/v1/rpc/today_checks';
+/** 05b: the health section's two calls (helpers/health.ts answers them with rated rows). */
+export const HEALTH_RPCS = ['**/rest/v1/rpc/health_vitals', '**/rest/v1/rpc/health_score'] as const;
 export const NEXA_ID = 'b0000000-0000-4000-8000-000000000001'; // fixtures/nexa/seed.sql
 export const OTHER_BUSINESS_ID = 'b0000000-0000-4000-8000-0000000000ff'; // synthetic, never seeded
 export const NBSP = '\u00a0';
@@ -49,8 +51,22 @@ export type TodayRoutes = {
 
 const CORS = { 'access-control-allow-origin': '*' };
 
+/**
+ * 05b: answers `health_vitals` and `health_score` with no rows (nothing rated: Today as before), so a spec that stubs
+ * a fresh or stale header never reaches real, rated data on hosted dev. Playwright tries the most recently registered
+ * route first, so `routeHealth` (helpers/health.ts), which registers its own after this, wins.
+ */
+export async function routeNoHealth(page: Page) {
+  for (const rpc of HEALTH_RPCS) {
+    await page.route(rpc, (route) =>
+      route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 200, headers: CORS, json: [] }),
+    );
+  }
+}
+
 export async function routeToday(page: Page, header: HeaderMode, checks: ChecksMode): Promise<TodayRoutes> {
   const ctl: TodayRoutes = { header, checks, headerPosts: 0, checksPosts: 0, checksBodies: [], checksGate: null };
+  await routeNoHealth(page);
   await page.route(HEADER_RPC, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     ctl.headerPosts += 1;

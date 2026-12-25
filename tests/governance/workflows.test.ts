@@ -386,9 +386,23 @@ describe('AC-5: no hosted-config pushes, seeding, link or non-local reset in wor
   test('deploy-dev.yml triggers only on push to main and workflow_dispatch without inputs', () => {
     const wf = load('deploy-dev.yml');
     expect(Object.keys(wf.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch']);
-    expect(wf.on?.push).toEqual({ branches: ['main'] });
+    // 01c: a docs-only push starts no run at all. It used to queue one, which cancelled a waiting code deploy
+    // (GitHub keeps one pending run per concurrency group) and then deployed nothing, on a green run.
+    expect(wf.on?.push).toEqual({ branches: ['main'], paths: ['**', '!sdlc/**', '!**/*.md', '.claude/**', 'CLAUDE.md', 'REVIEW.md'] });
     const wd = wf.on?.workflow_dispatch as { inputs?: unknown } | null | undefined;
     expect(wd?.inputs ?? null).toBeNull();
+  });
+
+  test('01c: the push paths are the code filter, then the governance filter, of the changes job', () => {
+    const wf = load('deploy-dev.yml');
+    const list = (id: string, key: string) => {
+      const st = stepsOf(wf.jobs?.changes).find((s) => (s as { id?: string }).id === id);
+      const lines = String(st?.with?.filters ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+      expect(lines[0]).toBe(`${key}:`);
+      return lines.slice(1).map((l) => l.replace(/^- '(.*)'$/, '$1'));
+    };
+    // Order matters: the last matching pattern wins, so governance files must come after the exclusions.
+    expect((wf.on?.push as { paths?: string[] }).paths).toEqual([...list('filter', 'code'), ...list('governance', 'governance')]);
   });
 
   test('no workflow uses pull_request_target', () => {
@@ -520,7 +534,9 @@ describe('AC-10: regression.yml job graph', () => {
     }
   });
 
-  test('preflight and smoke declare environment = the target; full-mode jobs with secrets declare dev', () => {
+  // 01c AC-12 (spec "Existing tests changed"): full-mode jobs with secrets declared `dev`; they now declare the
+  // run's target (dev and staging full runs; prod never runs full).
+  test('preflight and smoke declare environment = the target; full-mode jobs with secrets declare the target (01c)', () => {
     const w = wf();
     const envName = (j: Job | undefined, sc: Scenario) => {
       const e = j?.environment;
@@ -532,12 +548,15 @@ describe('AC-10: regression.yml job graph', () => {
       expect({ job: 'preflight', env: envName(w.jobs?.preflight, sc) }).toEqual({ job: 'preflight', env: t });
       expect({ job: 'smoke', env: envName(w.jobs?.smoke, sc) }).toEqual({ job: 'smoke', env: t });
     }
-    const sc = dispatch('dev', 'full', false);
-    for (const [name, job] of Object.entries(w.jobs ?? {})) {
-      const secrets = [...JSON.stringify(job).matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]).filter((s) => s !== 'GITHUB_TOKEN');
-      if (secrets.length === 0) continue;
-      expect({ job: name, env: envName(job, sc) }).toEqual({ job: name, env: 'dev' });
+    for (const t of ['dev', 'staging']) {
+      const sc = dispatch(t, 'full', false);
+      for (const [name, job] of Object.entries(w.jobs ?? {})) {
+        const secrets = [...JSON.stringify(job).matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]).filter((s) => s !== 'GITHUB_TOKEN');
+        if (secrets.length === 0) continue;
+        expect({ job: name, env: envName(job, sc) }).toEqual({ job: name, env: t });
+      }
     }
+    expect(envName(w.jobs?.prepare, schedule)).toBe('dev');
   });
 
   test('notify: always() on schedule/dispatch, GITHUB_TOKEN only, issue "Regression failing: <target>" labelled regression-failure, assigned to vars.REGRESSION_ASSIGNEE, closes on recovery', () => {
@@ -580,9 +599,11 @@ describe('AC-10: regression.yml job graph', () => {
     expect(run).not.toMatch(/inputs\.mode/);
   });
 
+  // 01c AC-12: the purge's target is the run's (was `--target dev` literally); the resolved value per target is
+  // asserted in '01c AC-12' below.
   test('prepare: purge (no flags) before loading fixtures/hosted/tenancy.sql with native_email', () => {
     const run = runText(wf().jobs?.prepare);
-    const purge = run.search(/purge-test-data\.mjs --target dev|purge:dev/);
+    const purge = run.search(/purge-test-data\.mjs --target\b|purge:/);
     const load = run.search(/fixtures\/hosted\/tenancy\.sql/);
     expect(purge).toBeGreaterThanOrEqual(0);
     expect(load).toBeGreaterThan(purge);
@@ -626,7 +647,8 @@ describe('AC-10: regression.yml job graph', () => {
     const runCmd = steps[runIdx]?.run ?? '';
     expect(runCmd).toMatch(/--grep-invert @local-only/);
     expect(runCmd).toMatch(/--workers=1/);
-    const purgeSteps = steps.filter((s) => /purge-test-data\.mjs --target dev|purge:dev/.test(s.run ?? ''));
+    // 01c AC-12: purge target = the run's (resolved per target in '01c AC-12' below)
+    const purgeSteps = steps.filter((s) => /purge-test-data\.mjs --target\b|purge:/.test(s.run ?? ''));
     expect(purgeSteps.length).toBeGreaterThan(0);
     expect(purgeSteps.every((s) => /always\(\)/.test(String(s.if ?? '')))).toBe(true);
     // the purge is after the test run (last step, or followed only by uploads/summaries)
@@ -993,7 +1015,7 @@ describe('A8 N6: prepare drops a leftover pgTAP before purge and fixture', () =>
     const steps = stepsOf(load('regression.yml').jobs?.prepare);
     const guard = steps.findIndex((s) => /db-guard\.mjs/.test(s.run ?? ''));
     const drop = steps.findIndex((s) => /drop extension if exists pgtap/.test(s.run ?? ''));
-    const purge = steps.findIndex((s) => /purge-test-data\.mjs --target dev|purge:dev/.test(s.run ?? ''));
+    const purge = steps.findIndex((s) => /purge-test-data\.mjs --target\b|purge:/.test(s.run ?? '')); // 01c: the run's target
     const fixture = steps.findIndex((s) => /fixtures\/hosted\/tenancy\.sql/.test(s.run ?? ''));
     expect(guard).toBeGreaterThanOrEqual(0);
     expect(drop).toBeGreaterThan(guard);
@@ -1705,5 +1727,209 @@ describe('A18 R2: deploy-dev EAS dev build step fails loud when the build cannot
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/fingerprint/i);
     expect(lines.some((l) => /\bexit\s+[1-9]\d*\b/.test(l))).toBe(true);
+  });
+});
+
+// ================================================================== 01c AC-12 / AC-13 (staging)
+const envNameOf = (j: Job | undefined, sc: Scenario) => {
+  const e = j?.environment;
+  return expand(e && typeof e === 'object' ? (e as { name?: unknown }).name : e, ctxFor(sc));
+};
+/** A step's env as the runner sees it (workflow, job, step), expanded for a scenario. */
+function stepEnvOf(st: Step, job: Job, wf: Workflow, sc: Scenario): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const scope of [wf.env, job.env, st.env]) for (const [k, v] of Object.entries(scope ?? {})) env[k] = expand(v, ctxFor(sc));
+  return env;
+}
+/** Raw (unexpanded) value of a variable for a step, nearest scope first. */
+const rawEnvOf = (st: Step, job: Job, wf: Workflow, k: string) => String(st.env?.[k] ?? job.env?.[k] ?? wf.env?.[k] ?? '');
+const MARKER_RUN = 'node scripts/hosted/staging-marker.mjs';
+const touchesDb = (s: Step) => /SUPABASE_DB_URL/.test(JSON.stringify(s.env ?? {})) || /SUPABASE_DB_URL/.test(s.run ?? '');
+
+/** db-guard is the first step that touches the DB URL and staging-marker the second, both seeing E2E_TARGET = t. */
+function expectGuardThenMarker(w: Workflow, name: string, targets: [Scenario, string][]) {
+  const job = w.jobs?.[name] as Job;
+  expect({ job: name, exists: job !== undefined }).toEqual({ job: name, exists: true });
+  expect({ job: name, jobEnvDbUrl: /SUPABASE_DB_URL/.test(JSON.stringify(job.env ?? {})) }).toEqual({ job: name, jobEnvDbUrl: false });
+  const db = stepsOf(job).filter(touchesDb);
+  expect({ job: name, first: (db[0]?.run ?? '').trim(), second: (db[1]?.run ?? '').trim() }).toEqual({
+    job: name,
+    first: 'node scripts/hosted/db-guard.mjs',
+    second: MARKER_RUN,
+  });
+  expect({ job: name, url: SECRET_DB_URL.test(envStr(db[1], 'SUPABASE_DB_URL')) }).toEqual({ job: name, url: true });
+  for (const [sc, t] of targets) {
+    expect({ job: name, target: t, guard: stepEnvOf(db[0], job, w, sc).E2E_TARGET, marker: stepEnvOf(db[1], job, w, sc).E2E_TARGET }).toEqual({
+      job: name,
+      target: t,
+      guard: t,
+      marker: t,
+    });
+  }
+}
+
+describe('01c AC-12: regression.yml runs the full suite against staging', () => {
+  const wf = () => load('regression.yml');
+  const full = (t: string) => dispatch(t, 'full', false);
+
+  test('staging + full runs the full job set', () => {
+    const sc = full('staging');
+    expect(runningJobs(wf(), sc, regressionOutputs(sc))).toEqual(FULL_JOBS);
+  });
+
+  test.each(['dev', 'staging'])('%s + full: prepare, hosted-checks, db and e2e use environment = the target', (t) => {
+    for (const name of ['prepare', 'hosted-checks', 'db', 'e2e']) {
+      expect({ job: name, env: envNameOf(wf().jobs?.[name], full(t)) }).toEqual({ job: name, env: t });
+    }
+  });
+
+  test('schedule: prepare, hosted-checks, db and e2e use dev', () => {
+    for (const name of ['prepare', 'hosted-checks', 'db', 'e2e']) expect({ job: name, env: envNameOf(wf().jobs?.[name], schedule) }).toEqual({ job: name, env: 'dev' });
+  });
+
+  test.each(['prepare', 'hosted-checks', 'db'])('%s: db-guard.mjs, then staging-marker.mjs, before any other step touches the database', (name) => {
+    expectGuardThenMarker(wf(), name, [
+      [full('dev'), 'dev'],
+      [full('staging'), 'staging'],
+      [schedule, 'dev'],
+    ]);
+  });
+
+  test('hosted-checks: the hosted tests still run after a failed drift check, never after a failed guard or marker', () => {
+    const steps = stepsOf(wf().jobs?.['hosted-checks']);
+    const idOf = (re: RegExp) => String((steps.find((s) => re.test(s.run ?? '')) as { id?: string } | undefined)?.id ?? 'no id');
+    const cond = String(steps.find((s) => /npm run test:hosted/.test(s.run ?? ''))?.if ?? '');
+    expect(cond).toMatch(/always\(\)|!cancelled\(\)/);
+    for (const re of [/db-guard\.mjs/, /staging-marker\.mjs/]) expect(cond).toContain(`steps.${idOf(re)}.outcome == 'success'`);
+    expect(cond).not.toContain('||');
+  });
+
+  test('every job that uses the DB URL is guarded (no new unguarded DB job)', () => {
+    const jobs = Object.entries(wf().jobs ?? {}).filter(([n, j]) => n !== 'preflight' && /secrets\.SUPABASE_DB_URL/.test(JSON.stringify(j)));
+    expect(jobs.map(([n]) => n).sort()).toEqual(['db', 'hosted-checks', 'prepare']);
+  });
+
+  test('staging: e2e (and db) run only after prepare succeeded', () => {
+    const sc = full('staging');
+    const running = runningJobs(wf(), sc, regressionOutputs(sc), new Set(['prepare']));
+    expect(running).not.toContain('e2e');
+    expect(running).not.toContain('db');
+    expect(String(wf().jobs?.e2e?.if ?? '')).toMatch(/needs\.prepare\.result == 'success'/);
+  });
+
+  test.each(['dev', 'staging'])('%s: every purge (prepare, e2e) targets the run, with E2E_TARGET and SUPABASE_REF from the target', (t) => {
+    const w = wf();
+    let count = 0;
+    for (const name of ['prepare', 'e2e']) {
+      const job = w.jobs?.[name] as Job;
+      for (const st of stepsOf(job).filter((s) => /purge-test-data\.mjs|purge:/.test(s.run ?? ''))) {
+        count++;
+        const run = resolvedRun(st, job, w, ctxFor(full(t)));
+        expect({ job: name, run }).toEqual({ job: name, run: expect.stringMatching(new RegExp(`purge-test-data\\.mjs --target[ =]["']?${t}["']?(\\s|$)`)) });
+        expect({ job: name, e2e: stepEnvOf(st, job, w, full(t)).E2E_TARGET }).toEqual({ job: name, e2e: t });
+        expect({ job: name, ref: VARS_REF.test(rawEnvOf(st, job, w, 'SUPABASE_REF')) }).toEqual({ job: name, ref: true });
+      }
+    }
+    expect(count).toBe(2);
+  });
+
+  test.each(['dev', 'staging'])('%s: the e2e build gets EXPO_PUBLIC_APP_ENV = the target', (t) => {
+    const w = wf();
+    const job = w.jobs?.e2e as Job;
+    const st = stepsOf(job).find((s) => /test:e2e/.test(s.run ?? ''));
+    expect(st).toBeDefined();
+    expect(stepEnvOf(st ?? {}, job, w, full(t)).EXPO_PUBLIC_APP_ENV).toBe(t);
+  });
+
+  test('the Sentry canary skips (with its reason) unless E2E_TARGET is dev', () => {
+    const spec = readText(path.join(repoRoot, 'e2e', 'hosted', 'sentry-canary.spec.ts'));
+    expect(spec).toMatch(/test\.skip\(\s*e2eTarget\(\)\s*!==\s*'dev'\s*,\s*'[^']{10,}'\s*\)/);
+  });
+
+  test('prod + full: preflight refuses, and no job holding a secret runs besides preflight (environment prod, no secrets)', () => {
+    const w = wf();
+    const sc = full('prod');
+    const running = runningJobs(w, sc, regressionOutputs(sc), new Set(['preflight']));
+    const withSecrets = running.filter((n) =>
+      [...JSON.stringify(w.jobs?.[n] ?? {}).matchAll(/secrets\.([A-Za-z0-9_]+)/g)].some((m) => m[1] !== 'GITHUB_TOKEN'),
+    );
+    expect(withSecrets).toEqual(['preflight']);
+    expect(envNameOf(w.jobs?.preflight, sc)).toBe('prod');
+  });
+});
+
+describe('01c AC-13: deploy-staging.yml', () => {
+  const wf = () => load('deploy-staging.yml');
+  const sc: Scenario = { label: 'dispatch', event: 'workflow_dispatch', inputs: {}, resolved: { target: 'staging', mode: 'deploy' } };
+  const outs = (job: string) => (job === 'preflight' ? { target: 'staging', mode: 'deploy', ref: 's'.repeat(20) } : {});
+
+  test('workflow_dispatch only, without inputs', () => {
+    const w = wf();
+    expect(Object.keys(w.on ?? {})).toEqual(['workflow_dispatch']);
+    const wd = w.on?.workflow_dispatch as { inputs?: unknown } | null | undefined;
+    expect(wd?.inputs ?? null).toBeNull();
+  });
+
+  test('concurrency hosted-staging; permissions contents: read only; every job ≤ 20 min', () => {
+    const w = wf();
+    expect(w.concurrency?.group).toBe('hosted-staging');
+    expect(w.permissions).toEqual({ contents: 'read' });
+    for (const [name, j] of Object.entries(w.jobs ?? {})) {
+      expect({ job: name, permissions: j.permissions }).toEqual({ job: name, permissions: undefined });
+      const t = j['timeout-minutes'];
+      expect({ job: name, ok: typeof t === 'number' && t >= 1 && t <= 20 }).toEqual({ job: name, ok: true });
+    }
+  });
+
+  test('jobs are exactly preflight → migrate → drift, all with environment staging', () => {
+    const jobs = wf().jobs ?? {};
+    expect(Object.keys(jobs).sort()).toEqual(['drift', 'migrate', 'preflight']);
+    expect(needsOf(jobs.migrate ?? {})).toContain('preflight');
+    expect(needsOf(jobs.drift ?? {})).toContain('migrate');
+    for (const name of ['preflight', 'migrate', 'drift']) expect({ job: name, env: envNameOf(jobs[name], sc) }).toEqual({ job: name, env: 'staging' });
+  });
+
+  test('a dispatch runs all three; a failed preflight stops migrate and drift', () => {
+    expect(runningJobs(wf(), sc, outs)).toEqual(['drift', 'migrate', 'preflight']);
+    expect(runningJobs(wf(), sc, outs, new Set(['preflight']))).toEqual(['preflight']);
+  });
+
+  test('preflight runs preflight.mjs --target staging --mode deploy with the DB URL secret', () => {
+    const st = stepsOf(wf().jobs?.preflight).find((s) => /preflight\.mjs/.test(s.run ?? ''));
+    expect((st?.run ?? '').trim()).toMatch(/preflight\.mjs --target staging --mode deploy$/);
+    expect(envStr(st, 'SUPABASE_DB_URL')).toMatch(SECRET_DB_URL);
+    expect(envStr(st, 'SUPABASE_REF')).toMatch(VARS_REF);
+  });
+
+  test.each(['migrate', 'drift'])('%s: db-guard.mjs, then staging-marker.mjs, first (E2E_TARGET staging)', (name) => {
+    expectGuardThenMarker(wf(), name, [[sc, 'staging']]);
+  });
+
+  test('migrate: db push --remote="$SUPABASE_DB_URL" --skip-vault, with the same Supabase CLI pin as deploy-dev', () => {
+    const job = wf().jobs?.migrate;
+    const run = runText(job).replace(/\\\n\s*/g, ' ');
+    expect(run).toMatch(/supabase db push --remote="\$SUPABASE_DB_URL" --skip-vault\b/);
+    const pin = (j: Job | undefined) => stepsOf(j).find((s) => s.uses === 'supabase/setup-cli@v1')?.with?.version;
+    expect(pin(job)).toBeDefined();
+    expect(String(pin(job))).toBe(String(pin(load('deploy-dev.yml').jobs?.migrate)));
+  });
+
+  test('drift: check-drift.sh with SUPABASE_REF from vars and E2E_TARGET staging', () => {
+    const w = wf();
+    const job = w.jobs?.drift as Job;
+    const st = stepsOf(job).find((s) => /check-drift\.sh/.test(s.run ?? ''));
+    expect(st).toBeDefined();
+    expect(envStr(st, 'SUPABASE_REF')).toMatch(VARS_REF);
+    expect(stepEnvOf(st ?? {}, job, w, sc).E2E_TARGET).toBe('staging');
+  });
+
+  test('hygiene: pinned uses, no set -x, no secret in a run line, no job-level if reading vars/secrets/env, no EAS step', () => {
+    const w = wf();
+    const steps = Object.values(w.jobs ?? {}).flatMap((j) => stepsOf(j));
+    expect(steps.filter((s) => s.uses && !/@[^@\s]+$/.test(s.uses)).map((s) => s.uses)).toEqual([]);
+    expect(steps.filter((s) => /\bset -[a-z]*x/.test(s.run ?? '')).map((s) => s.name ?? s.run)).toEqual([]);
+    expect(steps.filter((s) => /\$\{\{\s*secrets\./.test(s.run ?? '')).map((s) => s.name ?? s.run)).toEqual([]);
+    expect(Object.entries(w.jobs ?? {}).filter(([, j]) => j.if !== undefined && JOB_IF_BANNED.test(String(j.if))).map(([n]) => n)).toEqual([]);
+    expect(steps.filter((s) => /\beas\b/.test(s.run ?? '') || /expo-github-action/.test(s.uses ?? '')).map((s) => s.name ?? s.run)).toEqual([]);
   });
 });

@@ -15,6 +15,8 @@ import {
   Text,
   space,
 } from '../../ui';
+import { HealthSection } from '../health/HealthSection';
+import { useHealth } from '../health/useHealth';
 import { NoBusinessScreen } from './NoBusinessScreen';
 import { freshnessLine, sectorLabel } from './labels';
 import { useTodayHeader } from './useTodayHeader';
@@ -26,22 +28,33 @@ import { useTodayHeader } from './useTodayHeader';
  */
 export function TodayScreen() {
   const { signOut, signOutEverywhere } = useSession();
-  const { state, header, checks, retry, couldntRefresh } = useTodayHeader();
+  const { state, header, checks, retry, couldntRefresh, lastSuccessAt } = useTodayHeader();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [everywhereFailed, setEverywhereFailed] = useState(false);
   // A4: the header title (business name, or the brand on loading/E6/E7) gets focus on open.
   const titleRef = useRef<TextInstance>(null);
 
-  if (state === 'none') return <NoBusinessScreen />;
-
   const ready = state === 'ready' && header ? header : undefined;
+  // 05b: the health section is asked for only while the figures can be shown (fresh or stale), and never for sales
+  // staff (the server gives them no rows; as on the Classic dashboard, they are not asked).
+  const asksHealth =
+    (ready?.freshnessStatus === 'fresh' || ready?.freshnessStatus === 'stale') && ready.role !== 'sales_staff';
+  const { health } = useHealth(asksHealth && ready ? ready.businessId : null, lastSuccessAt);
+
+  if (state === 'none') return <NoBusinessScreen />;
 
   const doSignOut = () => {
     setSigningOut(true);
     setMenuOpen(false);
     void signOut();
   };
+
+  // 04b A1-2: the way to Data connection, from what Today already knows (no extra request).
+  const connectionMissing =
+    ready?.freshnessStatus === 'not_synced' ||
+    checks?.reason === 'no_consent' ||
+    checks?.reason === 'no_link';
 
   const doSignOutEverywhere = async () => {
     setSigningOut(true);
@@ -88,7 +101,8 @@ export function TodayScreen() {
             </Text>
           </View>
         ) : null}
-        {ready ? (
+        {ready && health ? <HealthSection health={health} /> : null}
+        {ready && !health ? (
           <EmptyState
             title={copy.today.emptyTitle}
             body={
@@ -96,6 +110,13 @@ export function TodayScreen() {
                 ? copy.today.emptyBody
                 : copy.today.emptyBodyIncoming
             }
+          />
+        ) : null}
+        {ready ? (
+          <Button
+            variant={connectionMissing ? 'primary' : 'ghost'}
+            label={copy.connection.checkConnection}
+            onPress={() => openPage('/data-connection')}
           />
         ) : null}
         {state === 'error' ? (

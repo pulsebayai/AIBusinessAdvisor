@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './helpers/test';
+import { routeNoHealth } from './helpers/today-checks';
 import { BUSINESS, STATE } from './helpers/users';
 
 // 02 step 5 (tests first): the Today header freshness line on the web build.
@@ -32,6 +33,8 @@ type HeaderRoute = { mode: Mode; posts: number };
 /** Fulfils every today_header POST from `ctl.mode`; change `mode` to change the next answer. */
 async function routeHeader(page: Page, initial: Mode): Promise<HeaderRoute> {
   const ctl: HeaderRoute = { mode: initial, posts: 0 };
+  // 05b: a fresh or stale header must not reach real, rated health data on hosted dev.
+  await routeNoHealth(page);
   await page.route(RPC, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     ctl.posts += 1;

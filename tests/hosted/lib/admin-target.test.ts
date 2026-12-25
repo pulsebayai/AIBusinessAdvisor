@@ -94,3 +94,42 @@ describe('e2eTarget / isHostedTarget', () => {
     expect(() => e2eTarget({ E2E_TARGET: 'production' })).toThrow();
   });
 });
+
+// 01c AC-11: E2E_TARGET=staging accepts exactly https://<SUPABASE_REF>.supabase.co when SUPABASE_REF is not a dev
+// ref (same rule as purge, AC-10); everything else on staging throws. dev rules are unchanged (cases above).
+describe('01c AC-11: assertAdminTarget on staging', () => {
+  const STG = 's'.repeat(20);
+  const stgUrl = `https://${STG}.supabase.co`;
+  const stg = (ref?: string): NodeJS.ProcessEnv => (ref === undefined ? { E2E_TARGET: 'staging' } : { E2E_TARGET: 'staging', SUPABASE_REF: ref });
+
+  test('the SUPABASE_REF host (not a dev ref) is allowed, with or without trailing slash', () => {
+    expect(() => assertAdminTarget(stgUrl, stg(STG), REFS)).not.toThrow();
+    expect(() => assertAdminTarget(`${stgUrl}/`, stg(STG), REFS)).not.toThrow();
+  });
+
+  test.each<[string, string, NodeJS.ProcessEnv]>([
+    ['SUPABASE_REF missing', stgUrl, stg()],
+    ['SUPABASE_REF empty', stgUrl, stg('')],
+    ['host ref differs from SUPABASE_REF', `https://${FOREIGN}.supabase.co`, stg(STG)],
+    ['the dev ref as SUPABASE_REF', devUrl, stg(DEV)],
+    ['staging ref over http', `http://${STG}.supabase.co`, stg(STG)],
+    ['staging ref with a port', `https://${STG}.supabase.co:8443`, stg(STG)],
+    ['staging ref under db.', `https://db.${STG}.supabase.co`, stg(STG)],
+    ['staging ref as a subdomain of another host', `https://${STG}.supabase.co.example.invalid`, stg(STG)],
+    ['credentials on the staging host', `https://u:p@${STG}.supabase.co`, stg(STG)],
+    ['userinfo trick', `https://${STG}.supabase.co@evil.example.invalid`, stg(STG)],
+  ])('%s → throws, naming no URL or ref', (_n, url, e) => {
+    let message = '';
+    try {
+      assertAdminTarget(url, e, REFS);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).not.toBe('');
+    for (const v of [STG, FOREIGN, DEV, 'supabase.co']) expect(message).not.toContain(v);
+  });
+
+  test.each([['prod'], ['dev'], ['local']])('E2E_TARGET=%s with SUPABASE_REF = a staging host → throws (unchanged)', (t) => {
+    expect(() => assertAdminTarget(stgUrl, { E2E_TARGET: t, SUPABASE_REF: STG }, REFS)).toThrow();
+  });
+});

@@ -1,5 +1,5 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-25 · Architecture lock: 04b · Schema lock: 07
+Updated: 2026-12-25 · Architecture lock: 03c · Schema lock: 03c
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -10,19 +10,20 @@ Updated: 2026-12-25 · Architecture lock: 04b · Schema lock: 07
 | 03a | cdm-mapping | Map `src_tally` → `cdm` (ledgers, parties, vouchers, bills, cash and bank) with source/freshness fields; exact reconciliation after every run; figures older than 48 h hidden; Today line says whether figures match Tally | Trust | 02 | cdm.*, mapping job, Today | yes | — | R1 | in-progress (merged, PRs #28–#29; open: first live feed, TalkBack check) |
 | 03b | cdm-stock | Items, stock movements, valuation and the stock check (quantity exact, value within 0.5%) | Trust | 03a | cdm.item, cdm.stock_movement, mapping job | yes | — | R1 | in-progress (merged, PR #30; open: one green nightly, phone check) |
 | 04a | metrics-and-gates | Certified metric definitions (Ossie YAML), 35 metrics recalculated within about a minute of new data, data gates G1–G4, the 15 Dec audit fixes; no screen | Trust | 03a, 03b | metrics.*, metrics job | yes | — | R1 | shipped (PRs #26, #33, #34, 2026-12-25; figures show only for the sample company until an accountant certifies the definitions) |
-| 04b | data-connection | Data connection screen: per-area checks, gate results and how to fix them in Tally; consent screen | Trust | 04a | Data & team screen, consent | no | — | R1 | planned |
+| 04b | data-connection | Data connection screen: per-area checks, gate results and how to fix them in Tally; consent screen | Trust | 04a | Data & team screen, consent | yes | — | R1 | in-progress (merged and live on dev, PRs #38, #52; open: regression run on dev, TalkBack check, contact address, lawyer's review of the wording, fresh emailed code before consent) |
 | 05a | health-score | Rating rules for cash, margin, collections and stock; score, daily record, electronics sector ranges; no screen | Health credibility | 04a | metrics.health_*, benchmark_range, health job | yes | — | R1 | in-progress (merged and live on dev, PRs #36, #43; open: one green dev regression; only the sample company is rated until an accountant certifies the rules) |
 | 05b | health-score | Today section, drill-down with own history and sector range, "feels right?" feedback, business type question | Health credibility | 05a | Today, drill-down screen, feedback | no | — | R1 | planned |
 | 06a | action-rules | Card rules ADV-01, 07, 08, 09 and supplier bills, weekly plan, due days, "Why?", Tally entries, done and dismiss; no screen | Habit, Trust | 05a | metrics.action*, job | yes | — | R1 | in-progress |
 | 06b | action-screens | Today cards, day strip, "Why?", entries, done and dismiss with a reason, fix link on each vital | Habit, Trust | 06a, 05b | Today | no | — | R1 | planned |
 | 06c | insights-and-tasks | All insights (watch items, good news) and All tasks | Habit | 06a, 04b | All insights, All tasks | yes | — | R1 | planned |
-| 07 | classic-dashboard | Classic dashboard (FR-170); All tasks moved to 06c | Trust | 04a | Classic | no | — | R1 | planned |
+| 07 | classic-dashboard | Classic dashboard (FR-170); All tasks moved to 06c | Trust | 04a | Classic | no | — | R1 | in-progress (merged and live on dev, PRs #39, #47, #53; one green dev regression, run 51760622286; open: phone check with TalkBack) |
+| 08 | web-app | The app in the browser as a second channel: content policy, sign-in limits, sign out everywhere; dev only until Raja approves it for real businesses | Habit | 01b | app shell, session, web build, deploy | yes | — | R1 | in-progress (W1, W2, W3, W5 merged, PR #44; W4 and W6 in draft PR #49, waiting for the production app settings after 1 January) |
 
 Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, assign, Ask AI with eval set, accountant invite) · R3 X1 reminders, X2 GSTR-2B upload, X3 compliance calendar, X4 credit-limit risk, cash forecast (G2) · then P1/P2 per PRD §17.
 
 ## Releases
 Every release passes the Release & regression policy (architecture.md). Records and evidence live in sdlc/releases/.
-- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–07 · Status: in-progress (01a, 01b, 02, 04a shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
+- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–08 · Status: in-progress (01a, 01b, 02, 04a shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
 - R2 — Engagement · Status: planned
 - R3 — Pilot expansion (X1–X4, cash forecast) · Status: planned
 

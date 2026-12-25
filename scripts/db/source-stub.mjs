@@ -11,7 +11,9 @@
 //   2. as the stub admin: drop + create database `tally_source_stub`, drop the old reader role;
 //   3. as the stub admin in the stub: load fixtures/source/tally-sync-schema.sql + stub-data.sql, apply
 //      the real scripts/source/tally-reader.sql for the allow-listed companies, set the reader password,
-//      store both reader scripts verbatim in stub_admin.reader_script;
+//      store both reader scripts verbatim in stub_admin.reader_script, plus (01c, 08_release_scripts_test) the
+//      production reader scripts and the release scripts link-business.sql, mark-staging.sql, setup-production-sample.sql
+//      and project-kind.sql;
 //   4. as the URL's user: Vault secrets tally_source_dsn_ci (reader), tally_source_admin_dsn_ci (stub
 //      admin), tally_advisor_dsn_ci (second session on the advisor DB, AC-10); delete by name, then create.
 // DSN host = the server's own address (`inet_server_addr()`): dblink runs inside the container, where
@@ -36,6 +38,15 @@ const FILES = {
   data: path.join(REPO, 'fixtures', 'source', 'stub-data.sql'),
   readerUp: path.join(REPO, 'scripts', 'source', 'tally-reader.sql'),
   readerDown: path.join(REPO, 'scripts', 'source', 'tally-reader.down.sql'),
+};
+// 01c: stored verbatim beside the reader scripts (pgTAP cannot read repo files); this script never runs them.
+const STORED = {
+  'tally-reader-prod.sql': path.join(REPO, 'scripts', 'source', 'tally-reader-prod.sql'),
+  'tally-reader-prod.down.sql': path.join(REPO, 'scripts', 'source', 'tally-reader-prod.down.sql'),
+  'link-business.sql': path.join(REPO, 'scripts', 'admin', 'link-business.sql'),
+  'mark-staging.sql': path.join(REPO, 'scripts', 'admin', 'mark-staging.sql'),
+  'setup-production-sample.sql': path.join(REPO, 'scripts', 'admin', 'setup-production-sample.sql'),
+  'project-kind.sql': path.join(REPO, 'scripts', 'release', 'project-kind.sql'),
 };
 
 const sqlLiteral = (s) => `'${String(s).replace(/'/g, "''")}'`;
@@ -149,7 +160,9 @@ alter role ${READER} password ${sqlLiteral(STUB_PASSWORD)};
 delete from stub_admin.reader_script;
 insert into stub_admin.reader_script (name, body) values
   ('tally-reader.sql', ${dollarQuote(up)}),
-  ('tally-reader.down.sql', ${dollarQuote(down)});
+  ('tally-reader.down.sql', ${dollarQuote(down)})${Object.entries(STORED)
+    .map(([name, file]) => `,\n  (${sqlLiteral(name)}, ${dollarQuote(readFileSync(file, 'utf8'))})`)
+    .join('')};
 `,
   });
 
