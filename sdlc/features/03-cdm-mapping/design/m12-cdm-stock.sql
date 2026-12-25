@@ -71,7 +71,7 @@ language sql stable security invoker set search_path = '' as $$
   select f.id, f.q, c.cost,
          case when f.costing_supported and f.q = 0 then 0 else round(f.q * c.cost, 2) end
     from f cross join lateral (
-      select case when f.costing_supported and f.in_q > 0 then f.in_v / f.in_q end as cost) c $$;
+      select case when f.costing_supported and f.in_q > 0 and f.in_v >= 0 then f.in_v / f.in_q end as cost) c $$;
 revoke execute on function cdm.item_valuation(uuid, date) from public, anon, authenticated, service_role;
 grant execute on function cdm.item_valuation(uuid, date) to cdm_mapper;   -- owner postgres, invoker; 04 grants metrics_job
 
