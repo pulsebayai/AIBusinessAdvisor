@@ -1,9 +1,10 @@
 # Regression (01b FR-2/FR-3/FR-4, AC-8–AC-22, AC-30/31, AC-35; spec "regression.yml").
 # Nightly 03:00 IST against dev (full) and on dispatch (target × mode). `preflight` fails closed for
-# unconfigured or forbidden combinations (prod accepts smoke only; staging full ships with 01c).
+# unconfigured or forbidden combinations (prod accepts smoke only).
 # smoke = preflight, smoke, summary, notify (read-only, no secrets); full adds static, prepare,
-# hosted-checks, db, e2e (dev only; A8: serial prepare → hosted-checks → db → e2e). No maestro job in
-# 01b (moved to 01c). Every job using the DB URL runs db-guard.mjs first (A8).
+# hosted-checks, db, e2e (dev or staging, 01c AC-12; A8: serial prepare → hosted-checks → db → e2e),
+# each in the run's target environment. No maestro job (proposed 01d). Every job using the DB URL runs
+# db-guard.mjs first (A8), then staging-marker.mjs (01c D1: a staging database must carry the marker).
 # A scheduled run has no inputs: every read of an input carries its default (dev, full).
 # Secrets live in GitHub Environments (deployment branch main only) and reach steps via env.
 name: Regression
@@ -19,7 +20,7 @@ on:
         options: [dev, staging, prod]
         default: dev
       mode:
-        description: full (dev only) or smoke (read-only, any target)
+        description: full (dev or staging) or smoke (read-only, any target)
         type: choice
         options: [full, smoke]
         default: full
@@ -117,19 +118,24 @@ jobs:
     if: needs.preflight.outputs.mode == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: dev
+    environment: ${{ inputs.target || 'dev' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
-      # any step that uses it.
+      # A8 R1: prove the DB URL is the target project (= SUPABASE_REF; dev, or with E2E_TARGET=staging a
+      # non-dev ref) and mask its password, before any step that uses it.
       - name: DB target guard (A8)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: node scripts/hosted/db-guard.mjs
+      # 01c D1/AC-12: on staging, the database must carry the staging marker (exit 0 without a connection otherwise).
+      - name: Staging marker (01c)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/staging-marker.mjs
       # A8 N6: clear a pgTAP left behind by a killed `db` job.
       - name: Drop a leftover pgTAP (A8)
         env:
@@ -138,8 +144,10 @@ jobs:
       - name: Purge per-run test users (AC-35)
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-        run: node scripts/hosted/purge-test-data.mjs --target dev
+        # 01c AC-10/12: the run's target (E2E_TARGET, workflow env); staging needs SUPABASE_REF.
+        run: node scripts/hosted/purge-test-data.mjs --target "$E2E_TARGET"
       - name: Load the hosted fixture (AC-18, idempotent)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -152,20 +160,25 @@ jobs:
     if: needs.preflight.outputs.mode == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: dev
+    environment: ${{ inputs.target || 'dev' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
-      # any step that uses it.
+      # A8 R1: prove the DB URL is the target project (= SUPABASE_REF; dev, or with E2E_TARGET=staging a
+      # non-dev ref) and mask its password, before any step that uses it.
       - name: DB target guard (A8)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: node scripts/hosted/db-guard.mjs
+      # 01c D1/AC-12: on staging, the database must carry the staging marker (exit 0 without a connection otherwise).
+      - name: Staging marker (01c)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/staging-marker.mjs
       - run: npm ci
       - uses: supabase/setup-cli@v1
         with:
@@ -195,25 +208,30 @@ jobs:
           if-no-files-found: warn
 
   db:
-    name: db (pgTAP on dev)
+    name: db (pgTAP on the target)
     # A8 R4: serial after hosted-checks (perf on a quiet DB); runs even if hosted-checks failed.
     needs: [preflight, prepare, hosted-checks]
     if: ${{ !cancelled() && needs.preflight.outputs.mode == 'full' && needs.prepare.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: dev
+    environment: ${{ inputs.target || 'dev' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      # A8 R1: prove the DB URL is the dev project (= SUPABASE_REF) and mask its password, before
-      # any step that uses it.
+      # A8 R1: prove the DB URL is the target project (= SUPABASE_REF; dev, or with E2E_TARGET=staging a
+      # non-dev ref) and mask its password, before any step that uses it.
       - name: DB target guard (A8)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
         run: node scripts/hosted/db-guard.mjs
+      # 01c D1/AC-12: on staging, the database must carry the staging marker (exit 0 without a connection otherwise).
+      - name: Staging marker (01c)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/staging-marker.mjs
       # psql directly, not `supabase test db`: the CLI runs pg_prove in a container and does not pass
       # PGOPTIONS through (checked with CLI 3.7.0). A10: no PGOPTIONS at all, since the session pooler
       # drops the `options` startup parameter; both settings are `set` inside the psql session
@@ -255,13 +273,13 @@ jobs:
           if-no-files-found: warn
 
   e2e:
-    name: e2e (hosted, dev)
+    name: e2e (hosted, the target)
     # A8 R4: last of the serial DB suites (longest; purges last); runs even if db failed.
     needs: [preflight, prepare, db]
     if: ${{ !cancelled() && needs.preflight.outputs.mode == 'full' && needs.prepare.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: dev
+    environment: ${{ inputs.target || 'dev' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -279,11 +297,11 @@ jobs:
         run: |
           mkdir -p reports/e2e
           npx playwright test --list --grep @local-only --reporter=json > reports/e2e/local-only.list.json
-      - name: test:e2e against dev (AC-20)
+      - name: test:e2e against the target (AC-20)
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-          EXPO_PUBLIC_APP_ENV: dev
+          EXPO_PUBLIC_APP_ENV: ${{ inputs.target || 'dev' }}
           EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_REF: ${{ vars.SUPABASE_REF }}
@@ -298,8 +316,10 @@ jobs:
         if: always()
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-        run: node scripts/hosted/purge-test-data.mjs --target dev
+        # 01c AC-10/12: the run's target (E2E_TARGET, workflow env); staging needs SUPABASE_REF.
+        run: node scripts/hosted/purge-test-data.mjs --target "$E2E_TARGET"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
