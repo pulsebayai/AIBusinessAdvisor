@@ -4,7 +4,8 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { copy } from '../../copy';
 import { Button, InlineAlert, Text, colors, focusRing, radii, space, TOUCH_TARGET } from '../../ui';
-import { vitalRpc } from './useVital';
+import { supabase } from '../../lib/supabase';
+import { settle } from './useVital';
 
 const page = copy.health.page;
 const RATING_CHANGED = 'AIB71';
@@ -76,12 +77,14 @@ export function Feedback({ detail, businessId, onChanged }: FeedbackProps) {
     let next: Notice = 'failed';
     let changed = false;
     try {
-      const { code } = await vitalRpc('save_health_feedback', {
-        p_business_id: businessId,
-        p_vital: detail.vital.key,
-        p_rating: rating,
-        p_answer: answer,
-      });
+      const { code } = await settle(
+        supabase.rpc('save_health_feedback', {
+          p_business_id: businessId,
+          p_vital: detail.vital.key,
+          p_rating: rating,
+          p_answer: answer,
+        }),
+      );
       if (code === null) {
         next = null;
         // Saved for the rating that was shown; a newer rating on screen is not answered by it.

@@ -4,7 +4,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { copy } from '../../copy';
 import { Button, InlineAlert, Text, space } from '../../ui';
-import { vitalRpc } from './useVital';
+import { supabase } from '../../lib/supabase';
+import { settle } from './useVital';
 
 const page = copy.health.page;
 
@@ -60,7 +61,7 @@ export function BusinessType({ detail, businessId, onChanged }: BusinessTypeProp
     setNotice(null);
     let ok = false;
     try {
-      ok = (await vitalRpc('set_business_type', { p_business_id: businessId, p_type: type })).code === null;
+      ok = (await settle(supabase.rpc('set_business_type', { p_business_id: businessId, p_type: type }))).code === null;
     } catch {
       ok = false;
     }

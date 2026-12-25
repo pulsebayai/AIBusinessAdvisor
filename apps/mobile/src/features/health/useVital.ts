@@ -1,31 +1,15 @@
-import { toVitalDetail, type BusinessType, type FeedbackAnswer, type VitalDetail, type VitalKey, type VitalRating } from '@aiba/shared';
+import { toVitalDetail, type VitalDetail, type VitalKey } from '@aiba/shared';
 import { useCallback } from 'react';
 
 import { withTimeout } from '../../lib/net';
 import { supabase } from '../../lib/supabase';
 import { useKeptAnswer, type Loaded } from './useHealth';
 
-/** The vital page's three functions (design/m3-health_screens.sql) and their arguments. */
-type VitalRpc = {
-  health_detail: { p_business_id: string; p_vital: VitalKey };
-  save_health_feedback: { p_business_id: string; p_vital: VitalKey; p_rating: VitalRating; p_answer: FeedbackAnswer };
-  set_business_type: { p_business_id: string; p_type: BusinessType };
-};
-
-/**
- * The one typed door to the three functions. The cast stands in until PR-B's migration adds them to the generated
- * `database.types.ts`; then this becomes a plain `supabase.rpc`. Gives the server's error code only: a message could
- * name something. 10 s limit.
- */
-export async function vitalRpc<N extends keyof VitalRpc>(
-  name: N,
-  args: VitalRpc[N],
+/** Waits for one of the page's calls, 10 s at most. Gives the server's error code only: a message could name something. */
+export async function settle(
+  request: PromiseLike<{ data: unknown; error: { code?: string } | null }>,
 ): Promise<{ data: unknown; code: string | null }> {
-  const rpc = supabase.rpc as unknown as (
-    fn: N,
-    a: VitalRpc[N],
-  ) => PromiseLike<{ data: unknown; error: { code?: string } | null }>;
-  const { data, error } = await withTimeout(Promise.resolve(rpc.call(supabase, name, args)));
+  const { data, error } = await withTimeout(Promise.resolve(request));
   return { data, code: error ? (error.code ?? '') : null };
 }
 
@@ -41,7 +25,7 @@ export type UseVital = {
 /** A malformed answer is a failure, never shown. */
 async function loadDetail(businessId: string, key: VitalKey): Promise<Loaded<VitalDetail>> {
   try {
-    const { data, code } = await vitalRpc('health_detail', { p_business_id: businessId, p_vital: key });
+    const { data, code } = await settle(supabase.rpc('health_detail', { p_business_id: businessId, p_vital: key }));
     if (code !== null) return { failed: true };
     if (data === null) return { value: null };
     const detail = toVitalDetail(data, key);
