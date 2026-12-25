@@ -40,6 +40,9 @@ None.
 - Raja, 2026-12-25: Android first, iPhone later. No iOS work in 01c; `_template.md` marks the iOS checks as deferred for R1. **Flag for architecture.md** (lock with 05): policy 3(c) reads "real device, Android; iOS from the first iPhone release".
 
 ## Deviations from plan
+- Builder (steps 2 and 4): the `exec` shape gains an optional third argument `opts` (`{ env }`), so psql gets the connection through PG* environment variables, not argv; the test fakes ignore it. `staging-marker.mjs` also exports `markerQuery`, `pgEnv`, `MARKER_SQL` and `spawnExec` (`migrate.mjs` reuses the marker query). `migrate.mjs` `run` takes an optional `which(cmd)` (the CLI passes a PATH lookup) so a missing psql is refused plainly before the URL prompt; tests pass none.
+- Builder (step 3): `deploy-staging.yml` sets `E2E_TARGET: staging` at workflow level, so `db-guard.mjs`, `staging-marker.mjs` and the guard inside `check-drift.sh` all see it.
+- Builder (step 5 part): `sdlc/releases/README.md` Purge how-to now names the staging purge; "until Maestro in 01c" reads "proposed 01d".
 ## Session log
 
 #### tester · failing tests for steps 1–4 (AC-1 to AC-17) · 2026-12-25
@@ -52,3 +55,12 @@ None.
 - Assumptions (spec silent): AC-3 overlap is read from policy quals on `tally_companies`; the empty-list error may be any raise but not a syntax/uuid error; "sample" is matched in any letter case; migrate's confirmation prompt contains "apply to"; git checks are `status`/`diff`, `fetch`, then `merge-base --is-ancestor HEAD origin/main` or `branch -r --contains`; the history check uses `migration list` or `supabase_migrations.schema_migrations`; workflows: purge steps carry `SUPABASE_REF` (vars) and `E2E_TARGET`; the marker step is the first DB-URL step after db-guard and gets `E2E_TARGET`; deploy-staging has no app job in PR 1.
 - Builder needs: `source-stub.mjs` storing the 4 scripts by those names; `tally-reader.sql` gains the production-list check; nothing else outside the plan's builder list.
 - Next: builder, steps 1–4.
+
+#### builder · steps 1–4 (AC-1 to AC-17) + releases README · 2026-12-25
+- Read: CLAUDE.md (+ product, architecture, roadmap), intent, spec, plan incl. the tester's handoff; the tests of 6c48c6e; existing reader/admin scripts, guards, `regression.yml`, `deploy-dev.yml` (not touched), `check-drift.sh`.
+- Produced: 3134983 step 1 (`tally-reader-prod.sql` + `.down.sql`, production-list check in `tally-reader.sql`, `link-business.sql`, `mark-staging.sql`, `source-stub.mjs` stores the 4 scripts); 6401647 step 2 (`preflight`, `db-guard`, `purge-test-data` staging rules; new `staging-marker.mjs`); 66624ac step 3 (`regression.yml` staging full, new `deploy-staging.yml` preflight → migrate → drift); 25528a2 + f6c2581 step 4 (`scripts/release/migrate.mjs`); dfcb315 `sdlc/releases/README.md` (staging row, staging deploy/full-run how-to, production migration how-to; names only).
+- State: pgTAP 08 70/70 and all 05_* (509) pass on a rebuilt stub; Jest affected files (scripts guards, staging-marker, release-migrate, source-stub, hosted/lib, governance, hooks) 986/986; lint 0, typecheck 0. Full suite not run (orchestrator runs it).
+- Assumptions: db-guard keeps the local-URL-outside-Actions rule for every E2E_TARGET (unchanged); purge `--target staging` needs `E2E_TARGET=staging` + `SUPABASE_REF` and is otherwise refused; staging environment needs the same secrets as dev's full run minus EAS/Sentry upload tokens (README table).
+- Open / untested: nothing ran against a hosted project (staging does not exist yet); `npm run test:hosted` under `E2E_TARGET=staging` may hold dev-only expectations (found at the first staging full run, step 7); `migrate.mjs` real Supabase CLI push and the history query untested against a real DB; hidden prompt checked in a Linux pty (no echo), not on macOS.
+- Next: orchestrator full suite, then step 5 (review, PR).
+
