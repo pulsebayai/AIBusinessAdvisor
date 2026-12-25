@@ -33,6 +33,28 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 `useHealth(businessId | null, refreshKey)` → `{ health: Health | null, loading: boolean }`. Asks for `health_vitals` and `health_score` together, with Today's 10 s limit. Loads again when `refreshKey` (Today's `lastSuccessAt`) changes. On `mismatch`, one more try. On failure, keeps the last answer until it is 10 minutes old, then null. Another business: null at once.
 `HealthSection({ health })`. `TodayScreen` shows it in place of the empty box when `health` is not null, and asks only when the header status is `fresh` or `stale`.
 
+## Interfaces (PR-C)
+`packages/shared/src/healthDetail.ts`, pure, no texts. Reuses `health.ts`'s row checks (export what is needed; do not copy).
+- `toVitalDetail(json: unknown, key: VitalKey)` → `VitalDetail | null`. Null for: not an object (no access), another vital, `method_version` not 1, malformed.
+- `VitalDetail = { vital: Vital; maxPoints: number; provisional: boolean; asOf: string | null; limits: Limit[]; history: { date: string; value: number }[]; range: { low, high, unit: 'percent'|'days', confidence, source, sourcePeriod, basisNote } | null; answer: 'right'|'too_harsh'|'too_soft'|null; businessType: 'distributor'|'retailer'|'distributor_retailer'; mayChangeType: boolean; rule: string }`.
+- Not rated: `limits`, `history` empty, `range`, `answer`, `asOf` null, `rule` '' whatever the server sent (AC-10).
+- `Limit = { rating: 'act_now'|'watch'; test; limit: number; you: number }`, Act now first, numbers from the answer's `limits`, never constants:
+  - Cash: `short_of_bills` (limit = overdue + due in 7 days − unmatched), `close_to_bills` (limit = `cash_watch_ratio` × (overdue + due in 7 days)); you = cash. A limit at or below 0 is left out.
+  - Margin: `margin_down` twice (`margin_act_points`, `margin_watch_points`); you = fall in points (negative = risen). None without a comparison.
+  - Collections: `overdue_share` twice, then `debtor_days_up` twice; you = percent. Stock: `unsold_share`, `stock_days_up`. The "up" ones only with a comparison above 0; the share ones only with a total above 0.
+- `history`: malformed or null values left out, sorted by date. The last entry is today's when its date is the as-of date.
+
+`apps/mobile/src/features/health/`:
+- `useVital(businessId | null, key, refreshKey)` → `{ state: 'loading'|'ready'|'none'|'error', detail: VitalDetail | null, retry(), reload(): Promise<void> }`; one call, `health_detail { p_business_id, p_vital }`, 10 s limit, refresh, 10-minute drop and forgetting exactly as `useHealth` after its review fixes. `none` = server gave null.
+- `VitalScreen({ vital })`: same frame as `DashboardScreen` (`useTodayHeader`, `PageHeader`, back to Today, freshness line, error with "Try again"). An unknown name in the address, no access, no business or sales staff: `router.replace('/')`. Header `being_checked` or `not_synced`: no call; the text "Being checked against Tally" / "Waiting for Tally to sync again" matches the header's state.
+- `Bars({ items: { key, label, value, shown, spoken, latest }[] })`: horizontal bars, one row per month with its value, as `MonthBars`; `MonthBars` itself is not changed. Fewer than 2 values: no history block, one line "Not enough months yet to show your history.". Zero or negative: value without a bar.
+- `Feedback({ detail, businessId, onChanged })`: three buttons as a radio group, `save_health_feedback { p_business_id, p_vital, p_rating, p_answer }`; one request at a time; `AIB71` → `reload()` and "This rating has just changed. Please look again."; any other failure → "We couldn't save that. Try again." and the choice stays open.
+- `BusinessType({ detail, businessId, onChanged })`: "Compared with distributors." and for the owner a "Change" button that opens three choices (Distributor, Retailer, Both); `set_business_type { p_business_id, p_type }`, then `reload()`. Failure: same text as feedback.
+- Range block: cash "There is no sector range for cash: what is enough depends on your own bills." · both types "There is no single range for a business that does both." · none for the sector "No sector range yet."
+- `VitalTile` becomes a button (role, the same full label, focus ring) that opens `/health/<vital>`; also for an unrated vital.
+- Route `apps/mobile/app/(app)/health/[vital].tsx` renders `VitalScreen` with the address part. No analytics, nothing logged.
+- Provisional: "Rules awaiting an accountant's review", as in the section.
+
 ## Steps
 - [x] 1. Shared logic (AC-3 to AC-8). Tests first; codes read from the merged migrations. Proof: `npx jest packages/shared tests/scripts/health-codes`.
 - [x] 2. Section and Today (AC-1, 2, 16, 17, 19). Tests first. Proof: jest on the feature and Today; every earlier Today test passes with only the two added names.
@@ -51,6 +73,7 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - `useHealth`: the 10-minute limit runs from when a good answer was asked for, by a timer on the shown answer plus an age check on AppState `active`, whether or not another load happens (the plan said "on failure"). A null `businessId` forgets the kept answer (render-time reset on change of `businessId`).
 - `TodayScreen` also skips the health calls for header role `sales_staff` (as `DashboardScreen` does).
 - `HealthSection`'s "How this is worked out" button passes `aria-expanded={open}` beside `accessibilityState`, because react-native-web ignores `accessibilityState`.
+- PR-B: `health_detail` also returns `certification`, so the vital page can say the rules await review (AC-8); found while writing PR-C's interfaces.
 - `whyText` `short_of_bills` writes both amounts exactly when their short forms are equal.
 
 ## Session log
