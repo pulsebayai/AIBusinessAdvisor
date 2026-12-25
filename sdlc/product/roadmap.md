@@ -1,5 +1,5 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-25 · Architecture lock: 05 · Schema lock: 05
+Updated: 2026-12-25 · Architecture lock: 04b · Schema lock: 07
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -11,9 +11,10 @@ Updated: 2026-12-25 · Architecture lock: 05 · Schema lock: 05
 | 03b | cdm-stock | Items, stock movements, valuation and the stock check (quantity exact, value within 0.5%) | Trust | 03a | cdm.item, cdm.stock_movement, mapping job | yes | — | R1 | in-progress (merged, PR #30; open: one green nightly, phone check) |
 | 04a | metrics-and-gates | Certified metric definitions (Ossie YAML), 35 metrics recalculated within about a minute of new data, data gates G1–G4, the 15 Dec audit fixes; no screen | Trust | 03a, 03b | metrics.*, metrics job | yes | — | R1 | shipped (PRs #26, #33, #34, 2026-12-25; figures show only for the sample company until an accountant certifies the definitions) |
 | 04b | data-connection | Data connection screen: per-area checks, gate results and how to fix them in Tally; consent screen | Trust | 04a | Data & team screen, consent | no | — | R1 | planned |
-| 05 | health-score | Score + 4 vitals, drill-down with own history and electronics benchmark ranges, "feels right?" feedback; sector profile onboarding | Health credibility | 04a | health_snapshot, benchmark_range, sector_profile, Today | no | — | R1 | planned |
-| 06a | action-rules | Card rules ADV-01, 07, 08, 09 and supplier bills, weekly plan, due days, "Why?", Tally entries, done and dismiss; no screen | Habit, Trust | 05 (rating rules) | metrics.action*, job | yes | — | R1 | in-progress |
-| 06b | action-screens | Today cards, day strip, "Why?", entries, done and dismiss with a reason, fix link on each vital | Habit, Trust | 06a, 05 (screens) | Today | no | — | R1 | planned |
+| 05a | health-score | Rating rules for cash, margin, collections and stock; score, daily record, electronics sector ranges; no screen | Health credibility | 04a | metrics.health_*, benchmark_range, health job | yes | — | R1 | in-progress (merged and live on dev, PRs #36, #43; open: one green dev regression; only the sample company is rated until an accountant certifies the rules) |
+| 05b | health-score | Today section, drill-down with own history and sector range, "feels right?" feedback, business type question | Health credibility | 05a | Today, drill-down screen, feedback | no | — | R1 | planned |
+| 06a | action-rules | Card rules ADV-01, 07, 08, 09 and supplier bills, weekly plan, due days, "Why?", Tally entries, done and dismiss; no screen | Habit, Trust | 05a | metrics.action*, job | yes | — | R1 | in-progress |
+| 06b | action-screens | Today cards, day strip, "Why?", entries, done and dismiss with a reason, fix link on each vital | Habit, Trust | 06a, 05b | Today | no | — | R1 | planned |
 | 06c | insights-and-tasks | All insights (watch items, good news) and All tasks | Habit | 06a, 04b | All insights, All tasks | yes | — | R1 | planned |
 | 07 | classic-dashboard | Classic dashboard (FR-170); All tasks moved to 06c | Trust | 04a | Classic | no | — | R1 | planned |
 
@@ -26,4 +27,4 @@ Every release passes the Release & regression policy (architecture.md). Records 
 - R3 — Pilot expansion (X1–X4, cash forecast) · Status: planned
 
 ## Batches
-(filled in by the Parallel planning checkpoint; candidates after 04a: 05 ∥ 07, then 06; 04b fits beside either)
+(filled in by the Parallel planning checkpoint; candidates after 04a: 05b ∥ 07, then 06a, 06b, 06c; 04b fits beside either)
