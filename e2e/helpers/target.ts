@@ -5,7 +5,9 @@ import path from 'node:path';
  * 01b AC-20: where e2e admin helpers (secret key: create user, generate_link) may run.
  * - The Supabase URL is loopback (local stack), or
  * - `E2E_TARGET=dev` and the URL is exactly `https://<ref>.supabase.co` with `<ref>` in
- *   `.claude/hooks/refs.json` `dev` (positive allowlist; staging/prod refs are never in the repo).
+ *   `.claude/hooks/refs.json` `dev` (positive allowlist; staging/prod refs are never in the repo), or
+ * - 01c AC-11: `E2E_TARGET=staging` and the URL is exactly `https://<SUPABASE_REF>.supabase.co` with
+ *   `SUPABASE_REF` not a dev ref (same rule as the staging purge, AC-10; the staging DB carries the marker).
  * Anything else throws before any request. The error names no URL, host or ref.
  * Tester-owned (e2e/**); unit-tested in `tests/hosted/lib/admin-target.test.ts`.
  */
@@ -51,10 +53,26 @@ export function assertAdminTarget(url: string, env: NodeJS.ProcessEnv, refs: str
   } catch {
     throw new Error('e2e admin helpers: E2E_TARGET is not a known target.');
   }
-  if (target !== 'dev') {
-    throw new Error('e2e admin helpers run only against the local stack or (E2E_TARGET=dev) the dev project.');
+  if (target !== 'dev' && target !== 'staging') {
+    throw new Error('e2e admin helpers run only against the local stack, the dev project or (E2E_TARGET=staging) staging.');
   }
   const m = /^([a-z]{20})\.supabase\.co$/.exec(u.hostname);
+  if (target === 'staging') {
+    const ref = (env.SUPABASE_REF ?? '').trim();
+    const okStaging =
+      u.protocol === 'https:' &&
+      u.port === '' &&
+      !u.username &&
+      !u.password &&
+      m !== null &&
+      REF.test(ref) &&
+      m[1] === ref &&
+      !refs.includes(ref);
+    if (!okStaging) {
+      throw new Error('e2e admin helpers: on staging the Supabase URL must be the SUPABASE_REF project, which is not a dev ref.');
+    }
+    return;
+  }
   const ok =
     u.protocol === 'https:' &&
     u.port === '' &&

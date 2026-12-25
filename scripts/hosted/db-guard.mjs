@@ -6,7 +6,9 @@
 // Reads env only (the URL is never a process argument). Refuses (exit 1, one line, names only:
 // never the URL, password or a ref) unless classifyPgUrl(SUPABASE_DB_URL) is
 //   - hosted, with ref === SUPABASE_REF and a dev ref in .claude/hooks/refs.json, or
-//   - local, outside GitHub Actions (agents' local de-risk runs).
+//   - local, outside GitHub Actions (agents' local de-risk runs), or
+//   - 01c AC-8: only with E2E_TARGET=staging, hosted with ref === SUPABASE_REF and NOT a dev ref (the
+//     staging project; staging-marker.mjs then proves it is marked). Any other E2E_TARGET: rules above.
 // On success in Actions it first registers the password with ::add-mask:: (decoded, then raw if
 // different), so every later step of the job has it masked, then prints `db-guard: ok`.
 import { readFileSync } from 'node:fs';
@@ -49,7 +51,11 @@ export function guard(env, devRefs) {
       if (inActions) return refuse('SUPABASE_DB_URL is a local database inside GitHub Actions; refusing');
     } else {
       if (c.ref !== ref) return refuse('SUPABASE_DB_URL project does not match SUPABASE_REF; refusing');
-      if (!new Set(devRefs).has(c.ref)) return refuse('SUPABASE_DB_URL project is not a dev ref in .claude/hooks/refs.json; refusing');
+      if ((env.E2E_TARGET ?? '').trim() === 'staging') {
+        if (new Set(devRefs).has(c.ref)) return refuse('E2E_TARGET is staging but SUPABASE_DB_URL project is a dev ref; refusing');
+      } else if (!new Set(devRefs).has(c.ref)) {
+        return refuse('SUPABASE_DB_URL project is not a dev ref in .claude/hooks/refs.json; refusing');
+      }
     }
 
     const lines = [];

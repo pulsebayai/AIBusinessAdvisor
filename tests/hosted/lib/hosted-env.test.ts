@@ -80,3 +80,57 @@ describe('hostedEnv', () => {
     expect(msg).not.toContain(FOREIGN);
   });
 });
+
+// 01c AC-11: with E2E_TARGET=staging, hostedEnv accepts a ref that is not a dev ref when SUPABASE_URL and
+// SUPABASE_DB_URL name that same ref; it refuses the dev ref and any mismatch. Other targets are unchanged.
+describe('01c AC-11: hostedEnv on staging', () => {
+  const STG = 's'.repeat(20);
+  const stg = (over: Record<string, string> = {}): NodeJS.ProcessEnv => ({
+    E2E_TARGET: 'staging',
+    SUPABASE_REF: STG,
+    SUPABASE_URL: `https://${STG}.supabase.co`,
+    SUPABASE_DB_URL: pooler(STG),
+    SUPABASE_ACCESS_TOKEN: 'sbp_PLANTEDTOKEN',
+    ...over,
+  });
+  const message = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return '';
+  };
+
+  test('staging values pass', () => {
+    const h = hostedEnv(['url', 'dbUrl', 'accessToken'], stg());
+    expect(h.ref).toBe(STG);
+    expect(h.url).toBe(`https://${STG}.supabase.co`);
+  });
+
+  test.each([
+    ['the dev ref', { SUPABASE_REF: DEV, SUPABASE_URL: `https://${DEV}.supabase.co`, SUPABASE_DB_URL: pooler(DEV) }],
+    ['URL of another project', { SUPABASE_URL: `https://${FOREIGN}.supabase.co` }],
+    ['DB URL of another project', { SUPABASE_DB_URL: pooler(FOREIGN) }],
+    ['DB URL of the dev project', { SUPABASE_DB_URL: direct(DEV) }],
+    ['loopback DB URL', { SUPABASE_DB_URL: 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' }],
+    ['not a ref', { SUPABASE_REF: 'staging', SUPABASE_URL: 'https://staging.supabase.co' }],
+  ])('%s → throws without printing values', (_n, over) => {
+    const msg = message(() => hostedEnv(['url', 'dbUrl', 'accessToken'], stg(over)));
+    expect(msg).not.toBe('');
+    expect(msg).not.toMatch(/PLANTED/);
+    for (const v of [STG, FOREIGN, DEV]) expect(msg).not.toContain(v);
+  });
+
+  test.each([[undefined], ['dev'], ['prod'], ['local']])('E2E_TARGET=%s: a non-dev ref is still refused (unchanged)', (t) => {
+    const env = stg();
+    if (t === undefined) delete env.E2E_TARGET;
+    else env.E2E_TARGET = t;
+    expect(message(() => hostedEnv(['url', 'dbUrl'], env))).not.toBe('');
+  });
+
+  test('E2E_TARGET=dev: dev values still pass (unchanged)', () => {
+    const env = { E2E_TARGET: 'dev', SUPABASE_REF: DEV, SUPABASE_URL: `https://${DEV}.supabase.co`, SUPABASE_DB_URL: pooler(DEV) };
+    expect(hostedEnv(['url', 'dbUrl'], env).ref).toBe(DEV);
+  });
+});

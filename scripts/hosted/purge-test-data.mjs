@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// 01b AC-33/34: purge `.test` users from the dev project only.
+// 01b AC-33/34: purge `.test` users from the dev project; 01c AC-10: or from the staging project.
 //
-//   node scripts/hosted/purge-test-data.mjs --target dev [--include-fixture] [--dry-run]
+//   node scripts/hosted/purge-test-data.mjs --target <dev|staging> [--include-fixture] [--dry-run]
 //
-// Env: SUPABASE_URL (dev), SUPABASE_SECRET_KEY. Refuses (exit 2) before any network call unless the
-// target is dev, the URL host is `<ref>.supabase.co` with ref in .claude/hooks/refs.json `dev`, and
-// the key is set. Selects only `.test` emails matching ^e2e-[a-z0-9]+- (per-run users) plus, with
+// Env: SUPABASE_URL, SUPABASE_SECRET_KEY; for staging also E2E_TARGET, SUPABASE_REF. Refuses (exit 2)
+// before any network call unless the key is set and
+//   - dev: the URL host is `<ref>.supabase.co` with ref in .claude/hooks/refs.json `dev`, or
+//   - staging: E2E_TARGET=staging and the URL host is `<SUPABASE_REF>.supabase.co` with a ref that is
+//     not a dev ref.
+// prod (and anything else) is always refused. Selects only `.test` emails matching ^e2e-[a-z0-9]+- (per-run users) plus, with
 // --include-fixture, the 4 fixture emails. Prints counts only (never an email, id or key).
 // Exit 1 if any delete failed. `run(argv, env, fetchImpl)` is exported for tests; the CLI runs only
 // when this file is executed directly.
@@ -36,7 +39,9 @@ function parseArgs(argv) {
 }
 
 function guard(o, env) {
-  if (o.target !== 'dev') throw new Refusal('only --target dev is allowed (purge never runs against staging, prod or local)');
+  if (o.target !== 'dev' && o.target !== 'staging') {
+    throw new Refusal('only --target dev or staging is allowed (purge never runs against prod or local)');
+  }
   const refs = JSON.parse(readFileSync(REFS_FILE, 'utf8'));
   const dev = new Set(Array.isArray(refs.dev) ? refs.dev : []);
   let url;
@@ -46,8 +51,20 @@ function guard(o, env) {
     throw new Refusal('SUPABASE_URL is missing or not a URL');
   }
   const m = /^([a-z]{20})\.supabase\.co$/.exec(url.hostname);
-  if (url.protocol !== 'https:' || url.port !== '' || !m || !dev.has(m[1])) {
-    throw new Refusal('SUPABASE_URL host is not <ref>.supabase.co with a dev ref from .claude/hooks/refs.json');
+  const hostOk = url.protocol === 'https:' && url.port === '' && !!m;
+  if (o.target === 'dev') {
+    if (!hostOk || !dev.has(m[1])) {
+      throw new Refusal('SUPABASE_URL host is not <ref>.supabase.co with a dev ref from .claude/hooks/refs.json');
+    }
+  } else {
+    // By hand, production's values in the environment would look like staging's: only the guarded workflow may run it.
+    if (env.GITHUB_ACTIONS !== 'true') throw new Refusal('--target staging runs only in GitHub Actions (regression.yml)');
+    if ((env.E2E_TARGET ?? '').trim() !== 'staging') throw new Refusal('--target staging needs E2E_TARGET=staging');
+    const ref = (env.SUPABASE_REF ?? '').trim();
+    if (!ref) throw new Refusal('SUPABASE_REF is empty');
+    if (!hostOk || m[1] !== ref || dev.has(ref)) {
+      throw new Refusal('SUPABASE_URL host is not <SUPABASE_REF>.supabase.co with a ref that is not a dev ref');
+    }
   }
   const key = (env.SUPABASE_SECRET_KEY ?? '').trim();
   if (!key) throw new Refusal('SUPABASE_SECRET_KEY is empty');
