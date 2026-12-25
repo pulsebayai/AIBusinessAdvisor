@@ -99,7 +99,7 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
   - **Files:** migrations, rollbacks, regenerated types.
   - **T:** `supabase/tests/10_insights_test.sql` (AC-4–6), `10_insights_access_test.sql` (AC-8), `10_insights_perf_test.sql` (AC-10). Exact name lists in `07_metrics_access_test.sql` gain this step's names, if it lists them. No new cron job, so `06_cdm_shape_test.sql` is untouched.
   - **Proof:** all 6 commands. Then the reviewer, PR-F, and the architect's rows in architecture.md.
-- [ ] 5. **PR-G screen:**
+- [x] 5. **PR-G screen:**
   - **Files:** `insights.ts`, route `insights.tsx`, `features/insights/*`, `copy.ts` (`insights` block), `menuItems.ts`.
   - **T:** `insights.test.ts`, `tests/scripts/insight-codes.test.ts` (codes read from the merged migration), `InsightsScreen.test.tsx`, `e2e/insights.spec.ts`, `e2e/a11y-insights.spec.ts`, and the menu list again (AC-5–7, 11–13).
   - **Proof:** all 6 commands, then the reviewer.
@@ -133,6 +133,7 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - Step 4: the pgTAP files are numbered `12_*` (`12_insights_test.sql`, `12_insights_access_test.sql`, `12_insights_perf_test.sql`), not `10_*`: 10 (07's dashboard) and 11 (05b's health screens) were taken.
 - Step 4 also changed `tests/hosted/**` (`actions/actions_checks.sql`, `lib/actions-report.ts`, `actions.hosted.ts`, `actions-report.test.ts`: the live sample gets 9 insight rows) and regenerated `packages/shared/src/database.types.ts`; the step's file list named only migrations, rollbacks and types.
 - PR-F review fix (architect): a rating with "not enough data" keeps an insight quiet only for a reason that means nothing to judge; a failing or missing data check hides it (spec-insights.md, R1). The rules text summary changed, so the v1 sha and the seed change before PR-F merges.
+- PR-F and PR-G ship as one pull request, so other features wait for one merge instead of two.
 
 ## Session log
 #### planner · 2026-12-25
@@ -268,3 +269,18 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
   - `tests/hosted/lib/actions-report.ts`: `insightsSkipReason` skips with "…not marked as a sample…" when `is_sample === false` (after the live-link checks; null is judged, fail closed); one new unit test in `actions-report.test.ts`.
 - Red/green (scratch Postgres 16, copies of tapdb): with merged 601+602, 195/205: exactly N01–N05, N11–N14 and the G4 end-to-end case fail (have `quiet`); with design/m3-insight_rules.sql + /tmp/w/ins/insight_seed.new.sql, 205/205. Jest: the new unit test failed (null skip reason) before the library change, 7/7 after; ESLint 0 on the two files. No existing assertion changed. Not run: 12_insights_access/perf (untouched), Postgres 17, the full suite.
 - Next: builder installs the design into 20261226000601 and regenerates lock and seed (architect's entry); then the reviewer.
+
+#### builder · PR-F review fix and PR-G step 5, All insights · 2026-12-25
+- Read: plan-06c (architect and tester PR-F review entries, "PR-G texts settled", tester PR-G handoff, choices I1-I8, S1-S10), insights.test.ts, insight-codes.test.ts, InsightsScreen.test.tsx, e2e/insights.spec.ts, e2e/a11y-insights.spec.ts, e2e/helpers/insights.ts; model TasksScreen.tsx, useDashboard.ts, WhyRows.tsx.
+- Produced (branch wip/06c-f, local):
+  - db81ab6 "build: 06c insight rules corrected after review": `design/m3-insight_rules.sql` copied word for word over `20261226000601_insight_rules.sql`; `/tmp/w/ins/r1-insights.yaml` → `packages/metrics/r1-insights.yaml`; `insights.lock.json` reset to `{}` and rebuilt with `build-insights.mjs --lock` (v1 `e1b17ad9…`); `20261226000602_insight_seed.sql` regenerated, identical to `/tmp/w/ins/insight_seed.new.sql`. Function signatures unchanged, so `database.types.ts` is untouched.
+  - "build: 06c All insights page": `packages/shared/src/insights.ts` (+ index: `INSIGHT_CODES`, `toInsights`, types); `apps/mobile/app/(app)/insights.tsx`; `features/insights/{InsightsScreen.tsx,useInsights.ts,insightText.ts}`; `copy.ts` block `insights`; `menuItems.ts` (All insights between the dashboard and All tasks).
+- State:
+  - Part A (scratch Postgres 16, copy of tapdb + 601 + 602): 12_insights 205/205, 12_insights_access 22/22, 12_insights_perf 5/5 (insights p95 50.2 ms, actions 24.6 ms, 4 files in parallel), 07_metrics_access 65/65; copy dropped, server stopped. `npx jest tests/scripts/insight-definitions.test.ts` 121/121.
+  - Part B: `npx jest apps/mobile packages/shared tests/scripts tests/hosted/lib` 2724 passed (/tmp/w/insg_jest.out); `npm run lint` 0 (/tmp/w/insg_lint.out); `npm run typecheck` 0 (/tmp/w/insg_typecheck.out). First attempt green in both parts. Not run: test:db on Postgres 17, test:e2e (incl. the axe and 320 px / 200% checks), build.
+- Assumptions / open issues:
+  - Page loading = Today not ready, or either answer not in yet; a Try again of one part shows the loading line until that part answers.
+  - "Rules awaiting an accountant's review" shows only while insights are on screen and not "not certified"; never for sales staff.
+  - A card row's visible text is "<title>." or "<title>. Waiting for a place." in one text, the arrow is hidden from screen readers; an item with a vital is a button named by its sentence, others are plain text in a still row.
+  - The commits carry the session's attribution trailer `Claude Opus 5.5` (the system attribution), not the `5.6` in the caller's message.
+- Next: orchestrator runs test:db, test:e2e (insights, a11y-insights, a11y menu list) and build; then the reviewer; then the joint PR-F + PR-G pull request.

@@ -81,3 +81,14 @@ export {
   type WhyRows,
 } from './actions';
 export { toTasks, type Task, type TaskGroup, type TaskGroupKey, type Tasks } from './tasks';
+export {
+  INSIGHT_CODES,
+  toInsights,
+  type Insight,
+  type InsightBasis,
+  type InsightCode,
+  type InsightKind,
+  type InsightRow,
+  type Insights,
+  type InsightVital,
+} from './insights';
