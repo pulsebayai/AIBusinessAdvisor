@@ -5,7 +5,141 @@ export type Database = {
   
   "metrics": {
           Tables: {
-            "benchmark_range": {
+            "action": {
+                  Row: {
+                    "acted_amount": number | null,"acted_at": string | null,"business_id": string,"close_reason": string | null,"closed_on": string | null,"cycle": number,"dismiss_reason": Database["metrics"]['Enums']["dismiss_reason"] | null,"due_on": string | null,"first_on": string,"id": string,"link_id": string,"method_version": number,"quiet_until": string | null,"rule": Database["metrics"]['Enums']["action_rule"],"state": Database["metrics"]['Enums']["action_state"],"week_start": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "acted_amount"?: number | null,"acted_at"?: string | null,"business_id": string,"close_reason"?: string | null,"closed_on"?: string | null,"cycle"?: number,"dismiss_reason"?: Database["metrics"]['Enums']["dismiss_reason"] | null,"due_on"?: string | null,"first_on": string,"id"?: string,"link_id": string,"method_version": number,"quiet_until"?: string | null,"rule": Database["metrics"]['Enums']["action_rule"],"state": Database["metrics"]['Enums']["action_state"],"week_start"?: string | null
+                  }
+                  Update: {
+                    "acted_amount"?: number | null,"acted_at"?: string | null,"business_id"?: string,"close_reason"?: string | null,"closed_on"?: string | null,"cycle"?: number,"dismiss_reason"?: Database["metrics"]['Enums']["dismiss_reason"] | null,"due_on"?: string | null,"first_on"?: string,"id"?: string,"link_id"?: string,"method_version"?: number,"quiet_until"?: string | null,"rule"?: Database["metrics"]['Enums']["action_rule"],"state"?: Database["metrics"]['Enums']["action_state"],"week_start"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "action_method_version_fkey"
+      columns: ["method_version"]
+isOneToOne: false
+      referencedRelation: "action_method"
+      referencedColumns: ["version"]
+    }
+                  ]
+                },"action_certification": {
+                  Row: {
+                    "approved_by_ref": string,"approved_on": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_by_ref": string,"approved_on": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version": number
+                  }
+                  Update: {
+                    "approved_by_ref"?: string,"approved_on"?: string,"level"?: Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "action_certification_version_fkey"
+      columns: ["version"]
+isOneToOne: false
+      referencedRelation: "action_method"
+      referencedColumns: ["version"]
+    }
+                  ]
+                },"action_driver": {
+                  Row: {
+                    "action_id": string,"amount": number,"details": NonNullable<Json>,"run_id": number,"subject_id": string,"subject_kind": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action_id": string,"amount": number,"details": NonNullable<Json>,"run_id": number,"subject_id": string,"subject_kind": string
+                  }
+                  Update: {
+                    "action_id"?: string,"amount"?: number,"details"?: NonNullable<Json>,"run_id"?: number,"subject_id"?: string,"subject_kind"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "action_driver_action_id_fkey"
+      columns: ["action_id"]
+isOneToOne: false
+      referencedRelation: "action"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"action_event": {
+                  Row: {
+                    "action_id": string,"actor": string | null,"amount": number | null,"at": string,"check_ref": string | null,"cycle": number,"due_on": string | null,"id": number,"kind": string,"on_day": string,"reason": Database["metrics"]['Enums']["dismiss_reason"] | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action_id": string,"actor"?: string | null,"amount"?: number | null,"at"?: string,"check_ref"?: string | null,"cycle": number,"due_on"?: string | null,"id"?: never,"kind": string,"on_day": string,"reason"?: Database["metrics"]['Enums']["dismiss_reason"] | null
+                  }
+                  Update: {
+                    "action_id"?: string,"actor"?: string | null,"amount"?: number | null,"at"?: string,"check_ref"?: string | null,"cycle"?: number,"due_on"?: string | null,"id"?: never,"kind"?: string,"on_day"?: string,"reason"?: Database["metrics"]['Enums']["dismiss_reason"] | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "action_event_action_id_fkey"
+      columns: ["action_id"]
+isOneToOne: false
+      referencedRelation: "action"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"action_method": {
+                  Row: {
+                    "definition": NonNullable<Json>,"definition_sha": string,"is_current": boolean,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "definition": NonNullable<Json>,"definition_sha": string,"is_current"?: boolean,"version": number
+                  }
+                  Update: {
+                    "definition"?: NonNullable<Json>,"definition_sha"?: string,"is_current"?: boolean,"version"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"action_plan_state": {
+                  Row: {
+                    "link_id": string,"method_version": number,"planned_at": string,"planned_on": string,"run_id": number,"seen": string,"some_hidden": boolean,"week_planned": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "link_id": string,"method_version": number,"planned_at": string,"planned_on": string,"run_id": number,"seen": string,"some_hidden": boolean,"week_planned"?: string | null
+                  }
+                  Update: {
+                    "link_id"?: string,"method_version"?: number,"planned_at"?: string,"planned_on"?: string,"run_id"?: number,"seen"?: string,"some_hidden"?: boolean,"week_planned"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"action_record": {
+                  Row: {
+                    "action_id": string,"amount": number,"amount_soon": number | null,"as_of_date": string,"figures": NonNullable<Json>,"method_version": number,"rating": Database["metrics"]['Enums']["health_rating"],"run_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action_id": string,"amount": number,"amount_soon"?: number | null,"as_of_date": string,"figures": NonNullable<Json>,"method_version": number,"rating": Database["metrics"]['Enums']["health_rating"],"run_id": number
+                  }
+                  Update: {
+                    "action_id"?: string,"amount"?: number,"amount_soon"?: number | null,"as_of_date"?: string,"figures"?: NonNullable<Json>,"method_version"?: number,"rating"?: Database["metrics"]['Enums']["health_rating"],"run_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "action_record_action_id_fkey"
+      columns: ["action_id"]
+isOneToOne: false
+      referencedRelation: "action"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "action_record_method_version_fkey"
+      columns: ["method_version"]
+isOneToOne: false
+      referencedRelation: "action_method"
+      referencedColumns: ["version"]
+    }
+                  ]
+                },"benchmark_range": {
                   Row: {
                     "basis_note": string,"business_type": "distributor"|"retailer"|"distributor_retailer","confidence": string,"high": number,"low": number,"sector": "electronics"|"liquor"|"edible_oil","source": string,"source_period": string,"unit": string,"vital": Database["metrics"]['Enums']["health_vital"]
                   }
@@ -173,7 +307,27 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "books_start":
+            "action_answer":
+{ Args: { "p_business_id": string }; Returns: {
+              "amount": number,"amount_soon": number,"as_of_date": string,"confidence": string,"figures": Json,"hidden_reason": string,"kind": string,"method_version": number,"rank_value": number,"rating": Database["metrics"]['Enums']["health_rating"],"rule": Database["metrics"]['Enums']["action_rule"],"source_as_of": string,"state": string,"vital": Database["metrics"]['Enums']["health_vital"]
+            }[]
+                           },
+"action_entries":
+{ Args: { "p_action_id": string,"p_limit"?: number,"p_offset"?: number,"p_subject_id": string }; Returns: {
+              "amount": number,"bill_name": string,"due_date": string,"entry_date": string,"quantity": number,"total": number,"voucher_number": string,"voucher_type": string
+            }[]
+                           },
+"action_why":
+{ Args: { "p_action_id": string,"p_limit"?: number }; Returns: {
+              "amount": number,"details": Json,"name": string,"subject_id": string,"subject_kind": string
+            }[]
+                           },
+"actions":
+{ Args: { "p_business_id": string }; Returns: {
+              "acted_amount": number,"acted_at": string,"amount": number,"amount_soon": number,"as_of_date": string,"close_reason": string,"closed_on": string,"confidence": string,"cycle": number,"dismiss_reason": string,"due_on": string,"figure_status": string,"figures": Json,"first_on": string,"hidden_reason": string,"id": string,"kind": string,"method_version": number,"overdue": boolean,"rank": number,"rating": string,"returns_on": string,"rule": string,"source_as_of": string,"state": string,"vital": string
+            }[]
+                           },
+"books_start":
 { Args: { "p_link_id": string }; Returns: string
                            },
 "business_metrics":
@@ -184,6 +338,11 @@ isOneToOne: false
 "calc_bills":
 { Args: { "p_at": string,"p_link_id": string }; Returns: {
               "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
+            }[]
+                           },
+"calc_drivers":
+{ Args: { "p_at": string,"p_figures": Json,"p_link_id": string,"p_rule": Database["metrics"]['Enums']["action_rule"] }; Returns: {
+              "amount": number,"details": Json,"subject_id": string,"subject_kind": string
             }[]
                            },
 "calc_gates":
@@ -259,6 +418,14 @@ isOneToOne: false
               "as_of_date": string,"certification": string,"comparison_basis": string,"figures": Json,"method_version": number,"points": number,"rating": string,"reason": string,"source_as_of": string,"status": string,"test": string,"vital": string
             }[]
                            },
+"is_working_day":
+{ Args: { "p_day": string,"p_def": Json }; Returns: boolean
+                           },
+"judge_actions":
+{ Args: { "p_def": Json,"p_fig": Json,"p_vit": Json }; Returns: {
+              "amount": number,"amount_soon": number,"confidence": string,"kind": string,"rank_value": number,"rating": Database["metrics"]['Enums']["health_rating"],"rule": Database["metrics"]['Enums']["action_rule"],"state": string,"vital": Database["metrics"]['Enums']["health_vital"]
+            }[]
+                           },
 "maintain":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
@@ -267,16 +434,30 @@ isOneToOne: false
               "as_of_date": string,"certification": string,"code": string,"comparison_basis": string,"comparison_value": number,"label": string,"reason": string,"source_as_of": string,"status": string,"unit": string,"value": number,"version": number
             }[]
                            },
+"plan_actions":
+{ Args: { "p_link_id": string,"p_run_id": number,"p_today": string }; Returns: undefined
+                           },
 "rate_vitals":
 { Args: { "p_def": Json,"p_fig": Json }; Returns: {
               "rating": Database["metrics"]['Enums']["health_rating"],"test": string,"vital": Database["metrics"]['Enums']["health_vital"]
             }[]
+                           },
+"readable_action":
+{ Args: { "p_action_id": string }; Returns: {
+              "amount": number,"amount_soon": number,"as_of_date": string,"business_id": string,"id": string,"link_id": string,"rule": Database["metrics"]['Enums']["action_rule"]
+            }[]
+                           },
+"record_figure_check":
+{ Args: { "p_action_id": string,"p_ref": string,"p_right": boolean }; Returns: undefined
                            },
 "record_health":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
 "refresh_link":
 { Args: { "p_link_id": string }; Returns: string
+                           },
+"run_actions":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "run_refresh":
 { Args: Record<PropertyKey, never>; Returns: string
@@ -285,6 +466,12 @@ isOneToOne: false
 { Args: { "p_def": Json,"p_ratings": (Database["metrics"]['Enums']["health_rating"])[] }; Returns: {
               "band": string,"rated": number,"score": number
             }[]
+                           },
+"states_seen":
+{ Args: { "p_states": (string)[] }; Returns: string
+                           },
+"tap_action":
+{ Args: { "p_action_id": string,"p_reason"?: string,"p_tap": string }; Returns: string
                            },
 "today_checks":
 { Args: { "p_business_id"?: string }; Returns: {
@@ -306,7 +493,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "cert_level": "provisional"|"certified","gate": "G1"|"G2"|"G3"|"G4","gate_state": "pass"|"partial"|"fail"|"needs_confirmation"|"not_applicable","health_rating": "healthy"|"watch"|"act_now","health_vital": "cash"|"margin"|"collections"|"stock"
+            "action_rule": "supplier_bills"|"overdue_collections"|"unsold_stock"|"margin_fall"|"sales_fall","action_state": "open"|"held"|"done"|"dismissed"|"closed","cert_level": "provisional"|"certified","dismiss_reason": "already_handled"|"figure_looks_wrong"|"not_relevant","gate": "G1"|"G2"|"G3"|"G4","gate_state": "pass"|"partial"|"fail"|"needs_confirmation"|"not_applicable","health_rating": "healthy"|"watch"|"act_now","health_vital": "cash"|"margin"|"collections"|"stock"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -422,7 +609,7 @@ export type CompositeTypes<
 export const Constants = {
   "metrics": {
           Enums: {
-            "cert_level": ["provisional", "certified"],"gate": ["G1", "G2", "G3", "G4"],"gate_state": ["pass", "partial", "fail", "needs_confirmation", "not_applicable"],"health_rating": ["healthy", "watch", "act_now"],"health_vital": ["cash", "margin", "collections", "stock"]
+            "action_rule": ["supplier_bills", "overdue_collections", "unsold_stock", "margin_fall", "sales_fall"],"action_state": ["open", "held", "done", "dismissed", "closed"],"cert_level": ["provisional", "certified"],"dismiss_reason": ["already_handled", "figure_looks_wrong", "not_relevant"],"gate": ["G1", "G2", "G3", "G4"],"gate_state": ["pass", "partial", "fail", "needs_confirmation", "not_applicable"],"health_rating": ["healthy", "watch", "act_now"],"health_vital": ["cash", "margin", "collections", "stock"]
           }
         }
 } as const
