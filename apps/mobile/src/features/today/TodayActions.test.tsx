@@ -450,7 +450,7 @@ describe('AC-8: Dismiss with a reason', () => {
 
   it('D5: a "Figure looks wrong" that was not saved is not reported', async () => {
     await renderToday();
-    tapAnswer = answer(err('XX000'));
+    tapAnswer = answer(fail('XX000'));
     await press(/^Dismiss/, 1);
     await press(/^Figure looks wrong$/);
     expect(reportFigureLooksWrong).not.toHaveBeenCalled();
