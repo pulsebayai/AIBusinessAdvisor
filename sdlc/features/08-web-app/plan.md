@@ -1,7 +1,7 @@
 # Plan: 08 web app
 - [x] 1. W1, W2, W3, W5 on dev: code, tests, `deploy-dev` check — proof: the 6 commands in PR CI
 - [ ] 2. W4 no-embedding header (`app.json`): built in PR 49, to be merged together with the production thread's `app.json` change
-- [ ] 3. W6 publish step: built in PR 49 for staging and prod; called by the production thread's workflows, after Raja's approval
+- [x] 3. W6 publish step: built for staging and prod; called by `release-app.yml` (01c), started by Raja
 - [ ] 4. Installed-app check on a real Android phone and a real iPhone
 
 ## Session log
