@@ -85,7 +85,8 @@ test.describe('health section a11y', () => {
       expect(await tile.evaluate((el) => el.getAttribute('role') === 'button' || el.tagName === 'BUTTON')).toBe(false);
     }
     const section = page.getByTestId('today-body');
-    await expect(section.getByRole('button')).toHaveCount(1);
+    await expect(section.getByRole('button')).toHaveCount(2);
+    await expect(section.getByRole('button', { name: 'Check your Tally connection', exact: true })).toBeVisible();
     await expect(section.getByRole('button', { name: 'How this is worked out', exact: true })).toBeVisible();
   });
 
