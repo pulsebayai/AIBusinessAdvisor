@@ -19,6 +19,8 @@ import {
   lagSkipReason,
   liveSkipReason,
   parseCdmReport,
+  versionRunFindings,
+  versionRunSkipReason,
 } from './cdm-report';
 
 function areas03a() {
@@ -218,5 +220,47 @@ describe('exposureFindings (AC-4)', () => {
       'anon holds USAGE on schema cdm',
       'authenticated holds USAGE on schema cdm',
     ]);
+  });
+});
+
+describe('versionRunSkipReason and versionRunFindings (03c AC-10 hosted)', () => {
+  const at03c = (v: CdmReport['version_run']): CdmReport => ({
+    ...healthy(),
+    mapping_version: '03c.1',
+    areas: AREAS.map((area) => ({ area, status: 'usable', reason: 'ok' })),
+    version_run: v,
+  });
+
+  test('skips before 03c and while the live link has no version remap at 03c', () => {
+    expect(versionRunSkipReason(healthy())).toBe('mapping version 03a.1 is not 03c.* (AC-10 checks the 03c upgrade)');
+    expect(versionRunSkipReason({ ...healthy(), mapping_version: '03b.1' })).toBe(
+      'mapping version 03b.1 is not 03c.* (AC-10 checks the 03c upgrade)',
+    );
+    expect(versionRunSkipReason(at03c(null))).toBe('the live link has no version remap at 03c.1');
+    expect(versionRunSkipReason(at03c(undefined))).toBe('the live link has no version remap at 03c.1');
+    expect(versionRunSkipReason(at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 }))).toBeNull();
+  });
+
+  test('a version remap that wrote nothing passes', () => {
+    expect(versionRunFindings(at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 }))).toEqual([]);
+  });
+
+  test('any write fails, naming each count', () => {
+    expect(versionRunFindings(at03c({ rows_inserted: 2, rows_updated: 0, rows_deleted: 1 }))).toEqual([
+      'version remap at 03c.1: rows_inserted 2, expected 0',
+      'version remap at 03c.1: rows_deleted 1, expected 0',
+    ]);
+    expect(versionRunFindings(at03c({ rows_inserted: 0, rows_updated: 99, rows_deleted: 0 }))).toEqual([
+      'version remap at 03c.1: rows_updated 99, expected 0',
+    ]);
+  });
+
+  test('no run fails when called (never a silent pass)', () => {
+    expect(versionRunFindings(at03c(null))).toEqual(['no version remap of the live link at 03c.1']);
+  });
+
+  test('parseCdmReport keeps version_run', () => {
+    const r = at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 });
+    expect(parseCdmReport(line(r)).version_run).toEqual({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 });
   });
 });

@@ -33,6 +33,8 @@ export type CdmReport = {
   lag: { samples: number; p95_s: number | null };
   cron: { job: string; present: boolean; active: boolean; schedule: string | null }[];
   api_usage: { anon: boolean; authenticated: boolean };
+  /** 03c AC-10: the live link's latest `version` remap at the current mapping version (null/absent: none). */
+  version_run?: { rows_inserted: number; rows_updated: number; rows_deleted: number } | null;
 };
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -140,5 +142,26 @@ export function exposureFindings(r: CdmReport): string[] {
   const out: string[] = [];
   if (r.api_usage.anon) out.push('anon holds USAGE on schema cdm');
   if (r.api_usage.authenticated) out.push('authenticated holds USAGE on schema cdm');
+  return out;
+}
+
+/**
+ * 03c AC-10 hosted: skipped with the reason before 03c, or while the live link has no `version` remap at the
+ * current mapping version (e.g. first mapped under it as a new link).
+ */
+export function versionRunSkipReason(r: CdmReport): string | null {
+  if (!r.mapping_version.startsWith('03c.')) return `mapping version ${r.mapping_version} is not 03c.* (AC-10 checks the 03c upgrade)`;
+  if (!r.version_run) return `the live link has no version remap at ${r.mapping_version}`;
+  return null;
+}
+
+/** 03c AC-10 hosted: the live link's `version` remap wrote nothing (0 inserted, 0 updated, 0 deleted). */
+export function versionRunFindings(r: CdmReport): string[] {
+  const v = r.version_run;
+  if (!v) return [`no version remap of the live link at ${r.mapping_version}`];
+  const out: string[] = [];
+  for (const k of ['rows_inserted', 'rows_updated', 'rows_deleted'] as const) {
+    if (v[k] !== 0) out.push(`version remap at ${r.mapping_version}: ${k} ${v[k]}, expected 0`);
+  }
   return out;
 }
