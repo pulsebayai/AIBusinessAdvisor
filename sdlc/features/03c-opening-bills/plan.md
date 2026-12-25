@@ -11,7 +11,7 @@ Spec: ./spec.md (approved 2026-12-25, D1–D4, A1) · Intent: ./intent.md (appro
 
 ## Files that change
 **T** = test path (tester only).
-- Migrations: `supabase/migrations/<ts>_replica_opening_bills.sql` (M-03c-1), `<ts+1>_cdm_opening_bills.sql` (M-03c-2); `supabase/rollbacks/<same>.down.sql` ×2.
+- Migrations: `supabase/migrations/20261226000201_replica_opening_bills.sql` (M-03c-1), `20261226000202_cdm_opening_bills.sql` (M-03c-2); `supabase/rollbacks/<same>.down.sql` ×2.
 - **T** `fixtures/source/fixture-f.sql` (variants `o1`–`o9`, `r1`–`r4`, `p1`–`p9`, `p1a`–`p1c`, twin `pt`; `p10` only per step 7), `fixtures/metrics/company-m.variants.sql` and `supabase/tests/fixtures/metrics/company-m.variants.psql` (variant `opening_bills`), `supabase/tests/06_cdm_opening_test.sql` (new), `05_replica_perf_pull_cache_test.sql` (new, AC-13), `07_metrics_values_test`, `07_metrics_gates_test` (AC-9), spec §Test strategy edits 1–5 (`05_replica_pull_test`, `06_cdm_shape_test`, `06_cdm_stock_test`, `06_cdm_purge_test`, `06_cdm_job_test`, `07_cdm_concurrency_test`, `06_cdm_fixture_f_test`, `tests/hosted/perf/today_checks_p95.sql`, `tests/hosted/lib/cdm-report{,.test}.ts`), `tests/hosted/cdm/cdm_checks.sql` + `tests/hosted/cdm.hosted.ts` (AC-10 hosted).
 - Docs: `sdlc/features/03c-opening-bills/{intent,spec,plan}.md`.
 - Not changed: app, `database.types.ts`, any `calc_*`, `tally-reader.sql`.
@@ -55,7 +55,7 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 
 ## Decisions
 - **P1 One PR** (planner): the two migrations are small, M-03c-2's version bump needs M-03c-1's key only to show results, and one review covers one behaviour. Two PRs add a CI and deploy cycle for no safety gain.
-- **P2 Profit & Loss C1:** pending G-b (fill in: result, chosen form).
+- **P2 Profit & Loss C1:** G-b still open at PR time, so the fallback applies: strict C1 ships; AC-15(j) not applicable. A follow-up (`03c.2`) if the result needs it.
 - **P3 G-b result:** pending (fill in: marker, on-account listed, signs, P&L closing; counts and field names only).
 
 ## Deviations from plan
@@ -105,3 +105,8 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Next: builder implements R11 in `map_link` (B5.v2).
 #### builder · A2 R11 B5.v2 in design/cdm_opening_bills.sql · 2026-12-25
 - Produced: commit below (`build: 03c A2 …`): merged bill with an opening element + 03's dup rule → B5 fail `opening_bill_reused` (expected original, actual null; counted in area_check), else warn; B5.v2. Local temp copies `009000`/`009100`: 06_cdm_{opening,fixture_f,shape,stock,purge,job}, 07_metrics_{values,gates} 829/829 PASS, lint 0; copies removed, stack running. Trailer Opus 5.5 (session attribution), not 5.6. Next: G-a, verifier step 8.
+
+#### orchestrator · steps 7 and 8 · 2026-12-25
+- Locks received from 04b (its migrations are live on dev). Design files numbered 20261226000201/000202; architecture.md updated; one sentence of the Data connection screen's opening bills card corrected (04b agreed).
+- State: affected DB files (457 tests), lint and typecheck pass locally; the full suite runs in the PR's CI.
+- Next: merge on green, step 9.

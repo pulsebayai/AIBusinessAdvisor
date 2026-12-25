@@ -1,4 +1,4 @@
--- M-03c-1 (03c) `<ts>_replica_opening_bills.sql`: ledger masters keep BILLALLOCATIONS.LIST (opening bills), normalised
+-- M-03c-1 (03c) `replica_opening_bills.sql`: ledger masters keep BILLALLOCATIONS.LIST (opening bills), normalised
 -- at the source to an array of objects cut to the 6 keys of data_keys('opening_bill') (spec R1); pull_company plans its
 -- landing writes with plan_cache_mode = force_custom_plan, scoped and restored (spec R8).
 -- `create or replace` with the same signatures: owner replica_writer, EXECUTE lists and SET lists are kept. Each body is

@@ -1,4 +1,4 @@
--- M-03c-2 (03c) `<ts>_cdm_opening_bills.sql`: opening bills (kind opening, no voucher, dated the day before the
+-- M-03c-2 (03c) `cdm_opening_bills.sql`: opening bills (kind opening, no voucher, dated the day before the
 -- earliest voucher), listed on-account parts, lines without bill details before a party's first bill detail as on
 -- account, checks B2-B4 .v2, Tally's built-in Profit & Loss A/c (A1, R10); mapping version '03c.1'.
 -- Exact text: spec §Migration plan M-03c-2. Functions: `create or replace` (same signatures; owners and grants kept);
