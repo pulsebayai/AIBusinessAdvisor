@@ -77,6 +77,8 @@ Names below are the spec's "API / interfaces" table. All `dev`-environment items
 
 - [x] 19. **Dev app at a web address (spec A19)** (build done 2026-12-25; Phase 2 pending on main: `web` job green, sign-in and Today at the address) — tests first in `tests/governance/workflows.test.ts`, then `deploy-dev.yml` job `web`, `sdlc/releases/README.md` — proof: `npx jest tests/governance/workflows` + the 6 commands; PR CI green.
 
+- [x] 20. **Installable dev web address (spec A20)** (build done 2026-12-25; Phase 2 pending: installable at the live address) — `apps/mobile/public/`, `tests/governance/web-install.test.ts` — proof: that test + the 6 commands; PR CI green.
+
 ### Estimate [Uncertain]
 Phase 1 ≈ 8.5 d (steps 1–9). Phase 2 ≈ 4 d effort (steps 10–16) + 5 nights elapsed + Raja's setup lead time (SES/DNS done per Raja; Sentry/Expo/GitHub env ≈ 1 h of his time). **Total ≈ 12.5 d effort ≈ 2.5 weeks** (was ≈ 15 d with Maestro). Still slightly over the 2-week rule because Phase 2 is hosted-first-run work; the calendar is driven by Raja's setup and the 5-night wait, not agent effort. 01a finished much faster than its estimate, so these are ceilings, not forecasts.
 
