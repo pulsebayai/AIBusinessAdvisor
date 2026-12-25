@@ -97,9 +97,8 @@ export const copy = {
     title: 'Data connection',
     readOnly: 'We only read from Tally. We never change anything in it.',
     menuHelper: 'What we read from Tally, and what to fix',
-    /** On Today: when something is missing, and otherwise. */
+    /** On Today, in every state: the same name keeps the keyboard order the same. */
     checkConnection: 'Check your Tally connection',
-    details: 'Data details',
     lastSync: (when: string) => `Last Tally sync: ${when}`,
     neverSynced: 'Not yet synced with Tally',
     agreedOn: (day: string) => `You agreed on ${day}`,

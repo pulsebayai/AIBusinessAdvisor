@@ -93,7 +93,7 @@ export function TodayScreen() {
         {ready ? (
           <Button
             variant={connectionMissing ? 'primary' : 'ghost'}
-            label={connectionMissing ? copy.connection.checkConnection : copy.connection.details}
+            label={copy.connection.checkConnection}
             onPress={() => openPage('/data-connection')}
           />
         ) : null}

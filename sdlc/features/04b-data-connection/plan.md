@@ -76,6 +76,8 @@ AC-1, 5, 6: step 3 · AC-2, 3, 4, 10: steps 2, 3, 4, 8 · AC-7, 8, 11: step 7 ·
 - The screens take the business from the first row of `today_header`, as Today does, instead of a stored last business.
 - `e2e/helpers/connection.ts` (new) and one line in `playwright.config.ts` (a `.test` contact address for the test build).
 - `data_problems` was first written with a subquery per voucher and ran into the time limit; it now joins as `calc_gates` does. Worst case on a clean database 35 ms p95 (limit 50). Tables full of deleted rows slow it down: watch this number in CI.
+- Today's button reads "Check your Tally connection" in every state (stronger when something is missing). Two older browser tests require the same keyboard stops by name in every state, so the second name "Data details" was dropped and the tests stay unedited.
+- Review (2026-12-25): the M1 rollback keeps wording that a consent record names; `link-tally-company.sql` refuses on a database without the test users; the buttons to the consent page need a contact address.
 
 ## Session log
 #### planner + architect · plan drafted · 2026-12-25
