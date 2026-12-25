@@ -26,6 +26,7 @@ export {
   type Figure,
 } from './dashboard';
 export {
+  HEALTH_METHOD,
   VITALS,
   toHealth,
   type Health,

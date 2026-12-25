@@ -36,8 +36,10 @@ export function TodayScreen() {
   const titleRef = useRef<TextInstance>(null);
 
   const ready = state === 'ready' && header ? header : undefined;
-  // 05b: the health section is asked for only while the figures can be shown (fresh or stale).
-  const asksHealth = ready?.freshnessStatus === 'fresh' || ready?.freshnessStatus === 'stale';
+  // 05b: the health section is asked for only while the figures can be shown (fresh or stale), and never for sales
+  // staff (the server gives them no rows; as on the Classic dashboard, they are not asked).
+  const asksHealth =
+    (ready?.freshnessStatus === 'fresh' || ready?.freshnessStatus === 'stale') && ready.role !== 'sales_staff';
   const { health } = useHealth(asksHealth && ready ? ready.businessId : null, lastSuccessAt);
 
   if (state === 'none') return <NoBusinessScreen />;

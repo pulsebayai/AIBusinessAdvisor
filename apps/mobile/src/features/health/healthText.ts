@@ -34,8 +34,13 @@ export function whyText(why: Why): string {
   switch (why.code) {
     case 'no_cash':
       return text.why.noCash;
-    case 'short_of_bills':
-      return text.why.shortOfBills(rupees(why.cash), rupees(why.due));
+    case 'short_of_bills': {
+      // Two amounts that read the same short form would look like enough cash: then both are written exactly.
+      const [cash, due] = [formatRupees(why.cash), formatRupees(why.due)];
+      return cash.short === due.short
+        ? text.why.shortOfBills(cash.exact, due.exact)
+        : text.why.shortOfBills(cash.short, due.short);
+    }
     case 'close_to_bills':
       return text.why.closeToBills(rupees(why.due));
     case 'cash_ok':

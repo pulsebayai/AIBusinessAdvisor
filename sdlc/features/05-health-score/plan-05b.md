@@ -34,8 +34,8 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 `HealthSection({ health })`. `TodayScreen` shows it in place of the empty box when `health` is not null, and asks only when the header status is `fresh` or `stale`.
 
 ## Steps
-- [ ] 1. Shared logic (AC-3 to AC-8). Tests first; codes read from the merged migrations. Proof: `npx jest packages/shared tests/scripts/health-codes`.
-- [ ] 2. Section and Today (AC-1, 2, 16, 17, 19). Tests first. Proof: jest on the feature and Today; every earlier Today test passes with only the two added names.
+- [x] 1. Shared logic (AC-3 to AC-8). Tests first; codes read from the merged migrations. Proof: `npx jest packages/shared tests/scripts/health-codes`.
+- [x] 2. Section and Today (AC-1, 2, 16, 17, 19). Tests first. Proof: jest on the feature and Today; every earlier Today test passes with only the two added names.
 - [ ] 3. Browser tests, all commands, reviewer, PR-A.
 - [ ] 4. PR-B: tests first (AC-10, 13 to 15, 18), then the migration.
 - [ ] 5. PR-C: page, feedback, business type (AC-9 to AC-14, 17).
@@ -44,6 +44,14 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 ## Risks
 - **The section arrives after the header.** The empty box stays until the first health answer, so existing tests hold and nothing blocks; the change is announced politely.
 - **Rollback:** each pull request can be reverted alone; nothing else reads them.
+
+## Deviations from plan
+- Test files outside the "Files that change" list (tester-owned): `e2e/helpers/health.ts` (`routeHealth`, beside `routeToday`) and `tests/scripts/health-method.test.ts` (drift guard against `r1-health.yaml`).
+- `health.ts` exports `HEALTH_METHOD` (version 1 points, bands, Watch limits; review fix), used by `toHealth` and by `PointsTable`'s maximum points. `toHealth` also returns null for any row whose `method_version` is not 1, and treats a server band that does not follow from the vitals shown as a mismatch (the plan's Interfaces named only the score check).
+- `useHealth`: the 10-minute limit runs from when a good answer was asked for, by a timer on the shown answer plus an age check on AppState `active`, whether or not another load happens (the plan said "on failure"). A null `businessId` forgets the kept answer (render-time reset on change of `businessId`).
+- `TodayScreen` also skips the health calls for header role `sales_staff` (as `DashboardScreen` does).
+- `HealthSection`'s "How this is worked out" button passes `aria-expanded={open}` beside `accessibilityState`, because react-native-web ignores `accessibilityState`.
+- `whyText` `short_of_bills` writes both amounts exactly when their short forms are equal.
 
 ## Session log
 #### planner · 2026-12-25
@@ -69,3 +77,18 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - Assumptions: "10 minutes" counts from when the last good health answer was asked for (as the existing hook test does); a wake-up older than 10 min is judged at the AppState `active` event even though no timer fired; `method_version` must be the number 1 (the string "1" also hides).
 - Open issues: (1) no cheap unit test for `aria-expanded` on "How this is worked out": React Native's `View` folds `aria-expanded` into `accessibilityState`, so the host props in Jest never show it; `e2e/health.spec.ts:44` is the proof. (2) `withOne('watch')` in `health.test.ts` (and health-codes' fixed `band: 'fair'`) send a band that becomes a mismatch under the new rule; those tests only read `why` and still pass, so left as they are. (3) The earlier sales-staff test ("sales staff get no rows → the empty box") does not assert the calls, so it stays true and unchanged.
 - Next: builder: fix `toHealth` (version, band), export `HEALTH_METHOD` and use it, `useHealth`/`TodayScreen` expiry and same-business reset and sales staff, the exact-rupee case, `aria-expanded`; then the full Jest suite and `npm run test:e2e`.
+
+#### builder · steps 1–2, Today health section (PR-A) · 2026-12-25
+- Read: CLAUDE.md, spec-05b, plan-05b, the tester's tests (47d8028), Today's and 07's dashboard code.
+- Produced: commit 5239fc2 (`build: 05b Today health section`): `packages/shared/src/health.ts` (+ `index.ts` exports), `apps/mobile/src/features/health/{HealthSection,VitalTile,PointsTable}.tsx`, `useHealth.ts`, `healthText.ts`, the `health` block in `copy.ts`, the section in `TodayScreen.tsx`. (Entry written afterwards, in the review-fix session; that session left no log.)
+- State: the step 1–2 Jest tests passed at that commit; the review then found the defects the tester turned into failing tests (3de67f6).
+- Assumptions: none recorded.
+- Next: reviewer (done), tester (review defects).
+
+#### builder · review fixes, steps 1–2 (PR-A) · 2026-12-25
+- Read: CLAUDE.md, plan-05b, the tester's last entry and its tests (3de67f6), `health.ts`, `useHealth.ts`, `TodayScreen.tsx`, `DashboardScreen.tsx`, `healthText.ts`, `HealthSection.tsx`, `PointsTable.tsx`, `r1-health.yaml`.
+- Produced: commit after this entry (`build: 05b review fixes`, see `git log`): `HEALTH_METHOD` exported and used (incl. `PointsTable`), version ≠ 1 → null, band rule → mismatch; `useHealth` expiry by timer and on AppState `active`, forget on null business, listeners and timers cleaned up, race guard kept; no health calls for `sales_staff`; exact rupees in `short_of_bills` when the short forms match; `aria-expanded` on "How this is worked out".
+- State: `npx jest packages/shared/src/health.test.ts tests/scripts/health-method.test.ts tests/scripts/health-codes.test.ts apps/mobile/src/features/health apps/mobile/src/features/today` → 12 suites, 634 passed (the 37 red cases green). `npm run typecheck` clean; eslint on the changed files clean. Not run: full Jest suite, `test:db`, `test:e2e` (incl. `e2e/health.spec.ts:44` for `aria-expanded`), `build`.
+- Assumptions: an answer of "nothing to show" (`toHealth` null) has no expiry to run; a failed load leaves the shown answer to its own expiry.
+- Open issues: `aria-expanded` is proven only by `e2e/health.spec.ts:44` (orchestrator to run).
+- Next: step 3: full suite, `npm run test:e2e`, reviewer, PR-A.

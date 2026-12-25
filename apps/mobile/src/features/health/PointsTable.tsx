@@ -1,4 +1,4 @@
-import type { Health } from '@aiba/shared';
+import { HEALTH_METHOD, type Health } from '@aiba/shared';
 import { StyleSheet, View } from 'react-native';
 
 import { copy } from '../../copy';
@@ -6,7 +6,7 @@ import { colors, space, Text } from '../../ui';
 import { vitalName } from './healthText';
 
 const text = copy.health;
-const MAX_POINTS = 25;
+const MAX_POINTS = HEALTH_METHOD.points.healthy;
 
 /** "How this is worked out": each vital, its rating and points, the total, and how the total gives the score. */
 export function PointsTable({ health }: { health: Health }) {

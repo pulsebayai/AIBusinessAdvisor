@@ -91,15 +91,30 @@ export type HealthScoreRow = {
   previous_date: string | null;
 };
 
-/** Limits of rating method version 1 (packages/metrics/r1-health.yaml) that the texts need. */
-const POINTS_HEALTHY = 25;
-const HELD_FROM = 75;
-const MARGIN_STEADY_POINTS = 0.5;
-/** A fall in days larger than the Watch limit's size reads "faster". */
-const FASTER_PCT = { collections: 15, stock: 20 } as const;
+/**
+ * Rating method version 1 (packages/metrics/r1-health.yaml), the numbers the texts and checks here rely on. A row of
+ * any other version hides the section; a new version needs these numbers (and the texts) reviewed again.
+ */
+export const HEALTH_METHOD = {
+  version: 1,
+  points: { healthy: 25, watch: 15, act_now: 5 },
+  bands: { healthy: 75, fair: 50 },
+  /** A margin change within this many points reads "steady". */
+  marginWatchPoints: 0.5,
+  /** A fall in debtor days larger than this percent reads "faster". */
+  debtorDaysWatchPct: 15,
+  /** A fall in stock days larger than this percent reads "faster". */
+  stockDaysWatchPct: 20,
+} as const;
 
 const RATINGS: readonly string[] = ['healthy', 'watch', 'act_now'];
-const BANDS: readonly string[] = ['healthy', 'fair', 'needs_attention'];
+
+/** The band that follows from a score: Healthy needs no vital at Act now (else held at Fair). */
+function bandOf(score: number, actNow: boolean): HealthBand {
+  if (score >= HEALTH_METHOD.bands.healthy && !actNow) return 'healthy';
+  if (score >= HEALTH_METHOD.bands.fair) return 'fair';
+  return 'needs_attention';
+}
 
 const MAIN: Record<VitalKey, { code: string; kind: 'rupees' | 'percent' | 'days' }> = {
   cash: { code: 'cash_bank_balance', kind: 'rupees' },
@@ -186,7 +201,7 @@ function ratedWhy(key: VitalKey, test: string | null, figures: Record<string, un
     case 'margin:none': {
       if (basis === 'none' || main.cmp === null) return { code: 'margin_steady', basis: 'none' };
       const change = clean(value - main.cmp);
-      if (Math.abs(change) <= MARGIN_STEADY_POINTS) return { code: 'margin_steady', basis };
+      if (Math.abs(change) <= HEALTH_METHOD.marginWatchPoints) return { code: 'margin_steady', basis };
       return change > 0 ? { code: 'margin_up', basis, points: change } : { code: 'margin_down', basis, points: -change };
     }
     case 'collections:overdue_share': {
@@ -198,7 +213,7 @@ function ratedWhy(key: VitalKey, test: string | null, figures: Record<string, un
       return percent === null ? null : { code: 'debtor_days_up', basis, percent };
     }
     case 'collections:none':
-      return { code: 'collections_ok', basis, pace: paceOf(value, main.cmp, basis, FASTER_PCT.collections) };
+      return { code: 'collections_ok', basis, pace: paceOf(value, main.cmp, basis, HEALTH_METHOD.debtorDaysWatchPct) };
     case 'stock:unsold_share': {
       const percent = share('stock_unsold_90d', 'stock_value');
       return percent === null ? null : { code: 'unsold_share', basis, percent };
@@ -208,7 +223,7 @@ function ratedWhy(key: VitalKey, test: string | null, figures: Record<string, un
       return percent === null ? null : { code: 'stock_days_up', basis, percent };
     }
     case 'stock:none':
-      return { code: 'stock_ok', basis, pace: paceOf(value, main.cmp, basis, FASTER_PCT.stock) };
+      return { code: 'stock_ok', basis, pace: paceOf(value, main.cmp, basis, HEALTH_METHOD.stockDaysWatchPct) };
     default:
       return { code: 'not_enough' };
   }
@@ -219,7 +234,7 @@ type Parsed = { vital: Vital; certification: unknown; asOf: string | null };
 /** One vital row; null when malformed. */
 function toVital(key: VitalKey, row: Record<string, unknown>): Parsed | null {
   const status = row.status;
-  if (typeof status !== 'string') return null;
+  if (typeof status !== 'string' || row.method_version !== HEALTH_METHOD.version) return null;
   if (status !== 'rated') {
     const reason = typeof row.reason === 'string' ? row.reason : null;
     return {
@@ -253,6 +268,7 @@ export function toHealth(vitalRows: HealthVitalRow[] | null, scoreRows: HealthSc
   if (vitalRows.length !== VITALS.length) return null;
   const s: unknown = scoreRows[0];
   if (!isObject(s) || !isNumber(s.rated) || !isNumber(s.needed)) return null;
+  if (s.method_version !== HEALTH_METHOD.version) return null;
 
   const parsed: Parsed[] = [];
   for (const key of VITALS) {
@@ -274,9 +290,10 @@ export function toHealth(vitalRows: HealthVitalRow[] | null, scoreRows: HealthSc
   let mismatch = false;
   if (rated.length >= needed) {
     const sum = rated.reduce((total, p) => total + (p.vital.points as number), 0);
-    const expected = Math.round((sum * 100) / (rated.length * POINTS_HEALTHY));
+    const expected = Math.round((sum * 100) / (rated.length * HEALTH_METHOD.points.healthy));
     const band = s.band;
-    if (s.score === expected && s.rated === rated.length && typeof band === 'string' && BANDS.includes(band)) {
+    const actNow = rated.some((p) => p.vital.rating === 'act_now');
+    if (s.score === expected && s.rated === rated.length && band === bandOf(expected, actNow)) {
       const previous =
         isNumber(s.previous_score) && typeof s.previous_date === 'string'
           ? { value: s.previous_score, date: s.previous_date }
@@ -288,7 +305,7 @@ export function toHealth(vitalRows: HealthVitalRow[] | null, scoreRows: HealthSc
   }
 
   const heldBy =
-    score && score.value >= HELD_FROM ? vitals.filter((v) => v.rating === 'act_now').map((v) => v.key) : [];
+    score && score.value >= HEALTH_METHOD.bands.healthy ? vitals.filter((v) => v.rating === 'act_now').map((v) => v.key) : [];
 
   return { vitals, score, rated: rated.length, needed, provisional, heldBy, mismatch, asOf };
 }

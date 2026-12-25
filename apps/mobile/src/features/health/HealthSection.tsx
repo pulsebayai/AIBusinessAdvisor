@@ -66,6 +66,7 @@ export function HealthSection({ health }: HealthSectionProps) {
         accessibilityRole="button"
         accessibilityLabel={text.how}
         accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         onPress={() => setOpen((o) => !o)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}

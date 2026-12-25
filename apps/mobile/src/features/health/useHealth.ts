@@ -1,11 +1,15 @@
 import { toHealth, type Health, type HealthScoreRow, type HealthVitalRow } from '@aiba/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { withTimeout } from '../../lib/net';
 import { supabase } from '../../lib/supabase';
 import { COULDNT_REFRESH_MS } from '../today/useTodayHeader';
 
 type Answer = { health: Health | null } | { failed: true };
+
+/** The answer on screen: whose, what, and when it was asked for (a good answer is kept 10 minutes from then). */
+type Shown = { businessId: string; health: Health | null; sentAt: number };
 
 export type UseHealth = { health: Health | null; loading: boolean };
 
@@ -34,40 +38,54 @@ async function load(businessId: string): Promise<Answer> {
   return 'failed' in second ? first : second;
 }
 
+const expired = (shown: Shown, now: number) => now - shown.sentAt >= COULDNT_REFRESH_MS;
+
 /**
  * The health section's answer for Today (05b). Loads when `businessId` is known and again whenever `refreshKey`
- * (Today's `lastSuccessAt`) changes. A failed load keeps the last answer until it is 10 minutes old (from when it was
- * asked for), then gives null; another business gives null at once. Kept in memory only.
+ * (Today's `lastSuccessAt`) changes. A good answer is shown until it is 10 minutes old (from when it was asked for),
+ * whether or not another load happens or fails, then null; the age is also checked when the app comes back to the
+ * foreground, since timers do not run in the background. A null `businessId` forgets the answer; another business
+ * gives null at once. Kept in memory only.
  */
 export function useHealth(businessId: string | null, refreshKey: number | null): UseHealth {
-  const [shown, setShown] = useState<{ businessId: string; health: Health | null } | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   const [settled, setSettled] = useState<{ businessId: string; refreshKey: number | null } | null>(null);
-  const lastGood = useRef<{ businessId: string; sentAt: number } | null>(null);
+  const [prevBusinessId, setPrevBusinessId] = useState(businessId);
 
+  // Nothing to ask: forget the kept answer, so it is not drawn again when the business is askable once more.
+  if (prevBusinessId !== businessId) {
+    setPrevBusinessId(businessId);
+    if (!businessId && shown) setShown(null);
+  }
+
+  // Loads; a failed load keeps what is shown (its own expiry still applies).
   useEffect(() => {
     if (!businessId) return;
     let current = true;
-    let expiry: ReturnType<typeof setTimeout> | undefined;
     const sentAt = Date.now();
     void load(businessId).then((next) => {
       if (!current) return; // a newer load, another business or an unmount
       setSettled({ businessId, refreshKey });
-      if (!('failed' in next)) {
-        lastGood.current = { businessId, sentAt };
-        setShown({ businessId, health: next.health });
-        return;
-      }
-      const good = lastGood.current;
-      const left = good?.businessId === businessId ? good.sentAt + COULDNT_REFRESH_MS - Date.now() : 0;
-      const drop = () => setShown({ businessId, health: null });
-      if (left > 0) expiry = setTimeout(drop, left);
-      else drop();
+      if (!('failed' in next)) setShown({ businessId, health: next.health, sentAt });
     });
     return () => {
       current = false;
-      clearTimeout(expiry);
     };
   }, [businessId, refreshKey]);
+
+  // Expiry of the shown answer: a timer, and a check when the app becomes active (native timers pause meanwhile).
+  useEffect(() => {
+    if (!shown?.health) return;
+    const drop = () => setShown(null);
+    const timer = setTimeout(drop, Math.max(0, shown.sentAt + COULDNT_REFRESH_MS - Date.now()));
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && expired(shown, Date.now())) drop();
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [shown]);
 
   if (!businessId) return { health: null, loading: false };
   const health = shown?.businessId === businessId ? shown.health : null;
