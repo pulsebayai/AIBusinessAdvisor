@@ -163,3 +163,11 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 #### orchestrator · PR-E · 2026-12-25
 - 16 new browser tests pass on the web build (stubbed). The accessibility check refused short amounts beside exact spoken ones; settled as above, and the builder's web-only workaround is removed.
 - Next: reviewer, then PR-E.
+
+#### reviewer · PR-E · 2026-12-25
+- FAIL, 1 Important, 3 nits. Settled, tests first, then builder:
+  1. An answer from an earlier week stays listed while the card is live: `Actions` gains `earlier: Action[]` (server's order; Today ignores it) and `toTasks` puts it under Earlier, not tappable.
+  2. A card without a due day that was answered or closed this week goes under the day it was answered or closed (India date of `acted_at`, `closed_on`), not under Earlier. Sunday answers go under Earlier, because the page lists Monday to Saturday.
+  3. An open card that is not overdue and is due outside this week gets its own day heading in date order, never Earlier.
+- Kept: "Done, we check Tally until {date}" is Today's own wording.
+- Next: tester.
