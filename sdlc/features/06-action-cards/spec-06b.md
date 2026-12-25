@@ -17,8 +17,8 @@ Scope: up to three cards on Today, "Why?" with the Tally entries, done, dismiss 
 - **AC-2 Nothing to show** Given sales staff, a business without certified rules, or a failed request, then Today looks as it does without cards. A failure never blocks the rest of Today.
 - **AC-3 No cards** Given the health section is shown, the answer arrived and no action is open or answered this week, then one line: "No action this week from the figures we could check." Never "all is well".
 - **AC-4 Hidden** Given a card's figure is hidden, then the card keeps its title and due day, shows no amount, comparison or name, and says why. "Why?" and "Done" are not offered.
-- **AC-5 Estimates** Monthly amounts read "about ₹X a month" with "Estimate". Money to pay is never called a gain. Amounts of different kinds are never added together.
-- **AC-6 Overdue** An overdue card says so in words with its due day, and "On your list since {date}" from the second week.
+- **AC-5 Estimates** Monthly amounts read "about ₹X a month" with "Estimate". Money to pay is never called a gain. Amounts of different kinds are never added together. On an estimate card the "Largest" line gives names without amounts; on every card only names that add to the amount are listed.
+- **AC-6 Overdue** An overdue card says so in words with its due day, and "On your list since {date}" from the second week (overdue cards only). Its vital's tile then says "On your list, overdue".
 - **AC-7 Done** One tap. The card shrinks to "Marked done. We will check Tally until {date}." with Undo. No rating changes.
 - **AC-8 Dismiss** Three reasons, none chosen beforehand, and Cancel. Each reason has its own text afterwards, saying when the card can return.
 - **AC-9 Undo** Offered until the week ends. Too late: "It is too late to undo. The card returns by itself if the problem remains."
@@ -30,7 +30,7 @@ Scope: up to three cards on Today, "Why?" with the Tally entries, done, dismiss 
 - **AC-15 Every code has a text** Each rule, status, reason and close reason that 06a can return. An unknown one gives a safe general text, never a blank or a code.
 - **AC-16 Refresh** The cards refresh with Today. Kept figures are dropped 10 minutes after the last good answer.
 - **AC-17 Accessibility** State never by colour alone; a full spoken label for each card; focus moves to the result after a tap and to the title of the page; no sideways scroll at 320 px and 200% text; axe finds nothing serious.
-- **AC-18 Private** No name, amount or id in logs, addresses or error reports. The page address holds only the card type.
+- **AC-18 Private** No name, amount or id in logs, addresses or error reports. Click and touch trails are never attached to an error report, because they quote the text of what was tapped. The page address holds only the card type.
 
 ## Today
 1. Heading "To do this week" and a row Mon to Sat: today is marked, a day with a card due has a dot and, for screen readers, "Wed 30 Dec, 1 due". Holidays and Sunday are not listed as due days.
@@ -71,7 +71,7 @@ Header with back to Today and the freshness line, then: title and amount; "What 
 | 1, 3–6, 12–15 | Jest `packages/shared/src/actions.test.ts`; codes read from the merged migration |
 | 1–4, 7–11, 14, 16 | Jest screen tests |
 | 12, 13 | Jest page tests |
-| 1, 7, 8, 9, 12, 13, 17, 18 | Playwright `e2e/actions.spec.ts` (one real done, undo and dismiss on the local database) and `e2e/a11y-actions.spec.ts`; TalkBack by hand |
+| 1, 7, 8, 9, 12, 13, 17, 18 | Playwright `e2e/actions.spec.ts` (stubbed answers in PR-C; one real done, undo and dismiss on the local database in PR-D) and `e2e/a11y-actions.spec.ts`; TalkBack by hand |
 
 ## Risks
 - **Clash on Today with 05b.** The cards are one component. 05b's next part changes `VitalTile`; whoever merges second updates.

@@ -35,7 +35,9 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 - **Rollback:** each pull request can be reverted alone; the stored actions stay valid.
 
 ## Deviations from plan
-(none yet)
+- The browser test with real taps moves from PR-C to PR-D (step 4). Until then the taps are proven by 06a's database tests.
+- PR-C also changes `apps/mobile/src/lib/scrub.ts` (**T** `scrub.test.ts`): click and touch trails are dropped from error reports (reviewer I1).
+- **T** `TodayConnection.test.tsx` (its exact list gains `actions`) and `e2e/helpers/today-checks.ts` (stubs `actions`) also change.
 
 ## Session log
 #### planner + architect + designer · 2026-12-25
@@ -48,3 +50,15 @@ No database lock. Both can be built on top of 06a's branch before it merges.
 - Settled: `toActions` takes today's date; a hidden card keeps Dismiss; the choices are listed at the top of each test file.
 - Known limits: with certified health rules and uncertified card rules the "no action" line would show, so both are certified together. The browser tests use stubbed answers; the real taps are tested in 06a's database tests and by hand on dev.
 - Next: builder, steps 1 and 2.
+
+#### reviewer · PR-C · 2026-12-25
+- FAIL, 3 Important: click trails can carry names into error reports; estimate cards list unlabelled amounts; the real-tap browser test is missing. Ten nits.
+- Settled by the orchestrator (spec amended). Changes, tests first, then builder:
+  1. `scrubBreadcrumb` returns null for categories `ui.*` and `touch`.
+  2. `namesOf` keeps only amounts above 0; `largestText` on an estimate card gives "Largest: A, B".
+  3. `sinceText` only for an overdue card. Tile line for an overdue card: "On your list, overdue".
+  4. After a saved tap whose reload fails, the reload is tried once more; a failed tap also reloads, and its message stays. A "Figure looks wrong" report is sent only if the card was open before the tap.
+  5. A change of business frees the buttons at once; the old tap's end changes nothing on the new business.
+  6. After Cancel or a failed dismiss, focus returns to that card's Dismiss button.
+  7. Texts without a date: "Marked done. We will check Tally.", "Noted. We will check Tally.", "Hidden for a while. It can return if the problem remains."
+- Next: tester.
