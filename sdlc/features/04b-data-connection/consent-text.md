@@ -18,7 +18,7 @@ To check that our figures match Tally, and to show you figures, a health score a
 We never change anything in Tally, and we never contact your customers.
 
 **Where it is kept, and who can see it**
-In a database in Mumbai, India. You see it, and so does anyone you add to your business. Our own staff can open it only to run and repair the service.
+In a database in Mumbai, India. You see it, and so does anyone you add to your business. Our own staff can open it, only to run and repair the service. For the same work we use Claude, an AI tool made by Anthropic. It can also open your data, and what it reads is sent to Anthropic and may be handled outside India.
 
 **How long**
 Until you withdraw. You can withdraw at any time in ☰ → Data connection. All figures disappear from the app at once. We then delete our copy, usually within 10 minutes and always within a day. Backups are deleted as they expire.
@@ -40,9 +40,12 @@ Button: **I agree, start copying** · Second button: **Not now**
 3. Must the notice be available in other Indian languages from the start?
 4. Is "7 days" for the connector's copy acceptable?
 5. Does the person who agrees need to confirm that they may act for the business?
+6. We use Claude (Anthropic) to run and repair the service, and it can reach the production database, including the names of customers and suppliers. Is Anthropic then our data processor? Which contract terms do we need with them, is handling outside India allowed, and is the sentence in the notice enough, or does it need its own consent?
 
 ## Facts still to confirm before use
+- The contact address comes from the app build, not from the stored text. Before the reviewed version is published, write the final address into the wording itself, so that what an owner agreed to never depends on a build.
 - How many days backups are kept. It depends on the production database plan, and the final text must state it.
 - `{contact}`: a monitored address, chosen by Raja. It is a setting, not stored in this public repository.
 - "Our own staff" and "do not share": Raja must confirm that these are true of the company, not only of the software.
+- Claude's access (Raja's decision, 2026-12-25: production stays in an organisation that Claude is connected to). Confirm before use: which Anthropic plan and terms apply, how long Anthropic keeps what Claude reads, whether it may be used for training, and where it is handled. "May be handled outside India" is a cautious assumption, not a checked fact.
 - The connector's own list of what it sends is not in this repository. We checked only what we copy from its database. What it collects may be wider, so this text may need to say more.

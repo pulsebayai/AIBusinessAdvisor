@@ -114,3 +114,11 @@ export function formatAsOf(asOf: string, now: Date): { text: string; spoken: str
     spoken: `${a.day} ${MONTHS_LONG[a.month]} ${a.year}, ${spokenTime}`,
   };
 }
+
+/** The day of an instant in Indian time, in words: "25 December 2026". Throws a RangeError if invalid. */
+export function formatDay(at: string): string {
+  const ms = Date.parse(at);
+  if (!Number.isFinite(ms)) throw new RangeError('formatDay: invalid time');
+  const p = istParts(ms);
+  return `${p.day} ${MONTHS_LONG[p.month]} ${p.year}`;
+}
