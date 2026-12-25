@@ -1,5 +1,5 @@
 # Spec: Health score screens (05b)
-Intent: ./intent.md (approved 2026-12-25) · Status: draft · Updated: 2026-12-25
+Intent: ./intent.md (approved 2026-12-25) · Status: approved under a standing approval (Raja, 2026-12-25: "please approve all your default recommendations", "don't wait for me"); Raja has not reviewed this text, and D1 to D4 are reported to Raja · Updated: 2026-12-25
 Scope: the health section on Today, a page for each vital, "Does this rating feel right?", and the business type. Built on 05a (live on dev), 4b's shared page parts and 7's rupee format.
 
 ## Changes from the approved intent (for Raja)

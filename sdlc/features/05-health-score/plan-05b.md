@@ -1,0 +1,51 @@
+# Plan: Health score screens (05b)
+Spec: ./spec-05b.md · Status: approved under the same standing approval as the spec; not reviewed by Raja · Updated: 2026-12-25
+
+| Pull request | Contents | Needs |
+|---|---|---|
+| PR-A Today section | shared logic, section on Today, points table | nothing: 05a's functions are live |
+| PR-B database | `health_screens` migration, access and speed tests | the schema lock, after 04b, 03c and 06a |
+| PR-C vital page | the page, feedback, business type, tiles become buttons | PR-B live on dev |
+
+## Files that change
+**T** = tester-owned.
+- **PR-A:** new `packages/shared/src/health.ts`, exported from `index.ts`; new `apps/mobile/src/features/health/{HealthSection,VitalTile,PointsTable}.tsx`, `useHealth.ts`, `healthText.ts`; changed `apps/mobile/src/copy.ts` (a `health` block), `apps/mobile/src/features/today/TodayScreen.tsx`. **T** `packages/shared/src/health.test.ts`, `tests/scripts/health-codes.test.ts`, `HealthSection.test.tsx`, `TodayHealth.test.tsx`, `e2e/health.spec.ts`, `e2e/a11y-health.spec.ts`; two names in `TodayChecks.test.tsx`.
+- **PR-B:** the migration, its rollback, generated types. **T** `supabase/tests/11_health_screens{,_perf}_test.sql`; names in tests that keep exact lists.
+- **PR-C:** route `apps/mobile/app/(app)/health/[vital].tsx`; `VitalScreen.tsx`, `useVital.ts`, `Feedback.tsx`, `BusinessType.tsx`; `VitalTile` opens the page. **T** their tests.
+
+## Interfaces (PR-A)
+`packages/shared/src/health.ts`, pure, no texts:
+- `VITALS = ['cash','margin','collections','stock']`.
+- `toHealth(vitalRows, scoreRows)` → `Health | null`; null when no vital is rated, or a row is missing or malformed.
+- `Health = { vitals: Vital[4] in VITALS order; score: { value, band, previous: { value, date } | null } | null; rated: number; needed: number; provisional: boolean; heldBy: VitalKey[]; mismatch: boolean; asOf: string }`.
+- `Vital = { key, rating: 'healthy'|'watch'|'act_now'|null, points: number|null, figure: { kind: 'rupees'|'percent'|'days', value }|null, why: Why }`.
+- `Why` = `{ code, basis?, …numbers }`:
+  - Cash: `no_cash`; `short_of_bills {cash, due}` (due = overdue + due in 7 days − unmatched payments); `close_to_bills {due}` (due before unmatched payments); `cash_ok`.
+  - Margin: `no_margin`; `margin_down {points}`; `margin_steady` (change within 0.5); `margin_up {points}`.
+  - Collections: `overdue_share {percent}`; `debtor_days_up {percent}`; `collections_ok {pace: 'same'|'faster'|'unknown'}`.
+  - Stock: `unsold_share {percent}`; `stock_days_up {percent}`; `stock_ok {pace}`.
+  - Not rated: `being_checked`, `waiting_for_tally` (reason `too_old`), `updating`, `cash_only`, `no_comparison`, `supplier_due_dates`, `untracked_suppliers`, `customer_bills` (G1 reasons), `item_costs` (G3, G4), `not_enough` (anything else).
+  - `basis` is `last_year`, `prev_3m` or `none`. `pace` is `faster` when days fell by more than the Watch limit's size (15% debtors, 20% stock) and `unknown` when basis is `none`.
+- `mismatch` = the points do not give the score: `round(sum × 100 / (rated × 25))`. Then `score` is null. Fewer than `needed` rated is not a mismatch.
+- `heldBy` = the vitals at Act now, only when the score is 75 or more.
+
+`healthText.ts`: `whyText(why)` → the spec's sentence, from `copy.health`. Amounts through `formatRupees`; percentages whole, margin one decimal, days whole.
+`useHealth(businessId | null, refreshKey)` → `{ health: Health | null, loading: boolean }`. Asks for `health_vitals` and `health_score` together, with Today's 10 s limit. Loads again when `refreshKey` (Today's `lastSuccessAt`) changes. On `mismatch`, one more try. On failure, keeps the last answer until it is 10 minutes old, then null. Another business: null at once.
+`HealthSection({ health })`. `TodayScreen` shows it in place of the empty box when `health` is not null, and asks only when the header status is `fresh` or `stale`.
+
+## Steps
+- [ ] 1. Shared logic (AC-3 to AC-8). Tests first; codes read from the merged migrations. Proof: `npx jest packages/shared tests/scripts/health-codes`.
+- [ ] 2. Section and Today (AC-1, 2, 16, 17, 19). Tests first. Proof: jest on the feature and Today; every earlier Today test passes with only the two added names.
+- [ ] 3. Browser tests, all commands, reviewer, PR-A.
+- [ ] 4. PR-B: tests first (AC-10, 13 to 15, 18), then the migration.
+- [ ] 5. PR-C: page, feedback, business type (AC-9 to AC-14, 17).
+- [ ] 6. Live on dev with the sample company; TalkBack check with Raja; then close 05.
+
+## Risks
+- **The section arrives after the header.** The empty box stays until the first health answer, so existing tests hold and nothing blocks; the change is announced politely.
+- **Rollback:** each pull request can be reverted alone; nothing else reads them.
+
+## Session log
+#### planner · 2026-12-25
+- Read: spec, Today's code and tests, 07's dashboard screen and hook, 05a's functions.
+- Next: tester, steps 1 and 2.
