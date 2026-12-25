@@ -29,9 +29,10 @@
 -- both only keep the file isolated from a concurrent pg_cron tick). Hosted dev: signatures and EXECUTE only; every
 -- seeded case skips with the reason. Helpers return the value as text or 'ERROR <sqlstate>', so a missing function
 -- fails each assertion by name instead of aborting the file.
+-- A1-18 (local only, last case): one app.area_status call calls app.consent_open exactly once (counting stand-in, restored).
 -- Ids: business b8…NNN, link d8…NNN (company 5c80…NNN, not a stub company: nothing is pulled), NNN = case number.
 begin;
-select plan(98);
+select plan(99);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -399,6 +400,38 @@ select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written
 select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
   else is(pg_temp.as_user('a0000000-0000-4000-8000-000000000001', $$select count(*)::text from app.source_consent$$), 'ERROR 42501',
      'authenticated still cannot read app.source_consent directly (consent only through consent_open)') end;
+
+-- ============================================================================================================
+-- A1-18: one app.area_status call reads app.consent_open once (not once per area)
+-- ============================================================================================================
+-- Local only: app.consent_open is swapped for a counting stand-in with the same answer (volatile plpgsql, nextval on a
+-- temp sequence; same signature, definer rights and empty search_path, so grants and callers are unchanged), one
+-- area_status call is made as postgres (the job path) for case 300 (a linked business), then the original definition
+-- (saved before the swap via pg_get_functiondef) is restored. Any error rolls the swap back with the subtransaction.
+-- Returns '<consent_open calls>|<area_status rows>|<restored: t/f>'. Hosted: never replaces a function.
+create function pg_temp.consent_calls(p_business_id uuid) returns text language plpgsql as $fn$
+declare orig text := pg_get_functiondef('app.consent_open(uuid)'::regprocedure); n bigint; calls bigint;
+begin
+  create temp sequence t06_consent_calls;
+  execute $f$create or replace function app.consent_open(p_business_id uuid) returns boolean language plpgsql volatile
+    security definer set search_path = '' as $b$
+    begin
+      perform nextval('pg_temp.t06_consent_calls');
+      return case when (select auth.uid()) is not null and not app.is_member(p_business_id) then null
+                  else exists (select from app.source_consent c where c.business_id = p_business_id
+                                 and c.source_system = 'tally' and c.revoked_at is null) end;
+    end $b$ $f$;
+  select count(*) into n from app.area_status(p_business_id);
+  select case when is_called then last_value else 0 end into calls from pg_temp.t06_consent_calls;
+  execute orig;
+  drop sequence pg_temp.t06_consent_calls;
+  return concat_ws('|', calls, n, pg_get_functiondef('app.consent_open(uuid)'::regprocedure) = orig);
+exception when others then
+  return 'ERROR ' || sqlstate;
+end $fn$;
+select case when pg_temp.hosted() then skip('hosted: never replaces a function', 1)
+  else is(pg_temp.consent_calls('b8000000-0000-4000-8000-000000000300'), '1|7|t',
+          'A1-18: one area_status call (case 300, 7 rows) calls consent_open exactly once; original consent_open restored') end;
 
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(pg_temp.src($$select 'reset' from stub_admin.reset()$$), 'reset', 'stub reset at the end') end;

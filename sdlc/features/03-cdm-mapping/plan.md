@@ -523,3 +523,10 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - PR 28 merged as 02415e7 (Raja's approval on the card). deploy-dev 51716408443: migrate and drift green.
 - Read-only, counts only: `aiba-cdm-map` and `aiba-cdm-maintain` active; one mapping run `ok`, link `mapped`, cause `new_link`, 1285 ms, 5374 rows, version 03a.1; the six ledger areas usable (every check `failed_count` 0), stock `being_checked`/`not_built`. (a) passes.
 - (b) waits for Raja's phone; (c) dispatched on main; PR-2 opened as #29.
+
+#### tester · A1-18 test (consent read once per area_status call) · 2026-12-25
+- Read: CLAUDE.md (+ product, architecture, roadmap); spec A1-18; `06_cdm_status_test` as it stood; M8 `app.consent_open` / `app.area_status`.
+- Produced: the commit carrying this entry (`test:`), `supabase/tests/06_cdm_status_test.sql` only: plan 98 → 99; one new case before the closing stub reset, `pg_temp.consent_calls`: saves `pg_get_functiondef('app.consent_open(uuid)')`, swaps in a counting stand-in (volatile plpgsql, `nextval('pg_temp.t06_consent_calls')`, same signature, definer, `search_path = ''`, same answer), calls `app.area_status` once as postgres for case 300, restores the saved definition; returns `<calls>|<rows>|<restored>`, expected `1|7|t`. Any error rolls the swap back (subtransaction). Hosted: skips ("never replaces a function"). No existing assertion changed.
+- Red run (local, `supabase test db` on this file only): `# Failed test 97: "A1-18: one area_status call (case 300, 7 rows) calls consent_open exactly once; original consent_open restored"  have: 7|7|t  want: 1|7|t` (expected reason: M8 calls consent_open once per area). Also failing, not from this change: 7 and 98 "stub reset at the start/end" with `ERROR 08001` (source stub not built in this stack; `test:db` builds it first, not run per task); they failed the same way before the edit (98 → 2 failures, tests 7 and 97).
+- State: test red, waiting on the builder's migration `20261224000600_area_status_consent_once.sql`. Assumptions: none. Open issues: none. Not pushed.
+- Next: builder writes M13 per A1-18; full `npm run test:db` then shows 06 green.
