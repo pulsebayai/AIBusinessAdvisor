@@ -187,3 +187,9 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - Red run (`npx jest` on the 3 files): 19 new or changed tests fail for the expected reasons (`earlier` undefined, `answer.on` undefined, cards placed under Earlier instead of their day, the empty line shown). 87 others pass. Green before code (guard): tasks.test "no due day, answered or closed on Sunday, or closed before Monday: Earlier". ESLint: 0 on the 3 files. tsc: only `earlier`/`on` missing.
 - Builder must match: Earlier order = this week's answers, then `earlier`, then closed; day groups in date order including days after this Saturday (open cards only); a no-due-day answered/closed card goes under `answer.on`/`closed.on` only when it is Monday to Saturday of this week; open status after this week reads "Open, due Mon" (K4 unchanged); earlier rows are not buttons.
 - Next: builder.
+
+#### builder · PR-E review items 1–3 · 2026-12-25
+- Read: plan-06c (reviewer · PR-E, tester), choices T1–T8 and C2/C6, actions.ts, tasks.ts.
+- Produced (commit "build: 06c All tasks: earlier answers, answered day, days after this week", branch wip/06c, local): `actions.ts`: `Actions.earlier` (answers before Monday 00:00 IST, server order, `canUndo` false), every answer gains `on` (India day of `acted_at`); `tasks.ts`: day groups are every day with a card in date order (open cards outside this week get their own day), a no-due-day answered/closed card goes under `answer.on`/`closed.on` when Monday to Saturday of this week, Earlier = this week's answers, `earlier`, closed. TasksScreen.tsx unchanged (first attempt green).
+- State: `npx jest apps/mobile packages/shared` 1626 passed; `npm run typecheck` 0; eslint on the 2 files 0. Not run: whole-repo lint, test:db, test:e2e, build.
+- Next: orchestrator runs the full suite, then the reviewer.
