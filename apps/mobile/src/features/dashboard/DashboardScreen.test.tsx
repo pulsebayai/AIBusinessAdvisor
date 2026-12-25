@@ -84,6 +84,7 @@ async function open() {
   await render(<DashboardScreen />);
   await settle();
 }
+const AVERAGE = '3-month average: the same day in each of the last 3 months.';
 const ERROR = "We couldn't load your figures. Try again.";
 
 describe('DashboardScreen', () => {
@@ -114,7 +115,13 @@ describe('DashboardScreen', () => {
     const sales = row('figure', 'net_sales_mtd', 113, { comparison_value: 100, comparison_basis: 'prev_3m' });
     dashboardAnswer = async () => ({ data: figures({ net_sales_mtd: sales }), error: null });
     await open();
-    expect(screen.getByText('Up 13% on the average of the last 3 months at this point')).toBeOnTheScreen();
+    expect(screen.getByText('Up 13% vs 3-month average')).toBeOnTheScreen();
+    expect(screen.getByText(AVERAGE)).toBeOnTheScreen();
+  });
+
+  it('explains the 3-month average only where it is used', async () => {
+    await open();
+    expect(screen.queryByText(AVERAGE)).toBeNull();
   });
 
   it('lists the months as text, with the current one marked so far and nothing projected', async () => {
