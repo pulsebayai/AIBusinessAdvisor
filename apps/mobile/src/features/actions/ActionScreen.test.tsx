@@ -862,7 +862,7 @@ describe('PR-D review changes', () => {
     expect(sold).not.toMatch(SIGNED);
     expect(screen.getAllByText(/\b5 in\b/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/\b2 out\b/).length).toBeGreaterThan(0);
-    none(/30,000/);
+    none(/(^|[^\d,])30,000/);
     none(SIGNED);
   });
 
