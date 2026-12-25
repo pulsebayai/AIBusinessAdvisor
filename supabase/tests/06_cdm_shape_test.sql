@@ -551,8 +551,9 @@ select is(pg_temp.q($$select count(*)::text || ' ' || coalesce(string_agg(jobnam
   '2 aiba-cdm-maintain,aiba-cdm-map', 'AC-18: exactly 2 aiba-cdm-* cron jobs');
 select is(pg_temp.q($$select coalesce(string_agg(jobname, ',' order by jobname), 'none') from cron.job
                      where jobname like 'aiba-%' and jobname not like 'aiba-cdm-%' and jobname not like 'aiba-metrics-%'
-                       and jobname not in ('aiba-tally-replica-pull', 'aiba-tally-replica-maintain', 'aiba-cron-history-prune')$$),
-  'none', 'D3(b): every other aiba-* cron job is one of the 3 replica jobs or an aiba-metrics-* job (04 pins those): no stray aiba-* job');
+                       and jobname not in ('aiba-tally-replica-pull', 'aiba-tally-replica-maintain', 'aiba-cron-history-prune',
+                                           'aiba-health-record')$$),
+  'none', 'D3(b): every other aiba-* cron job is one of the 3 replica jobs, an aiba-metrics-* job (04 pins those) or aiba-health-record (05a pins it; spec A1): no stray aiba-* job');
 
 -- ============================================================================================================
 -- STEP 10 (purge, M11): cdm.purge_link and replica_writer's privileges in cdm (AC-4, AC-18; also on hosted).

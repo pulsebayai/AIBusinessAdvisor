@@ -1,0 +1,35 @@
+-- Company M moved to today (05a plan steps 5 and 6). Load after fixtures/metrics/company-m.psql, in the same
+-- transaction. Tester-owned (fixtures/**); synthetic only (Company M, see that file).
+-- Why: M's Tally sync time is 31 May 2026, so at any read today 04a's 48 h rule shows every figure as being_checked
+-- (too_old), and every rating with it. To see real figures flow through 04a's calculation into a rating, every date of
+-- M's records is moved forward by N days, N = (IST date of the new sync time) - 2026-05-31, and the sync time becomes
+-- now() - 1 minute. Windows of 7, 90 and 180 days, due dates and ageing all move with it, so each figure the health
+-- rules read (balances, 90-day margin, debtor days, stock days, ageing, overdue, due in 7 days, unsold in 90 days, the
+-- gates) equals M's hand-worked answer at 31 May (fixtures/metrics/company-m.answers.psql). Comparisons with
+-- month-ends do not move exactly (months differ in length); the health rules need none of them for M, because every
+-- 90-day figure of M has basis none (its books are too short), and cash uses no comparison.
+-- pg_temp.m_today(p_link) -> 'shifted <N>'. Works on any link with M's records (scale_company copies are made of M's
+-- rows, so shifting M before copying moves the copies too; their own sync time is set with pg_temp.m_sync_now).
+create function pg_temp.m_sync_now(p_link uuid) returns text language plpgsql as $$
+declare v_at timestamptz := now() - interval '1 minute';
+begin
+  update app.mapping_state set mapped_as_of = v_at where link_id = p_link;
+  update app.replica_state set source_last_sync_at = v_at, trusted_as_of = v_at, last_trusted_at = now(), last_attempt_at = now()
+   where link_id = p_link;
+  return 'synced';
+end $$;
+create function pg_temp.m_today(p_link uuid default '14a00000-0000-4000-8000-00000000004d') returns text language plpgsql as $f$
+declare
+  v_n int := ((now() - interval '1 minute') at time zone 'Asia/Kolkata')::date - date '2026-05-31';
+  t text; sets text;
+begin
+  foreach t in array array['voucher', 'voucher_line', 'bill', 'bill_allocation', 'stock_movement'] loop
+    select string_agg(format('%1$I = %1$I + %2$s', a.attname, v_n), ', ')
+      into sets
+      from pg_attribute a where a.attrelid = ('cdm.' || t)::regclass and a.attnum > 0 and not a.attisdropped
+       and a.attgenerated = '' and a.atttypid = 'date'::regtype;
+    execute format('update cdm.%I set %s where link_id = %L', t, sets, p_link);
+  end loop;
+  perform pg_temp.m_sync_now(p_link);
+  return 'shifted ' || v_n;
+end $f$;
