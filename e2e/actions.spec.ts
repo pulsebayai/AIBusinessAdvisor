@@ -149,7 +149,12 @@ test.describe('action cards on Today', () => {
     await expect(page.getByText(SUPPLIER_TITLE, { exact: true })).toBeVisible();
     await expect(page.getByText('Waiting for Tally to sync again', { exact: true })).toBeVisible();
     await expect(page.getByText('Confirmed by Tally', { exact: true })).toBeVisible();
-    await expect(body(page).getByText(/₹/)).toHaveCount(0);
+    // Only the cards: the Cash tile below them rightly shows its own rupee figure.
+    const all = (await body(page).textContent()) ?? '';
+    const cards = all.slice(all.indexOf('To do this week'), all.indexOf('Business health'));
+    expect(cards).toContain(SUPPLIER_TITLE);
+    expect(cards).toContain('Confirmed by Tally');
+    expect(cards).not.toContain('₹');
     await expect(body(page).getByRole('button', { name: /^(Why\?|Done)/ })).toHaveCount(0);
   });
 
