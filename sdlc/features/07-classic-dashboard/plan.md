@@ -66,3 +66,5 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 - One Important finding, fixed: `10_dashboard_test` would have failed on days 1 to 9 of a month (no sale yet, so no margin). One sale now falls on the test's day; run with the clock set to seven dates, including 1 January, 1, 31 March and 29 February. [Certain]
 - Nits fixed: kept figures end exactly 10 minutes after the last good answer; an owner or accountant who gets no rows goes to Today; a negative margin uses "−"; screen readers hear the loading and whole-screen messages; no current health-score limits is tested.
 - Next: M1, after 05a's database part.
+- Checked against 05a's open PR 43 on a scratch database: M1 applies after its two migrations as `20261225000800`, all 24 + 4 tests pass, p95 8.6 ms, and the split's reason equals the health score's cash reason. [Certain; pgTAP itself runs in CI]
+- Schema lock order (coordinator, 2026-12-25): 05a, 07, 04b, 06a; 03c takes the next free slot when ready.
