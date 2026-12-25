@@ -1,0 +1,1 @@
+../../supabase/tests/fixtures/health/company-m-today.psql

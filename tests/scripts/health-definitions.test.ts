@@ -13,7 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -643,5 +643,20 @@ describe('build-health.mjs (step 1)', () => {
       // Quote-aware split still finds the same statements, so no literal ends early.
       expect(statements(out).map((s) => lower(s).slice(0, 40))).toEqual(stmts.map((s) => lower(s).slice(0, 40)));
     });
+  });
+});
+
+// ---- Step 3 (PR-B): the M2 seed migration equals the generator output --------------------------
+describe('M2 health seed migration (step 3)', () => {
+  it('exactly one supabase/migrations/*_health_seed.sql exists and --check finds it equal to the generated SQL', () => {
+    const migrations = path.join(repoRoot, 'supabase', 'migrations');
+    const seeds = readdirSync(migrations).filter((f) => /^\d{14}_health_seed\.sql$/.test(f));
+    expect(seeds).toHaveLength(1);
+    const run = spawnSync(process.execPath, [script, '--check', path.join(migrations, seeds[0])], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' });
   });
 });
