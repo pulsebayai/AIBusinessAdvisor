@@ -32,7 +32,7 @@ SQL functions: exactly as in M1.
 Per step: the tester commits failing tests and logs why they fail; the builder makes them pass; the verifier runs the proof. While fixing, only the failed checks are re-run. **All 6 commands** run once on each PR's last code commit. At most 3 builder attempts, then `Blocked - needs <role>`.
 
 ### PR-A: rules file
-- [ ] 1. **Rules file and generator** (AC-21). Tests: the file equals the design text; each rejection above; the same input gives the same SQL; a changed limit or sentence without a new version fails; quotes are escaped; every number in the plain-language text matches its value under `limits`, `weights` or `holidays`. *Fails first:* files missing. Proof: `npx jest tests/scripts/action-definitions`, then the 6 commands. **Reviewer, then open PR-A.**
+- [x] 1. **Rules file and generator** (AC-21). Tests: the file equals the design text; each rejection above; the same input gives the same SQL; a changed limit or sentence without a new version fails; quotes are escaped; every number in the plain-language text matches its value under `limits`, `weights` or `holidays`. *Fails first:* files missing. Proof: `npx jest tests/scripts/action-definitions`, then the 6 commands. **Reviewer, then open PR-A.**
 
 ### PR-B: database (after 05a)
 - [ ] 2. **Recheck the contract** (architect). Apply M1 on main with 05a merged. Compare `vital_answer`'s columns and statuses with `action_answer`. Proof: apply, roll back, re-apply gives an identical schema.
@@ -81,3 +81,9 @@ All 24 ACs map to tests in spec §Test strategy and are green; the full suite is
 - Builder must follow (resolved ambiguities): "empty text" = the whole YAML empty/blank **and** any of the 11 plain-language texts empty, blank or null; `min_amount_pct` 0 is rejected (positive, although M1 allows >= 0); medium equal to high is accepted; `02-29`, `12-31` and an empty holiday list are accepted; holidays not a list throw; a holiday that is a number, `1-26`, `01/26`, `26-01`, `2027-01-26`, `''`, `02-30`, `04-31`, month 00/13, day 00 or a repeat throws with `invalid holiday`; `--check` with no file exits 1; renderSql writes exactly 3 statements (update with `version <> N`, method insert, certification insert), no delete; holidays ride in `definition`, so a changed holiday needs a new version.
 - Also pinned: rule codes equal M1's `metrics.action_rule` labels; every `{limits,x}`/`{weights,x}` M1 reads is in the file and vice versa.
 - Next: builder, step 1 (copy YAML, write build-actions.mjs, `--lock`).
+
+#### builder · step 1 rules file and generator (green) · 2026-12-25
+- Produced: `packages/metrics/r1-actions.yaml` (copy of the design text), `actions.lock.json` (written by `--lock`), `scripts/metrics/build-actions.mjs`.
+- Proof: `npx jest tests/scripts/action-definitions` 126/126 on the first attempt; eslint clean. The generated seed ran twice on a scratch Postgres 16 with M1.
+- Built by the orchestrator, not by a builder agent; tests were written separately by the tester. Test paths untouched.
+- Next: the commands, reviewer, open PR-A.
