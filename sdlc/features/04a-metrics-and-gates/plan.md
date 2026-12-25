@@ -13,7 +13,7 @@ Size: PR-A ≈ 1.5 days, PR-B ≈ 5, PR-C ≈ 2.5. [Uncertain] About 9 working d
 ## Files that change
 **T** = tester-owned; the builder never edits these.
 - **PR-A:** `packages/metrics/{r1-metrics.yaml,definitions.lock.json}`; `scripts/metrics/build-definitions.mjs`. **T** `tests/scripts/metric-definitions.test.ts`, `tests/fixtures/metrics/{ossie-0.1.1.schema.json,*.yaml}`.
-- **PR-B:** migrations M1, M3, M2a, M2b and their files in `supabase/rollbacks/`; `scripts/admin/set-sample-business.sql`; `packages/shared/src/database.types.ts` (generated). **T** `fixtures/metrics/company-m.sql`, `fixtures/metrics/company-m.answers.sql`, `supabase/tests/07_metrics_{access,values,gates}_test.sql`; new cases in `tests/scripts/metric-definitions.test.ts`.
+- **PR-B:** migrations M1, M3, M2a, M2b and their files in `supabase/rollbacks/`; `scripts/admin/set-sample-business.sql`; `packages/shared/src/database.types.ts` (generated). **T** `fixtures/metrics/company-m.sql`, `fixtures/metrics/company-m.answers.sql`, `supabase/tests/07_metrics_{access,values,gates}_test.sql`; three expected values in `supabase/tests/06_cdm_shape_test.sql` (only with Raja's approval); new cases in `tests/scripts/metric-definitions.test.ts`.
 - **PR-C:** migration M4 and its rollback. **T** `supabase/tests/07_metrics_{run,perf}_test.sql`, `fixtures/perf/metrics-scale.sql`, `tests/hosted/metrics.hosted.ts`.
 - **Architect, once 04 holds the lock:** `architecture.md` (spec §Proposed architecture changes).
 
@@ -150,6 +150,6 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - Next: step 3 (contract recheck) once both step 3 database PRs are merged and the locks are free.
 #### architect · contract recheck, part 1 (03a as merged, #28) · 2026-12-25
 - Checked by reading: tables, views, `area_status`, `consent_open` and `mapping_state` on main equal step 3's design files that M1 was built on. M1 needs no change for them. Not run against the merged migrations yet; that is step 3's proof.
-- **Conflict found:** `06_cdm_shape_test.sql` pins the exact policy list of every cdm table, `app.mapping_state` and `app.area_result`, so M1's `metrics_job_read` policies would fail 3 existing checks. Asked step 3 to accept exactly that one extra policy in its stock PR. Changing an existing test needs Raja's approval, there or in PR-B.
+- **Conflict found:** `06_cdm_shape_test.sql` pins the exact policy list of every cdm table, `app.mapping_state` and `app.area_result`, so M1's `metrics_job_read` policies would fail 3 existing checks. Step 3 agreed the conflict is real and that the change belongs in PR-B, next to M1. The three expected values stay exact: every cdm base table, `mapping_state` and `area_result` gain `metrics_job_read SELECT {metrics_job} true`, so a missing or extra policy still fails. Basis: step 3's approved spec, Proposed architecture changes item 3. **Needs Raja's approval (card sent 2026-12-25).**
 - Added: Decision 3.5 (57014 handling) and 3.6 (query plans), from step 3's measurements.
 - Next: part 2 of the recheck (`cdm.item`, `stock_movement`, `item_valuation`) after step 3's stock PR merges and the locks are free.
