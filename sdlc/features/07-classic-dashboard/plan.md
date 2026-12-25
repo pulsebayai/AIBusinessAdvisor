@@ -27,8 +27,8 @@ M1 `_classic_dashboard.sql`: verbatim copy of `design/m1-classic_dashboard.sql`,
 Per step: the tester commits failing tests; the builder makes them pass; the verifier runs the proof. While fixing, only failed checks are re-run. All 6 commands run once on each PR's last code commit.
 - [x] 1. `formatRupees` (AC-8). Proof: its tests, including every rounding edge.
 - [x] 2. `toDashboard`, texts (AC-5, 9, 10). Proof: its tests; every reason in the migrations has a text. **Review, open PR-A.**
-- [ ] 3. M1 (AC-1 to 6). Proof: `10_dashboard_test`; rollback and re-apply give the same schema.
-- [ ] 4. Speed (AC-7), generated types. **Review, open PR-B.** After merge: compare with `business_metrics` for Nexa on dev; pass the lock to step 6 with the migration number.
+- [x] 3. M1 (AC-1 to 6). Proof: `10_dashboard_test`; rollback and re-apply give the same schema.
+- [x] 4. Speed (AC-7), generated types. **Review, open PR-B.** After merge: compare with `business_metrics` for Nexa on dev; pass the lock to step 6 with the migration number.
 - [x] 5. Screen, menu entry, states (AC-11, 12).
 - [x] 6. Browser and accessibility (AC-13, 14), on sample answers until PR-B merges. **Review, open PR-C.** Then a regression run on dev, screenshots and one phone check.
 
@@ -42,6 +42,8 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 ## Deviations from plan
 - **Wording (step 2):** "No change on …" instead of "Same as …", which read badly with "the same date last year". The spec is updated.
 - **Review of PR-A (2026-12-25): no Important finding.** Fixed: a repeated or later month is dropped; ageing groups that do not add up to their total are not shown; the code test reads the gates from the definitions; the SQL always returns 13 figures. For PR-B: `10_dashboard_test` also compares the split's reason with the health score's cash reason, and the code test reads the function from the migrations.
+- **One pull request for PR-B and PR-C (2026-12-25).** The screen was finished and reviewed while the database part waited for its slot; the deploy applies migrations before the app, so the order holds and the suite runs once.
+- **architecture.md:** the line about `classic_dashboard` goes in with 4b's change, which holds the architecture lock.
 
 ## Session log
 #### planner, architect, designer, tester · spec and plan · 2026-12-25
