@@ -266,3 +266,86 @@ export function toActions(rows: ActionRow[] | null, today: string): Actions | nu
   }
   return out;
 }
+
+// ---------------------------------------------------------------- "Why?" (06b PR-D)
+
+/** One listed row of `metrics.action_why`: a party or an item, largest first. */
+export type WhyRow = { kind: 'party' | 'item'; id: string; name: string | null; amount: number; details: Record<string, unknown> };
+/** The rows behind a card's amount; `addsUp` is false when they do not equal it to the paisa (or none came). */
+export type WhyRows = { rows: WhyRow[]; other: { amount: number; count: number } | null; addsUp: boolean };
+
+const NO_WHY: WhyRows = { rows: [], other: null, addsUp: false };
+const paisa = (rupees: number) => Math.round(rupees * 100);
+const dueSoonOf = (details: unknown) => {
+  const v = isObject(details) ? details.due_soon : undefined;
+  return isNumber(v) ? v : 0;
+};
+
+/**
+ * Rows of `metrics.action_why` → the listed rows and the rest, and whether they add up to the card's `amount` (and,
+ * for supplier bills, their `due_soon` parts to `amountSoon`), each compared in paisa. Anything malformed gives no
+ * rows and does not add up.
+ */
+export function toWhy(rows: unknown, amount: number | null, amountSoon: number | null): WhyRows {
+  if (!Array.isArray(rows)) return NO_WHY;
+  const listed: WhyRow[] = [];
+  let other: { amount: number; count: number; dueSoon: number } | null = null;
+  for (const row of rows as unknown[]) {
+    if (!isObject(row) || !isNumber(row.amount)) return NO_WHY;
+    const details = isObject(row.details) ? row.details : {};
+    if (row.subject_kind === 'other') {
+      if (other) return NO_WHY;
+      const count = details.count;
+      other = { amount: row.amount, count: isNumber(count) ? count : 0, dueSoon: dueSoonOf(details) };
+    } else if (row.subject_kind === 'party' || row.subject_kind === 'item') {
+      if (typeof row.subject_id !== 'string' || row.subject_id === '') return NO_WHY;
+      listed.push({
+        kind: row.subject_kind,
+        id: row.subject_id,
+        name: typeof row.name === 'string' ? row.name : null,
+        amount: row.amount,
+        details,
+      });
+    } else return NO_WHY;
+  }
+  if (listed.length === 0 && !other) return NO_WHY;
+  const sum = listed.reduce((s, r) => s + paisa(r.amount), 0) + (other ? paisa(other.amount) : 0);
+  let addsUp = isNumber(amount) && sum === paisa(amount);
+  if (addsUp && amountSoon !== null) {
+    const soon = listed.reduce((s, r) => s + paisa(dueSoonOf(r.details)), 0) + (other ? paisa(other.dueSoon) : 0);
+    addsUp = isNumber(amountSoon) && soon === paisa(amountSoon);
+  }
+  return { rows: listed, other: other ? { amount: other.amount, count: other.count } : null, addsUp };
+}
+
+/** One Tally entry behind a row of "Why?". `voucher` null = an opening bill; `number` null = no number in Tally. */
+export type Entry = {
+  date: string;
+  voucher: { type: string; number: string | null } | null;
+  bill: string | null;
+  due: string | null;
+  quantity: number | null;
+  amount: number;
+};
+
+/** Rows of `metrics.action_entries` → the entries in the server's order and the whole list's length; null if malformed. */
+export function toEntries(rows: unknown): { entries: Entry[]; total: number } | null {
+  if (!Array.isArray(rows)) return null;
+  const entries: Entry[] = [];
+  let total = 0;
+  for (const row of rows as unknown[]) {
+    if (!isObject(row) || !isDate(row.entry_date) || !isNumber(row.amount)) return null;
+    const type = typeof row.voucher_type === 'string' && row.voucher_type.trim() !== '' ? row.voucher_type : null;
+    const number = typeof row.voucher_number === 'string' && row.voucher_number.trim() !== '' ? row.voucher_number : null;
+    entries.push({
+      date: row.entry_date,
+      voucher: type ? { type, number } : null,
+      bill: typeof row.bill_name === 'string' && row.bill_name !== '' ? row.bill_name : null,
+      due: isDate(row.due_date) ? row.due_date : null,
+      quantity: isNumber(row.quantity) ? row.quantity : null,
+      amount: row.amount,
+    });
+    if (isNumber(row.total)) total = row.total;
+  }
+  return { entries, total };
+}

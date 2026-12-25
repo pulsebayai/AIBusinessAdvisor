@@ -1,7 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
-import { COLLECT, MARGIN, SUPPLIER, closed, dismissed, done, hidden, routeActions, type Row } from './helpers/actions';
+import { COLLECT, MARGIN, SUPPLIER, WHY, closed, dismissed, done, entriesKey, entryRow, entryRows, hidden, routeActions, type Row } from './helpers/actions';
 import { openToday } from './helpers/today-checks';
 import { expect, test } from './helpers/test';
 import { STATE } from './helpers/users';
@@ -130,6 +130,96 @@ test.describe('action cards a11y', () => {
 
   test('AC-17: the accountant\'s view passes axe', async ({ page }) => {
     await open(page, [SUPPLIER, done(COLLECT)], 'accountant');
+    expect(await violations(page)).toEqual([]);
+  });
+});
+
+// 06b PR-D step 4, AC-17 (the "Why?" page): axe, 320 px and 200 % text in each state of the page; rows are buttons at
+// least 44 px tall that open from the keyboard and say whether they are open (aria-expanded). Choices: those of
+// apps/mobile/src/features/actions/ActionScreen.test.tsx.
+test.describe('the "Why?" page a11y', () => {
+  test.use({ storageState: STATE.owner });
+
+  const SHARMA = /^Sharma Traders \(test\)/;
+  const B1 = WHY[SUPPLIER.id as string][0].subject_id;
+
+  async function openPage(page: Page, rows: Row[], path = '/action/supplier-bills', role = 'owner') {
+    const ctl = await routeActions(page, rows, role);
+    ctl.entries[entriesKey(SUPPLIER.id, B1)] = [
+      entryRow(0, { entry_date: '2026-03-31', voucher_type: null, voucher_number: null, bill_name: 'OB-17' }),
+      entryRow(0, { voucher_type: 'Sales', voucher_number: null, bill_name: 'S-9' }),
+      ...entryRows(60),
+    ];
+    await page.goto(path);
+    return ctl;
+  }
+
+  test('AC-17: the rows pass axe and fit at 320 px with 200% text', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openPage(page, [SUPPLIER]);
+    await expect(page.getByRole('button', { name: SHARMA })).toBeVisible();
+    await fits(page);
+  });
+
+  test('AC-17: an open row with its entries and "Show more" passes axe and fits', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openPage(page, [SUPPLIER]);
+    await page.getByRole('button', { name: SHARMA }).click();
+    await expect(page.getByRole('button', { name: /^Show more/ })).toBeVisible();
+    await page.getByRole('button', { name: 'How this is worked out', exact: true }).click();
+    await fits(page);
+  });
+
+  const states: [string, Row[], string, string][] = [
+    ['hidden', [hidden(SUPPLIER, 'too_old')], '/action/supplier-bills', 'Waiting for Tally to sync again'],
+    ['an estimate with an improved item', [MARGIN], '/action/margin-fall', 'Some items improved, which lowers the total.'],
+  ];
+  for (const [name, rows, path, ready] of states) {
+    test(`AC-17: ${name}: axe finds nothing, and nothing is cut off at 320 px or with 200% text`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await openPage(page, rows, path);
+      await expect(page.getByText(ready, { exact: true })).toBeVisible();
+      await fits(page);
+    });
+  }
+
+  test('AC-17: "being updated" passes axe and fits', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const ctl = await routeActions(page, [SUPPLIER]);
+    ctl.why[SUPPLIER.id as string] = WHY[SUPPLIER.id as string].slice(0, 2);
+    await page.goto('/action/supplier-bills');
+    await expect(page.getByText('These figures are being updated', { exact: true })).toBeVisible();
+    await fits(page);
+  });
+
+  test('AC-17: the result after Done passes axe and fits', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const ctl = await openPage(page, [SUPPLIER]);
+    ctl.taps.push({ state: 'done', then: [done(SUPPLIER)] });
+    await page.getByRole('button', { name: /^Done/ }).click();
+    await expect(page.getByRole('button', { name: /^Undo/ })).toBeVisible();
+    await fits(page);
+  });
+
+  test('AC-17: rows and buttons are at least 44 px tall, open from the keyboard and say whether they are open', async ({ page }) => {
+    await openPage(page, [SUPPLIER]);
+    const rows = page.getByRole('button', { name: /^(Sharma Traders|Gupta Distributors) \(test\)/ });
+    await expect(rows).toHaveCount(2);
+    const all = page.getByRole('button', { name: /^(Sharma Traders|Gupta Distributors|How this is worked out|Done|Dismiss|Back to Today)/ });
+    for (const b of await all.all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const sharma = page.getByRole('button', { name: SHARMA });
+    await expect(sharma).toHaveAttribute('aria-expanded', 'false');
+    await sharma.focus();
+    await page.keyboard.press('Enter');
+    await expect(sharma).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByLabel(/Purchase P-001/)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(sharma).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('AC-17: the accountant\'s page passes axe', async ({ page }) => {
+    await openPage(page, [SUPPLIER], '/action/supplier-bills', 'accountant');
+    await expect(page.getByRole('button', { name: SHARMA })).toBeVisible();
     expect(await violations(page)).toEqual([]);
   });
 });
