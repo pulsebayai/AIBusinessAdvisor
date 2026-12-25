@@ -12,6 +12,9 @@ revoke all on cdm.party, cdm.cash_account from metrics_job;
 revoke execute on function app.area_status(uuid, timestamptz), app.consent_open(uuid), app.cdm_mapping_version(),
   cdm.item_valuation(uuid, date) from metrics_job;
 alter table app.business drop column if exists is_sample;
+revoke insert (id, name, sector, business_type, state_code, created_at, updated_at),
+       update (id, name, sector, business_type, state_code, created_at, updated_at) on app.business from service_role;
+grant insert, update on app.business to service_role;
 revoke usage on schema app, metrics, cdm from metrics_job;
 revoke metrics_job from postgres;
 drop role if exists metrics_job;

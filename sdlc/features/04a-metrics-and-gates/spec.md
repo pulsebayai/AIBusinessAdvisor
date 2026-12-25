@@ -124,6 +124,17 @@ Measures are counts and percentages only, never rupees or ids: **G1** `credit_sa
 
 `partial` stays in the type for later calibration. G2 returns `needs_confirmation` when nothing fails. A `not_applicable` gate hides its metrics, and the reason says why (for example, "cash sales only").
 
+### Clarifications (A2, 2026-12-25, from writing the hand-worked answers; no approved rule changes)
+- **Subject rows** exist only for a party, item or ledger with a non-zero amount, or with no cost. All 6 ageing buckets always exist. A metric that is `before_books` has no subject rows.
+- **Reasons carry over:** a metric that is null because one of its parts is null keeps that part's reason.
+- **`possible_duplicates`** counts vouchers dated on or before D and is compared like a balance.
+- **G4** counts `sales` movements only, because step 3 also records a movement for an invoice that follows a delivery note. Unit cost is taken at D.
+- **`pct_no_movement`** = value of items with stock but no movement of any kind in 90 days, as a share of stock value.
+- **Measures** are filled even when a gate does not apply. A percentage with a zero divisor is null, except `pct_untracked` and `pct_without_due_date`, which are 0.
+- **Usability inside `calc_gates`** comes from `app.area_status(business, mapped_as_of)`. Age is judged when a figure is read, so a gate result never records "too old".
+- **AC-6** holds for purchases at the current average cost or of a new item. Tally's average-cost method revalues stock already held when a purchase price differs, and that does move the margin.
+- **`is_sample`:** `service_role` had table-wide write access to `app.business`. M1 narrows it to the other columns; a new column on that table needs its own grant.
+
 ## Definitions file
 `packages/metrics/r1-metrics.yaml`, Apache Ossie **0.1.1**, the only released version on 24 Dec 2026. The 0.3.0 draft renames keys and says not to use it in production. Ossie expressions describe aggregates and cannot fully express running average cost or first-in-first-out ageing. The YAML therefore holds the reviewed plain-language formula plus an expression where one is possible, and SQL is what runs. AC-1 and AC-2 tie the two together. [Certain on versions; Likely on expressiveness]
 

@@ -16,8 +16,12 @@ grant select on cdm.party, cdm.cash_account to metrics_job;
 grant execute on function app.area_status(uuid, timestamptz), app.consent_open(uuid), app.cdm_mapping_version(),
   cdm.item_valuation(uuid, date) to metrics_job;
 
--- Only a sample business may show provisional metrics. API roles hold no write grant on app.business.
+-- Only a sample business may show provisional metrics. authenticated and anon hold no write grant on app.business.
+-- service_role held a table-wide one (01a), so it is narrowed to every column except is_sample (AC-10).
 alter table app.business add column is_sample boolean not null default false;
+revoke insert, update on app.business from service_role;
+grant insert (id, name, sector, business_type, state_code, created_at, updated_at),
+      update (id, name, sector, business_type, state_code, created_at, updated_at) on app.business to service_role;
 
 create type metrics.gate as enum ('G1','G2','G3','G4');
 create type metrics.gate_state as enum ('pass','partial','fail','needs_confirmation','not_applicable');
