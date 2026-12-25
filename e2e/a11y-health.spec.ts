@@ -78,9 +78,9 @@ test.describe('health section a11y', () => {
   test('AC-17: each tile is one item with the rating in words and a hidden glyph; tiles are buttons', async ({ page }) => {
     await open(page, vitalRows());
     for (const [name, rating] of [['Cash', 'Act now'], ['Margin', 'Healthy'], ['Collections', 'Watch'], ['Stock', 'Healthy']]) {
-      const tile = page.getByLabel(new RegExp(`^${name}\\b`));
+      const tile = page.getByRole('button', { name: new RegExp(`^${name}\\b`) });
       await expect(tile).toHaveCount(1);
-      await expect(tile).toHaveAttribute('aria-label', new RegExp(rating));
+      await expect(tile).toHaveAccessibleName(new RegExp(rating));
       await expect(tile).toContainText(rating);
       expect(await tile.locator('[aria-hidden="true"]').count()).toBeGreaterThanOrEqual(1);
       expect(await tile.evaluate((el) => el.getAttribute('role') === 'button' || el.tagName === 'BUTTON')).toBe(true);
@@ -95,8 +95,8 @@ test.describe('health section a11y', () => {
     await open(page, vitalRows());
     const cash =
       'Cash Act now ₹47.7L From your books Your books show ₹47.7L. Supplier bills overdue or due in 7 days come to ₹53.7L after unmatched payments.';
-    await expect(page.getByRole('button', { name: /^Cash\b/ })).toHaveAttribute('aria-label', cash);
-    await expect(page.getByRole('button', { name: /^Margin\b/ })).toHaveAttribute('aria-label', 'Margin Healthy 9.2% Steady on the same time last year.');
+    await expect(page.getByRole('button', { name: /^Cash\b/ })).toHaveAccessibleName(cash);
+    await expect(page.getByRole('button', { name: /^Margin\b/ })).toHaveAccessibleName('Margin Healthy 9.2% Steady on the same time last year.');
   });
 
   test('AC-17: "How this is worked out" is 44 px tall and opens from the keyboard', async ({ page }) => {

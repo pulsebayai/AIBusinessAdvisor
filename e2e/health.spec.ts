@@ -12,7 +12,7 @@ import { BUSINESS, STATE } from './helpers/users';
 const S7_TITLE = 'Your advice will appear here';
 const CASH = 'Your books show ₹47.7L. Supplier bills overdue or due in 7 days come to ₹53.7L after unmatched payments.';
 const body = (page: Page) => page.getByTestId('today-body');
-const tiles = (page: Page) => page.getByLabel(/^(Cash|Margin|Collections|Stock)\b/);
+const tiles = (page: Page) => page.getByRole('button', { name: /^(Cash|Margin|Collections|Stock)\b/ });
 
 test.describe('health section on Today', () => {
   test.use({ storageState: STATE.owner });
@@ -28,17 +28,17 @@ test.describe('health section on Today', () => {
     await expect(page.getByText("Rules awaiting an accountant's review", { exact: true })).toBeVisible();
     await expect(page.getByText(S7_TITLE, { exact: true })).toHaveCount(0);
 
-    expect((await tiles(page).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((l) => l.split(/\W/)[0]))
+    expect((await tiles(page).evaluateAll((els) => els.map((e) => e.textContent ?? ''))).map((l) => l.match(/^(Cash|Margin|Collections|Stock)/)?.[0]))
       .toEqual(['Cash', 'Margin', 'Collections', 'Stock']);
-    await expect(page.getByLabel(/^Cash\b/)).toHaveAttribute('aria-label', /Act now/);
-    await expect(page.getByLabel(/^Cash\b/)).toContainText(CASH);
-    await expect(page.getByLabel(/^Cash\b/)).toContainText('₹47.7L');
-    await expect(page.getByLabel(/^Margin\b/)).toContainText('9.2%');
-    await expect(page.getByLabel(/^Margin\b/)).toContainText('Steady on the same time last year.');
-    await expect(page.getByLabel(/^Collections\b/)).toContainText('Watch');
-    await expect(page.getByLabel(/^Collections\b/)).toContainText('30% of open customer bills are overdue.');
-    await expect(page.getByLabel(/^Stock\b/)).toContainText('72 days');
-    await expect(page.getByLabel(/^Stock\b/)).toContainText('Stock is moving about as fast as your last 3 months.');
+    await expect(page.getByRole('button', { name: /^Cash\b/ })).toHaveAccessibleName(/Act now/);
+    await expect(page.getByRole('button', { name: /^Cash\b/ })).toContainText(CASH);
+    await expect(page.getByRole('button', { name: /^Cash\b/ })).toContainText('₹47.7L');
+    await expect(page.getByRole('button', { name: /^Margin\b/ })).toContainText('9.2%');
+    await expect(page.getByRole('button', { name: /^Margin\b/ })).toContainText('Steady on the same time last year.');
+    await expect(page.getByRole('button', { name: /^Collections\b/ })).toContainText('Watch');
+    await expect(page.getByRole('button', { name: /^Collections\b/ })).toContainText('30% of open customer bills are overdue.');
+    await expect(page.getByRole('button', { name: /^Stock\b/ })).toContainText('72 days');
+    await expect(page.getByRole('button', { name: /^Stock\b/ })).toContainText('Stock is moving about as fast as your last 3 months.');
 
     const how = page.getByRole('button', { name: 'How this is worked out', exact: true });
     await expect(how).toHaveAttribute('aria-expanded', 'false');
@@ -74,8 +74,8 @@ test.describe('health section on Today', () => {
     await routeHealth(page, rows, [scoreRow({ score: null, band: null, rated: 2, previous_score: null, previous_date: null })]);
     await openToday(page);
     await expect(page.getByText('No score yet', { exact: true })).toBeVisible();
-    await expect(page.getByLabel(/^Margin\b/)).toContainText('Needs more months in your books to compare');
-    await expect(page.getByLabel(/^Stock\b/)).toContainText('Waiting for Tally to sync again');
+    await expect(page.getByRole('button', { name: /^Margin\b/ })).toContainText('Needs more months in your books to compare');
+    await expect(page.getByRole('button', { name: /^Stock\b/ })).toContainText('Waiting for Tally to sync again');
     await expect(page.getByText(/of 100/)).toHaveCount(0);
   });
 
