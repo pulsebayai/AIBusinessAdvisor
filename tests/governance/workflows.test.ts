@@ -386,9 +386,23 @@ describe('AC-5: no hosted-config pushes, seeding, link or non-local reset in wor
   test('deploy-dev.yml triggers only on push to main and workflow_dispatch without inputs', () => {
     const wf = load('deploy-dev.yml');
     expect(Object.keys(wf.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch']);
-    expect(wf.on?.push).toEqual({ branches: ['main'] });
+    // 01c: a docs-only push starts no run at all. It used to queue one, which cancelled a waiting code deploy
+    // (GitHub keeps one pending run per concurrency group) and then deployed nothing, on a green run.
+    expect(wf.on?.push).toEqual({ branches: ['main'], paths: ['**', '!sdlc/**', '!**/*.md', '.claude/**', 'CLAUDE.md', 'REVIEW.md'] });
     const wd = wf.on?.workflow_dispatch as { inputs?: unknown } | null | undefined;
     expect(wd?.inputs ?? null).toBeNull();
+  });
+
+  test('01c: the push paths are the code filter, then the governance filter, of the changes job', () => {
+    const wf = load('deploy-dev.yml');
+    const list = (id: string, key: string) => {
+      const st = stepsOf(wf.jobs?.changes).find((s) => (s as { id?: string }).id === id);
+      const lines = String(st?.with?.filters ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+      expect(lines[0]).toBe(`${key}:`);
+      return lines.slice(1).map((l) => l.replace(/^- '(.*)'$/, '$1'));
+    };
+    // Order matters: the last matching pattern wins, so governance files must come after the exclusions.
+    expect((wf.on?.push as { paths?: string[] }).paths).toEqual([...list('filter', 'code'), ...list('governance', 'governance')]);
   });
 
   test('no workflow uses pull_request_target', () => {
