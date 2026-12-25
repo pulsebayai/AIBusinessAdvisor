@@ -38,7 +38,8 @@ create table metrics.health_snapshot (
   link_id uuid not null references app.mapping_state(link_id) on delete cascade,   -- consent withdrawn => rows go
   as_of_date date not null, vital metrics.health_vital not null,
   method_version int not null references metrics.health_method,
-  status text not null, reason text, rating metrics.health_rating, points int, test text,
+  status text not null check (status in ('rated','not_enough_data','not_applicable','being_checked','no_data','pending','not_certified')),
+  reason text, rating metrics.health_rating, points int, test text,
   figures jsonb not null,                          -- every input of the rating
   run_id bigint not null,                          -- 04a's run; no FK, because runs are pruned after 30 days
   recorded_at timestamptz not null default clock_timestamp(),
@@ -197,7 +198,8 @@ language sql stable security definer set search_path = '' as $$
    where b.id = p_business_id and (select app.is_member(p_business_id, array['owner','accountant']::app.member_role[])) order by r.vital $$;
 
 -- Every minute: record the ratings of each business whose current run or method is not recorded yet. Idle = no write.
-create function metrics.record_health() returns int language plpgsql security definer set search_path = '' as $$
+create function metrics.record_health() returns int language plpgsql security definer
+set lock_timeout = '5s' set search_path = '' as $$
 declare v record; v_n int := 0;
 begin
   if not pg_try_advisory_xact_lock(hashtextextended('aiba.metrics.record_health', 0)) then return 0; end if;
@@ -209,11 +211,12 @@ begin
     begin
       insert into metrics.health_snapshot as h (business_id, link_id, as_of_date, vital, method_version, status, reason, rating, points, test, figures, run_id)
       select v.business_id, v.link_id, v.as_of_date, a.vital, a.method_version, a.status, a.reason, a.rating, a.points, a.test, a.figures, v.run_id
-        from metrics.vital_answer(v.business_id) a
+        from metrics.vital_answer(v.business_id) a join metrics.current_run(v.business_id) c   -- one snapshot: if newer figures
+          on c.is_current and c.run_id = v.run_id and c.as_of_date = v.as_of_date               -- arrived meanwhile, wait a minute
       on conflict (business_id, as_of_date, vital, method_version) do update set link_id = excluded.link_id, status = excluded.status,
         reason = excluded.reason, rating = excluded.rating, points = excluded.points, test = excluded.test, figures = excluded.figures,
         run_id = excluded.run_id, recorded_at = clock_timestamp();
-      v_n := v_n + 1;
+      if found then v_n := v_n + 1; end if;
     exception when query_canceled or others then raise warning 'health record failed: %', sqlstate;   -- SQLSTATE only; retried next minute
     end;
   end loop;
