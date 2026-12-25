@@ -11,7 +11,8 @@ import { useBackToToday } from './useBackToToday';
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() } }));
 
 const nav = router as unknown as { replace: jest.Mock; push: jest.Mock; back: jest.Mock };
-let handlers: (() => boolean | null | undefined)[];
+type Handler = Parameters<typeof BackHandler.addEventListener>[1];
+let handlers: Handler[];
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -36,7 +37,7 @@ describe('useBackToToday', () => {
   it('Android back goes to Today and is handled; the listener goes with the page', async () => {
     const { unmount } = await renderHook(() => useBackToToday());
     expect(handlers).toHaveLength(1);
-    expect(handlers[0]()).toBe(true);
+    expect((handlers[0] as () => unknown)()).toBe(true);
     expect(nav.replace.mock.calls).toEqual([['/']]);
     await act(async () => {
       await unmount();
