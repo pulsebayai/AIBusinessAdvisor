@@ -52,8 +52,8 @@ async function problemAt(url, bundle) {
 async function checkLive(origin, bundle) {
   for (const page of ['/', '/sign-in']) {
     let problem;
-    // Up to 3 minutes: a new address answered 404 for more than a minute after its first deploy.
-    for (let attempt = 0; attempt < 18; attempt += 1) {
+    // Up to 10 minutes: Expo took about 5 to move the address to a new deploy (2026-12-25).
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       if (attempt > 0) await sleep(10_000);
       problem = await problemAt(origin + page, bundle).catch(() => 'does not answer');
       if (!problem) break;
