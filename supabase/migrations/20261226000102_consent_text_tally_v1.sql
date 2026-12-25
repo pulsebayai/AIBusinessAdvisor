@@ -22,7 +22,7 @@ insert into app.consent_text (version, source_system, body, is_current) values (
     },
     {
       "heading": "Where it is kept, and who can see it",
-      "text": "In a database in Mumbai, India. You see it, and so does anyone you add to your business. Our own staff can open it only to run and repair the service."
+      "text": "In a database in Mumbai, India. You see it, and so does anyone you add to your business. Our own staff can open it, only to run and repair the service. For the same work we use Claude, an AI tool made by Anthropic. It can also open your data, and what it reads is sent to Anthropic and may be handled outside India."
     },
     {
       "heading": "How long",
