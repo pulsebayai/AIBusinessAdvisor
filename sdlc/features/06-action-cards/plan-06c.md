@@ -225,3 +225,13 @@ Roadmap row 06c: depends on 06a (merged, live on dev) and 04b (menu, merged). Si
 - State (scratch Postgres 16, tapdb from the main checkout's migrations through 501, plus 601 and 602): pgTAP 12_insights 188/188, 12_insights_access 22/22, 12_insights_perf 5/5 (insights p95 55.6 ms, 4 files in parallel; actions 28.7 ms), 07_metrics_access 65/65. Rollback of 602 then 601 gives the schema before 601; applying again gives the same schema (pg_dump differs only in its random `\restrict` key). `npx jest tests/scripts tests/hosted/lib tests/governance packages/shared` 1704 passed; `npm run lint` 0; `npm run typecheck` 0. First attempt green. Not run: test:db on supabase start (Postgres 17), test:e2e, build, the full Jest suite.
 - Assumptions / open issues: none in the SQL (identical to the design). Speed at Nexa x20 on Postgres 17 is still to be shown by AC-10 in CI/nightly.
 - Next: orchestrator runs all 6 commands, then the reviewer, PR-F, and the architect's rows in architecture.md.
+
+#### orchestrator · PR-G texts settled · 2026-12-25
+- Texts use `figures.shown` as given; the app computes nothing. {comparison} is "the same time last year" or "your average over the last 3 months", as on the cards.
+- Shares: level only: "73% of your purchases over 90 days came from one supplier." With a comparison: ", up from 58%" or ", down from 63%"; nothing when equal.
+- Buying ahead: "Purchases over 90 days are up 16.1% on {comparison}, sales 6%. Your stock now lasts 25% longer. Check whether you are buying ahead of sales." A fall in sales reads "sales are down 4%"; a fall in purchases reads "down" too.
+- Running costs: "Running costs this month so far are ₹X, 25% more than {comparison}."
+- Unsold stock: "₹3.3L of stock, at cost, has had no sale in 90 days."
+- Good news: "Sales over 90 days are up 12% on {comparison}." · "Gross margin is 20.8%, up 0.8 points on {comparison}." · "Customers take 18% less time to pay than {comparison}." · "Stock lasts 22% fewer days than {comparison}, so it is selling faster."
+- Hidden reasons: `figure_not_certified`, `rating_not_certified`, `rating_limit_missing`, `card_not_certified` → "Some insights appear once an accountant has reviewed the rules." Any other → "Some figures are being checked, so this list may be incomplete." All rows `not_certified` → "Insights appear once an accountant has reviewed the rules."
+- An item is plain text, not a button, except that `unsold_stock` and items with a vital link to `/health/<vital>` (05b's page). Next: tester, step 5.
