@@ -1,13 +1,14 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
-import { notRated, routeHealth, scoreRow, vitalRows } from './helpers/health';
+import { notRated, notRatedDetail, routeHealth, routeVital, scoreRow, vitalRows } from './helpers/health';
 import { openToday } from './helpers/today-checks';
 import { expect, test } from './helpers/test';
 import { STATE } from './helpers/users';
 
 // 05b step 3, AC-17 (PR-A part): axe, 320 px and 200 % text on Today with the health section; ratings in words with a
-// glyph, never colour alone; each tile read as one item; tiles are not buttons until the vital page exists (PR-C).
+// glyph, never colour alone; each tile read as one item; from PR-C each tile is a button that opens its vital page.
+// PR-C (step 5): the vital page: axe, 320 px, 200 % text, focus on the title, keyboard.
 
 const PARTLY = vitalRows({
   margin: notRated('margin', 'not_enough_data', 'G4_cost_coverage_low'),
@@ -74,7 +75,7 @@ test.describe('health section a11y', () => {
     });
   }
 
-  test('AC-17: each tile is one item with the rating in words and a hidden glyph; tiles are not buttons', async ({ page }) => {
+  test('AC-17: each tile is one item with the rating in words and a hidden glyph; tiles are buttons', async ({ page }) => {
     await open(page, vitalRows());
     for (const [name, rating] of [['Cash', 'Act now'], ['Margin', 'Healthy'], ['Collections', 'Watch'], ['Stock', 'Healthy']]) {
       const tile = page.getByLabel(new RegExp(`^${name}\\b`));
@@ -82,10 +83,10 @@ test.describe('health section a11y', () => {
       await expect(tile).toHaveAttribute('aria-label', new RegExp(rating));
       await expect(tile).toContainText(rating);
       expect(await tile.locator('[aria-hidden="true"]').count()).toBeGreaterThanOrEqual(1);
-      expect(await tile.evaluate((el) => el.getAttribute('role') === 'button' || el.tagName === 'BUTTON')).toBe(false);
+      expect(await tile.evaluate((el) => el.getAttribute('role') === 'button' || el.tagName === 'BUTTON')).toBe(true);
     }
     const section = page.getByTestId('today-body');
-    await expect(section.getByRole('button')).toHaveCount(2);
+    await expect(section.getByRole('button')).toHaveCount(6); // 4 tiles, the points table's button, the Tally connection
     await expect(section.getByRole('button', { name: 'Check your Tally connection', exact: true })).toBeVisible();
     await expect(section.getByRole('button', { name: 'How this is worked out', exact: true })).toBeVisible();
   });
@@ -97,5 +98,72 @@ test.describe('health section a11y', () => {
     await how.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByText('Vitals that cannot be rated are left out.', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('vital page a11y (PR-C)', () => {
+  test.use({ storageState: STATE.owner });
+
+  const pages = [
+    ['collections, rated, with a range', 'collections', 'Collections', {}],
+    ['cash, rated, no range', 'cash', 'Cash', {}],
+    ['margin, not rated', 'margin', 'Margin', { detail: { margin: notRatedDetail('margin', 'not_enough_data', 'G4_cost_coverage_low') } }],
+  ] as const;
+  for (const [name, vital, heading, over] of pages) {
+    test(`AC-17: ${name}: axe finds nothing; no sideways scroll at 320 px or with 200% text`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await routeVital(page, over);
+      await page.goto(`/health/${vital}`);
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      await expect(page.getByText(/^(Loading this rating)$/)).toHaveCount(0);
+      expect(await violations(page)).toEqual([]);
+      expect(await cutOff(page)).toEqual([]);
+      expect(await noSidewaysScroll(page)).toBe(true);
+      await doubleText(page);
+      expect(await cutOff(page)).toEqual([]);
+      expect(await noSidewaysScroll(page)).toBe(true);
+    });
+  }
+
+  test('AC-17: opened by its address, focus is on the title', async ({ page }) => {
+    await routeVital(page);
+    await page.goto('/health/collections');
+    await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeFocused();
+  });
+
+  test('AC-17: a tile opens its page from the keyboard, and focus goes to the title', async ({ page }) => {
+    await routeVital(page);
+    await openToday(page);
+    await expect(page.getByText('Business health', { exact: true })).toBeVisible();
+    const tile = page.getByRole('button', { name: /^Collections\b/ });
+    await tile.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/health\/collections$/);
+    await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeFocused();
+  });
+
+  test('AC-17: the three answers are one radio group; Back, answers and Change are at least 44 px tall', async ({ page }) => {
+    await routeVital(page);
+    await page.goto('/health/collections');
+    const group = page.getByRole('radiogroup');
+    await expect(group).toHaveCount(1);
+    await expect(group.getByRole('radio')).toHaveCount(3);
+    const targets = [
+      page.getByRole('button', { name: 'Back to Today', exact: true }),
+      ...['Yes', 'Too harsh', 'Too soft'].map((name) => page.getByRole('radio', { name, exact: true })),
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ];
+    for (const t of targets) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test('AC-17: an answer can be chosen from the keyboard', async ({ page }) => {
+    const { ctl } = await routeVital(page);
+    await page.goto('/health/collections');
+    const yes = page.getByRole('radio', { name: 'Yes', exact: true });
+    await yes.focus();
+    await expect(yes).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(yes).toBeChecked();
+    expect(ctl.saveBodies).toHaveLength(1);
   });
 });

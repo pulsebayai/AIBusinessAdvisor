@@ -265,8 +265,8 @@ select case when pg_temp.hosted() then skip('hosted: no rows are written', 1)
      'AC-9: each vital names method 1, 25 points at most, the business type, that the owner may change it, the Tally sync time, its rule text and the limits') end;
 select case when pg_temp.hosted() then skip('hosted: no rows are written', 1)
   else is((select string_agg(k, ',' order by k) from jsonb_object_keys(pg_temp.hd(1, 'stock')) k),
-     'answer,as_of_date,business_type,comparison_basis,figures,history,limits,max_points,may_change_type,method_version,points,range,rating,reason,rule,source_as_of,status,test,vital',
-     'AC-9: the read has exactly the page''s 19 parts (no certification, no other business''s data)') end;
+     'answer,as_of_date,business_type,certification,comparison_basis,figures,history,limits,max_points,may_change_type,method_version,points,range,rating,reason,rule,source_as_of,status,test,vital',
+     'AC-9: the read has exactly the page''s 20 parts (certification for AC-8''s provisional line; no other business''s data)') end;
 select case when pg_temp.hosted() then skip('hosted: no rows are written', 1)
   else is(pg_temp.q($$select left(pg_temp.hd(1, 'cash')->>'rule', 54) || ' | ' || left(pg_temp.hd(1, 'stock')->>'rule', 52)$$),
      'Act now when cash and bank together are zero or below, | Act now when more than 25% of stock value has had no',
@@ -282,14 +282,15 @@ create function pg_temp.same(p_n int) returns text language sql as $$
       and (d->>'rating') is not distinct from v.rating and (d->>'points')::int is not distinct from v.points
       and (d->>'test') is not distinct from v.test and (d->>'comparison_basis') is not distinct from v.comparison_basis
       and (d->'figures') is not distinct from v.figures and (d->>'as_of_date')::date is not distinct from v.as_of_date
-      and (d->>'source_as_of')::timestamptz is not distinct from v.source_as_of and (d->>'method_version')::int is not distinct from v.method_version)::text
+      and (d->>'source_as_of')::timestamptz is not distinct from v.source_as_of and (d->>'method_version')::int is not distinct from v.method_version
+      and (d->>'certification') is not distinct from v.certification)::text
       || '/' || coalesce(v.rating, v.status), ' ' order by array_position(array['cash', 'margin', 'collections', 'stock'], v.vital))
     from metrics.health_vitals(%1$L) v cross join lateral (select metrics.health_detail(%1$L, v.vital::metrics.health_vital) d) x$f$, pg_temp.h_biz(p_n))) $$;
 select skip('hosted: no rows are written', 5) where pg_temp.hosted();
 select is(pg_temp.in_variant(v.change, 'select pg_temp.same(1)'), v.want, v.descr)
   from (values
     (1, 'select 1', 'cash:true/watch margin:true/healthy collections:true/watch stock:true/healthy',
-        'health_detail equals health_vitals for all four vitals (status, reason, rating, points, test, basis, figures, dates, method): base'),
+        'health_detail equals health_vitals for all four vitals (status, reason, rating, points, test, basis, figures, dates, method, certification): base'),
     (2, format('update metrics.data_gate_status set state = ''fail'', reason = ''bills_not_usable'' where business_id = %s and gate = ''G1''', pg_temp.b1()),
         'cash:true/watch margin:true/healthy collections:true/not_enough_data stock:true/healthy',
         'health_detail equals health_vitals: G1 fails, collections not rated'),
