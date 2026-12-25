@@ -4,7 +4,7 @@ Intent: ./intent.md (approved by Raja, 2026-12-25, decision card: "Approve as re
 ## Decisions (made on the recommended option, reported to Raja)
 - **D1 Show the exact rupees too.** This screen is for checking against Tally, and "₹42.4L" cannot be matched to a ledger. Each tile shows ₹42.4L with ₹42,38,008 below it; tables show exact rupees.
 - **D2 One database call for the whole screen,** so a total and its table always come from the same moment.
-- **D3 The payables split uses the health score's own limits,** read from its current method. If that method changes, both screens change together. This needs 05a's database part first.
+- **D3 The payables split uses the health score's own limits,** read from its current method. If that method changes, both screens change together. The limits apply even before the accountant certifies that method, because they can only hide figures. The rule is written in both functions; a test compares their answers so they cannot drift apart. This needs 05a's database part first.
 - **D4 One message instead of nine** when every figure is hidden for the same reason, such as old Tally data.
 - **D5 The screen does not wait for 05b.** Step 4b's shared menu list means that Today itself is not edited. This changes the order in the intent, not the scope.
 
@@ -60,7 +60,7 @@ Header: back, "Classic dashboard", the same freshness line as Today. Below it: "
 - Supplier bills: "Bills due later, and payments not matched to a bill, are not shown. So this does not add up to 'You owe suppliers'."
 - The last note has no amount on purpose: with unmatched payments, the bill rows can exceed the balance. This happened in the scratch test.
 
-**Comparison texts:** "Up 13% on the average of the last 3 months at this point" · "Down 4% on the same date last year" · "No change on …" · "No comparison yet" · margin: "down 0.4 points on …" · otherwise "Average of the last 3 months at this point: ₹0".
+**Comparison texts:** "Up 13% on the average of the last 3 months at this point" · "Down 4% on the same date last year" · "No change on …" · "No comparison yet" · margin: "Down 0.4 points on …" · otherwise "Average of the last 3 months at this point: ₹0".
 
 **Reasons**
 | Status · reason | Text |
@@ -106,10 +106,11 @@ The function checks membership itself, as `business_metrics` does. No party name
 Prod smoke: unchanged.
 
 ## Proposed architecture changes (when 07 holds the lock)
-One line: `metrics.classic_dashboard` is an app-facing read; it may read `metric_snapshot` for months and ageing groups only while `metric_answer` gives their headline figure as `ok`.
+One line: `metrics.classic_dashboard` is an app-facing read; it may read `metric_snapshot` for months and ageing groups only while `metric_answer` gives their headline figure as `ok`. It may also hide the payables split, from G2's measures and the health method's limits; it never shows a figure that `metric_answer` hides.
 
 ## Risks
 - **A month's sales can change later** when someone back-dates an entry in Tally. That is correct, and the date line covers it.
+- **The 10% limits compare measures that step 4 rounds to 4 decimals,** as the health score does. A share of 10.00001% counts as 10%. Accepted.
 - **Books that start mid-month** miss that first month, because step 4 gives no value for it.
 - **Ageing and the split may be hidden for many real businesses** (see intent).
 

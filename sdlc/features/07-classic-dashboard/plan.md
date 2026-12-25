@@ -5,7 +5,7 @@ Spec: ./spec.md · Status: approved (Raja, 2026-12-25, project chat: "please app
 |---|---|---|
 | PR-A rupee format and screen logic | nothing | now |
 | PR-B database function | 05a's database part merged; schema lock (agreed with step 6: 07 goes before 06) | after 05a |
-| PR-C screen | 4b's PR 38 and PR-B merged | build after PR 38, merge after PR-B |
+| PR-C screen | 4b's PR 38 and PR-B merged | now (PR 38 is merged); merge after PR-B |
 
 ## Files that change
 **T** = tester-owned; the builder never edits these.
@@ -19,7 +19,7 @@ M1 `_classic_dashboard.sql`: verbatim copy of `design/m1-classic_dashboard.sql`,
 ## Interfaces (fixed)
 - `formatRupees(value: number)` → `{ short, exact }`. `short` as in AC-8; `exact` = whole rupees with Indian commas. Throws on a value that is not finite.
 - `toDashboard(rows)` → `{ asOfDate, figures: Record<code, Figure>, months, ageing, hiddenReason }`. `Figure` = `{ status: 'ok', value, comparison } | { status: 'hidden', text }`. `hiddenReason` is set only when all 13 figures are hidden with the same text. No rows → `null`. A missing or repeated code, or an `ok` row without a number, is hidden as "Not available right now", never 0.
-- `comparisonText(value, previous, basis, unit)` and `reasonText(status, reason)` as in the spec.
+- `comparisonText(value, comparison, unit)` and `reasonText(status, reason)` as in the spec.
 - `useDashboard(businessId)` → `{ state: 'loading' | 'ready' | 'none' | 'error', dashboard, retry }`; timing constants from `useTodayHeader`.
 
 ## Steps
@@ -39,7 +39,8 @@ Per step: the tester commits failing tests; the builder makes them pass; the ver
 All 14 ACs map to tests in the spec and are green; one green regression run on dev after PR-C.
 
 ## Deviations from plan
-(none yet)
+- **Wording (step 2):** "No change on …" instead of "Same as …", which read badly with "the same date last year". The spec is updated.
+- **Review of PR-A (2026-12-25): no Important finding.** Fixed: a repeated or later month is dropped; ageing groups that do not add up to their total are not shown; the code test reads the gates from the definitions; the SQL always returns 13 figures. For PR-B: `10_dashboard_test` also compares the split's reason with the health score's cash reason, and the code test reads the function from the migrations.
 
 ## Session log
 #### planner, architect, designer, tester · spec and plan · 2026-12-25

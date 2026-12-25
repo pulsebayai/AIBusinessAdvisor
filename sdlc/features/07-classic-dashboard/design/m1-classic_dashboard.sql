@@ -29,8 +29,9 @@ language sql stable security definer set jit = off set search_path = '' as $$
                  (select (h.definition #>> '{limits,untracked_suppliers_max_pct}')::numeric from metrics.health_method h where h.is_current) as max_untracked,
                  (select (h.definition #>> '{limits,no_due_date_max_pct}')::numeric from metrics.health_method h where h.is_current) as max_nodue) x),
   f as (select n.code, a.version, a.value, a.comparison_value, a.comparison_basis, a.as_of_date, a.source_as_of,
-               n.is_split and a.status = 'ok' and sup.reason is not null as cut, a.status, a.reason, sup.reason as sup_reason
-          from need n join a on a.code = n.code cross join sup),
+               coalesce(n.is_split and a.status = 'ok' and sup.reason is not null, false) as cut,
+               coalesce(a.status, 'not_certified') as status, a.reason, sup.reason as sup_reason   -- no current definition: not certified
+          from need n cross join sup left join a on a.code = n.code where (select ok.yes from ok)),
   months as (select s.as_of_date as d, s.value from f join metrics.metric_snapshot s
                  on s.business_id = p_business_id and s.code = f.code and s.version = f.version and s.subject_kind = 'business'
               where f.code = 'net_sales_mtd' and f.status = 'ok' and s.value is not null and s.as_of_date <= f.as_of_date
