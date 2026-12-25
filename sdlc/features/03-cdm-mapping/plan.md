@@ -538,3 +538,10 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - Results (local DB only): `supabase migration up --local` applied M13; `node scripts/db/source-stub.mjs` ok; `supabase test db --local supabase/tests/06_cdm_status_test.sql` 99/99 PASS (97 green, 7 and 98 green with the stub). Down then up by psql: `pg_get_functiondef` after the down is identical to the pre-M13 text; after re-up identical to the first up; owner, ACL (postgres, authenticated EXECUTE), invoker, stable and `search_path` unchanged throughout; 06 status 99/99 again after re-up. Not run (per task): full `test:db`, Jest, lint, typecheck, build, e2e.
 - State: M13 applied on the local stack, stub loaded. Assumptions: none. Open issues: none. Deviations from plan: none. Not pushed.
 - Next: orchestrator proof (full suite) on this commit; AC-19 hosted after deploy proves the time.
+
+#### orchestrator · Steps 16(b), 16(c), A1-18 proof, PR-3 · 2026-12-25
+- 16(b) passes: Raja confirmed on the decision card that the phone still shows "Tally synced" with the 02 app on the 03 server (UX-AC-7), and approved PR 29, merged as 55bbd0a.
+- 16(c) FAILED on one check: run 51716763900, `cdm-perf.hosted.ts` p95 60.3 ms against 50 ms. Drift, `cdm.hosted.ts`, auth config, exposure and pgTAP on dev passed. Cause and fix: A1-18. 16(c) stays open until a dev run on a commit with M13 is green.
+- A1-18 proof (local, 82d5176): test:db 22 files / 1360 pass, lint 0, typecheck 0; the hosted script run locally: 20 businesses p95 26.5 ms (`today_checks`), 19.0 ms (`data_status`). Jest, build and e2e: PR-3's CI.
+- Process: A1-18 was written by the orchestrator, not the architect agent (one CTE, no interface change).
+- Raja approved A1-17(b); the stock check adds up item differences.
