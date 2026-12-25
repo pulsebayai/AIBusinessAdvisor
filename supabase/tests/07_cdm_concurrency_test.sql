@@ -142,9 +142,9 @@ create function pg_temp.sf(p_state text, p_n int) returns text language sql immu
 -- Expected area_result string (P4): base F all six ledger areas pass; stock not_built in 03a, passes in 03b.
 create function pg_temp.areas(p_sales boolean) returns text language sql stable as $$
   select 'bills=t,cash_bank=t,other=t,party_balances=t,purchases=t,sales=' || case when p_sales then 't' else 'f' end
-         || ',stock=' || case when app.cdm_mapping_version() like '03b.%' then 't' else 'f' end $$;
+         || ',stock=' || case when app.cdm_mapping_version() ~ '^03[bc]\.' then 't' else 'f' end $$;
 create function pg_temp.checks_per_run() returns text language sql stable as $$
-  select case when app.cdm_mapping_version() like '03b.%' then '70' else '61' end $$;
+  select case when app.cdm_mapping_version() ~ '^03[bc]\.' then '70' else '61' end $$;
 
 -- The latest link run of d67…06: 'status:cause:error' (S1 view).
 create function pg_temp.last_link_run() returns text language sql as $$

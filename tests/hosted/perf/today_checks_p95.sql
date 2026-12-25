@@ -30,10 +30,10 @@ select s.link_id, s.business_id, s.last_run_id, 900000 + row_number() over (orde
 
 insert into app.area_result (link_id, business_id, area, passed, reason, issue_count, run_id, published_at)
 select m.link_id, m.business_id, a.area,
-       case when a.area = 'stock' then app.cdm_mapping_version() like '03b.%'
+       case when a.area = 'stock' then app.cdm_mapping_version() ~ '^03[bc]\.'
             when a.area = 'bills' then right(m.link_id::text, 12)::bigint % 4 <> 0
             else true end,
-       case when a.area = 'stock' and app.cdm_mapping_version() not like '03b.%' then 'not_built' end,
+       case when a.area = 'stock' and app.cdm_mapping_version() !~ '^03[bc]\.' then 'not_built' end,
        case when a.area = 'bills' and right(m.link_id::text, 12)::bigint % 4 = 0 then 3 else 0 end,
        m.published_run_id, m.published_at
   from app.mapping_state m
