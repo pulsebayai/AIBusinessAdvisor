@@ -70,11 +70,11 @@ language sql immutable security invoker set search_path = '' as $$
       (p_fig #>> '{gross_margin_pct_90d,value}')::numeric - (p_fig #>> '{gross_margin_pct_90d,cmp}')::numeric as gm_change,
       (p_fig #>> '{debtor_days,value}')::numeric as dd,
       ((p_fig #>> '{debtor_days,value}')::numeric / nullif((p_fig #>> '{debtor_days,cmp}')::numeric, 0) - 1) * 100 as dd_change,
-      case when (p_fig #>> '{receivables_ageing,value}')::numeric = 0 then 0
+      case when (p_fig #>> '{receivables_ageing,value}')::numeric = 0 then (p_fig #>> '{overdue_receivables,value}')::numeric * 0   -- null stays null
            else (p_fig #>> '{overdue_receivables,value}')::numeric / (p_fig #>> '{receivables_ageing,value}')::numeric * 100 end as overdue_pct,
       (p_fig #>> '{stock_days,value}')::numeric as sd,
       ((p_fig #>> '{stock_days,value}')::numeric / nullif((p_fig #>> '{stock_days,cmp}')::numeric, 0) - 1) * 100 as sd_change,
-      case when (p_fig #>> '{stock_value,value}')::numeric = 0 then 0
+      case when (p_fig #>> '{stock_value,value}')::numeric = 0 then (p_fig #>> '{stock_unsold_90d,value}')::numeric * 0   -- null stays null
            else (p_fig #>> '{stock_unsold_90d,value}')::numeric / (p_fig #>> '{stock_value,value}')::numeric * 100 end as unsold_pct),
   t as (
     select 'cash'::metrics.health_vital as vital, v.cash is not null and v.due is not null and v.unmatched is not null as ready,
