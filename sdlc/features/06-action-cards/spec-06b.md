@@ -58,7 +58,7 @@ Scope: up to three cards on Today, "Why?" with the Tally entries, done, dismiss 
 Hidden reasons use the health section's texts for the same causes.
 
 ## Why page (`/action/supplier-bills`, `overdue-collections`, `unsold-stock`, `margin-fall`, `sales-fall`)
-Header with back to Today and the freshness line, then: title and amount; "What makes up this amount", the rows, largest first, each with its share; entries under a row; "How this is worked out", closed, with the rule in the accountant's words; Done and Dismiss.
+Header with back to Today and the freshness line, then: title and amount; Done and Dismiss; "What makes up this amount", the rows, largest first, each with its share; entries under a row; "How this is worked out", closed, with the rule in the accountant's words.
 - A margin or sales row can be negative (an item that improved): it reads "+", and the page says some items improved.
 - States: loading · error with Try again · hidden (the reason only) · no such card: back to Today. The same holds for a page opened by its address.
 

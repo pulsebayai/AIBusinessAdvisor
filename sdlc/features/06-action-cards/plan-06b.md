@@ -52,6 +52,8 @@ PR-D (step 4), settled 2026-12-25:
 - PR-D: `apps/mobile/tsconfig.json` gains `node` in `types` (beside `jest`): `ActionScreen.test.tsx` is the first app test to read a file (`node:fs`, `node:path`, `__dirname`), and `npm run typecheck` failed on it. Node's types are then visible to app code too (nothing in the app uses them).
 - PR-D: `useWhy` takes a fifth argument, `reloadCards` (`useActions`' new `reload`), so it can ask for the cards again when the rows do not add up. `useEntries` is called inside `Entries`, which is mounted only under the open row.
 
+- PR-D also changes `copy.ts`, `packages/shared/src/{actions,index}.ts` and adds `useEntries.ts`. Done and Dismiss sit under the amount, not at the end of the page.
+
 ## Session log
 #### planner + architect + designer · 2026-12-25
 - Read: intent, 06a's functions, 05b's merged section and its plan, 07's page, the UI reference, the prototype.
@@ -115,3 +117,17 @@ PR-D (step 4), settled 2026-12-25:
 - Assumptions: rows are compared with the card's amount at each render, so after the one re-check the card's new amount is used; a hidden card's page shows the reason only (no Dismiss, P3 read literally; Dismiss stays on Today's card); a supplier row also shows its "₹X more is due in 7 days" line; an improved row has no share; entry parts after the date are shown joined by " · ", the spoken label joins all with ". "; after Undo focus goes to Done; the page's loading text is reused under an open row while its entries load.
 - Open: web focus on the title, 320 px / 200% text, 44 px heights and aria-expanded are only proven by the browser tests (not run). Reopening a row briefly shows its earlier entries until the new answer arrives.
 - Next: orchestrator: all commands incl. Playwright and pgTAP, reviewer, PR-D.
+
+#### reviewer · PR-D · 2026-12-25
+- FAIL, 2 Important, 11 nits. Settled by the orchestrator; changes, tests first, then builder:
+  1. A refresh of the rows drops the open row's entries and asks for its first page again; a row that is no longer listed closes for good.
+  2. "Try again" also asks Today's header again when only its refresh had failed.
+  3. "Some customers bought more, which lowers the total." on sales fall; the items sentence on margin fall.
+  4. Stock entries: "2 out" or "5 in", never a sign, and the amount without a sign. On the unsold-stock page an "out" entry shows no amount: it is the sale value, while the card is at cost.
+  5. On an estimate card with an improved row, no row shows a share.
+  6. `more` comes from the total the server sends, so a list of exactly 50 has no "Show more".
+  7. The page does not ask for the cards' largest names (`useActions` option), only Today does.
+  8. `figure-checks.sql` gains `figures_as_of` (the day of the record it already picks) and, as a comment, how to see that record's figures.
+  9. Node types leave the app's tsconfig; the one test file asks for them itself.
+- Kept: Done and Dismiss directly under the amount (N6), so they are reachable without scrolling past the rows; spec to follow. Rows are checked to the paisa and shown in whole rupees (N11).
+- Next: tester.
