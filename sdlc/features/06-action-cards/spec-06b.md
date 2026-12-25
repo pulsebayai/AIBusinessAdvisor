@@ -70,8 +70,8 @@ Header with back to Today and the freshness line, then: title and amount; "What 
 |---|---|
 | 1, 3–6, 12–15 | Jest `packages/shared/src/actions.test.ts`; codes read from the merged migration |
 | 1–4, 7–11, 14, 16 | Jest screen tests |
-| 12, 13 | Jest page tests |
-| 1, 7, 8, 9, 12, 13, 17, 18 | Playwright `e2e/actions.spec.ts` (stubbed answers in PR-C; one real done, undo and dismiss on the local database in PR-D) and `e2e/a11y-actions.spec.ts`; TalkBack by hand |
+| 12, 13 | Jest page tests: `features/actions/ActionScreen.test.tsx` (with `useWhy`, `useEntries`), `packages/shared/src/actionsWhy.test.ts` (`toWhy`, `toEntries`); `tests/scripts/figure-checks.test.ts` and pgTAP `09_figure_checks_test.sql` for the admin query |
+| 1, 7, 8, 9, 12, 13, 17, 18 | Playwright `e2e/actions.spec.ts` (stubbed answers in PR-C), `e2e/action-why.spec.ts` (the page, stubbed; one real done, undo and dismiss on the local database, `@local-only`) and `e2e/a11y-actions.spec.ts`; TalkBack by hand |
 
 ## Risks
 - **Clash on Today with 05b.** The cards are one component. 05b's next part changes `VitalTile`; whoever merges second updates.
