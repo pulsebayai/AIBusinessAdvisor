@@ -220,3 +220,63 @@ describe('purge selection and deletion (AC-34)', () => {
     expectNoIdentifiers(r.out, users);
   });
 });
+
+/**
+ * 01c AC-10: `--target staging` runs only when `E2E_TARGET=staging` and the `SUPABASE_URL` host ref equals
+ * `SUPABASE_REF` and is not a dev ref; otherwise exit 2 before any request. dev is unchanged; prod is always
+ * refused. Synthetic staging ref s…s.
+ */
+describe('01c AC-10: purge --target staging', () => {
+  const STG = 's'.repeat(20);
+  const stgEnv = (over: Record<string, string> = {}) => ({
+    E2E_TARGET: 'staging',
+    SUPABASE_REF: STG,
+    SUPABASE_URL: `https://${STG}.supabase.co`,
+    SUPABASE_SECRET_KEY: SECRET,
+    ...over,
+  });
+  const users = [u('e2e-stg1-owner-1@nexa.test'), u('owner@example.org')];
+
+  test('E2E_TARGET=staging, URL ref = SUPABASE_REF (not dev) → lists and deletes only per-run .test users there', () => {
+    const r = purge(['--target', 'staging'], users, { env: stgEnv() });
+    expect(r.stderr).not.toMatch(/HARNESS:/);
+    expect(r.status).toBe(0);
+    expect(r.calls.length).toBeGreaterThan(0);
+    expect(r.calls.every((c) => c.url.startsWith(`https://${STG}.supabase.co/auth/v1/admin/users`))).toBe(true);
+    expect(deletedIds(r.calls)).toEqual([users[0].id]);
+    expectNoIdentifiers(r.out, users);
+  });
+
+  test.each([
+    ['E2E_TARGET unset', { E2E_TARGET: '' }],
+    ['E2E_TARGET=dev', { E2E_TARGET: 'dev' }],
+    ['E2E_TARGET=prod', { E2E_TARGET: 'prod' }],
+    ['SUPABASE_REF missing', { SUPABASE_REF: '' }],
+    ['URL ref differs from SUPABASE_REF', { SUPABASE_URL: `https://${'t'.repeat(20)}.supabase.co` }],
+    ['the dev ref', { SUPABASE_REF: DEV_REF, SUPABASE_URL: DEV_URL }],
+    ['URL over http', { SUPABASE_URL: `http://${STG}.supabase.co` }],
+    ['URL with a port', { SUPABASE_URL: `https://${STG}.supabase.co:8443` }],
+    ['ref as a prefix of another host', { SUPABASE_URL: `https://${STG}.supabase.co.example.com` }],
+    ['empty secret key', { SUPABASE_SECRET_KEY: '' }],
+  ])('%s → exit 2, no request', (_n, over) => {
+    const r = purge(['--target', 'staging'], users, { env: stgEnv(over as Record<string, string>) });
+    expect(r.stderr).not.toMatch(/HARNESS:/);
+    expect({ status: r.status, calls: r.calls }).toEqual({ status: 2, calls: [] });
+    expect(r.out).not.toContain(SECRET);
+  });
+
+  test.each([
+    ['E2E_TARGET=prod', { E2E_TARGET: 'prod' }],
+    ['E2E_TARGET=staging', {}],
+  ])('--target prod with %s → exit 2, no request (prod is always refused)', (_n, over) => {
+    const r = purge(['--target', 'prod'], users, { env: stgEnv(over as Record<string, string>) });
+    expect({ status: r.status, calls: r.calls }).toEqual({ status: 2, calls: [] });
+  });
+
+  test('--target dev is unchanged: E2E_TARGET=staging does not open dev rules to a staging URL', () => {
+    const r = purge(['--target', 'dev'], users, { env: stgEnv() });
+    expect({ status: r.status, calls: r.calls }).toEqual({ status: 2, calls: [] });
+    const ok = purge(['--target', 'dev'], users, { env: { SUPABASE_URL: DEV_URL, SUPABASE_SECRET_KEY: SECRET, E2E_TARGET: 'staging' } });
+    expect(ok.status).toBe(0);
+  });
+});

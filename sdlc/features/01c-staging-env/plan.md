@@ -22,5 +22,31 @@ None.
 - `migrate.mjs` exports `run({ argv, env, io, exec })` for tests: `io.isTTY`, `io.print(text)`, `io.ask(question, { hidden })` → Promise<string>; `exec(cmd, args)` → `{ status, stdout, stderr }`. `run` resolves to the exit code. All git, psql and supabase calls go through `exec`; the CLI is called as `npx --no-install supabase …`. The marker query is `select to_regnamespace('aiba_env_staging') is not null` (`t`/`f`).
 - `staging-marker.mjs` exports `check(env, exec)` → `{ code, lines }` with the same `exec` shape.
 
+## AC → test map
+| AC | Tests |
+|---|---|
+| 1–4 | `supabase/tests/08_release_scripts_test.sql` (AC-1/2/3/4 blocks; plus all `05_*`) |
+| 5 | `08_release_scripts_test.sql` (link-business block) |
+| 6 | `08_release_scripts_test.sql` (mark-staging block) |
+| 7 | `tests/scripts/preflight.test.ts` (`01c AC-7`) |
+| 8 | `tests/scripts/db-guard.test.ts` (`01c AC-8`) |
+| 9 | `tests/scripts/staging-marker.test.ts` |
+| 10 | `tests/scripts/purge-test-data.test.ts` (`01c AC-10`) |
+| 11 | `tests/hosted/lib/{hosted-env,admin-target}.test.ts` (`01c AC-11`) |
+| 12 | `tests/governance/workflows.test.ts` (`01c AC-12`, changed AC-10 env assertion) |
+| 13 | `tests/governance/workflows.test.ts` (`01c AC-13`) |
+| 14–17 | `tests/scripts/release-migrate.test.ts` |
+
 ## Deviations from plan
 ## Session log
+
+#### tester · failing tests for steps 1–4 (AC-1 to AC-17) · 2026-12-25
+- Read: CLAUDE.md (+ product, architecture, roadmap), intent, spec, plan; `source-stub.mjs`, `05_replica_isolation_test.sql`, `stub-data.sql`, the hosted guards, `regression.yml`, `deploy-dev.yml` and their tests.
+- Produced (commit: see `git log`, prefix `test: 01c`): new `supabase/tests/08_release_scripts_test.sql` (70), `tests/scripts/{staging-marker,release-migrate}.test.ts`, `tests/scripts/helpers/{run-with-exec.mjs,exec-harness.ts}`; additions to `preflight`, `db-guard`, `purge-test-data`, `hosted-env`, `admin-target`, `workflows` tests; `fixtures/source/stub-data.sql` (reader_script name check widened to the 4 new names); AC-11 implemented in `tests/hosted/lib/hosted-env.ts` + `e2e/helpers/target.ts`, AC-12 canary skip in `e2e/hosted/sentry-canary.spec.ts`; spec "Test strategy"; AC → test map.
+- Red runs: pgTAP 08: 46 of 70 fail (scripts not stored in the stub, so no production role/policies/marker/link; refusal checks fail). Jest: 75 fail (staging-marker.mjs and migrate.mjs missing; preflight refuses staging full/deploy; db-guard and purge refuse non-dev refs; workflows: no staging-marker step, purges `--target dev` without SUPABASE_REF, envs `dev`, no deploy-staging.yml). AC-11: 3 red before my hosted-env/target change, green after.
+- Green before code (by design): 08's session/setup plumbing and invariance checks (AC-2 "dev unchanged", AC-3 "changed nothing", AC-4 after-down equality, "no marker left", "refused runs created no business"); preflight "staging + full/deploy with the dev ref → refused" (refusal kept); purge "`--target dev` unchanged"; db-guard/hosted-env/admin-target "other targets unchanged"; workflows: staging full job set, dev envs/APP_ENV, e2e-after-prepare, prod + full has no secret job, canary skip (implemented here).
+- Existing assertions changed (spec allows; each marked `01c`): preflight staging + full and staging + deploy moved from refused to allowed; workflows full-mode job environment = target; purge regexes accept the run's target (resolved value asserted per target in `01c AC-12`).
+- Validated satisfiable: 08 went 70/70 with throwaway prototypes loaded into the stub (not committed; stub rebuilt after); staging-marker and migrate tests 48/48 against throwaway prototypes in a scratch copy.
+- Assumptions (spec silent): AC-3 overlap is read from policy quals on `tally_companies`; the empty-list error may be any raise but not a syntax/uuid error; "sample" is matched in any letter case; migrate's confirmation prompt contains "apply to"; git checks are `status`/`diff`, `fetch`, then `merge-base --is-ancestor HEAD origin/main` or `branch -r --contains`; the history check uses `migration list` or `supabase_migrations.schema_migrations`; workflows: purge steps carry `SUPABASE_REF` (vars) and `E2E_TARGET`; the marker step is the first DB-URL step after db-guard and gets `E2E_TARGET`; deploy-staging has no app job in PR 1.
+- Builder needs: `source-stub.mjs` storing the 4 scripts by those names; `tally-reader.sql` gains the production-list check; nothing else outside the plan's builder list.
+- Next: builder, steps 1–4.

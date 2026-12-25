@@ -30,6 +30,10 @@ Intent: ./intent.md · Status: approved (Raja, 2026-12-25, default recommendatio
 - **AC-16** It refuses prod on a marked database and staging on an unmarked one, and refuses if the marker cannot be read.
 - **AC-17** It shows the dry run, applies only after the exact words `apply to <target>`, passes `--skip-vault`, then checks that every migration file is in the target's history. No output contains the URL or password, including child-process output. It says "nothing was applied" only on refusals and cancellations before the push.
 
+## Test strategy
+- pgTAP `08_release_scripts_test.sql` (local only; hosted skips all): the four scripts are read verbatim from `stub_admin.reader_script`. Reader scripts run in rolled-back remote transactions of the stub admin (readers exercised with `set role`, never a login); `mark-staging.sql` runs on the stub (no `app`/`src_tally`) and is refused on the advisor DB; `link-business.sql` runs on the advisor DB inside the test transaction. The AC-3 "changes nothing" probe runs the production script verbatim and cleans up with its down script.
+- Jest: guards through their exported functions and CLIs (synthetic refs, run-time passwords); `staging-marker` and `migrate` through `tests/scripts/helpers/run-with-exec.mjs` (fake `exec`/`io` whose child output carries the URL and password); workflows by parsing YAML and evaluating `if:`/expressions per scenario.
+
 ## Non-functional
 Existing guards for dev stay byte-for-byte equal in behaviour. No new dependency.
 

@@ -2,11 +2,12 @@
  * 01b AC-9 (unit): `node scripts/hosted/preflight.mjs --target <dev|staging|prod> --mode <full|smoke|deploy>`.
  * Env: `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (the target environment's
  * variables), `GITHUB_OUTPUT` (file). Refs allowlist: `.claude/hooks/refs.json` `dev`.
- * Exit 1 with a one-line reason when: prod + full ("prod accepts smoke only"); staging + full
- * ("staging full regression ships with 01c"); any of the three variables empty (reason
+ * Exit 1 with a one-line reason when: prod + full ("prod accepts smoke only"); any of the three variables empty (reason
  * "environment '<t>' is not configured: <NAMES> missing; see sdlc/releases/README.md", names only,
  * never values); URL host ≠ `<SUPABASE_REF>.supabase.co`; target dev with a ref not in refs.json
- * `dev`; target staging/prod whose ref **is** the dev ref; mode `deploy` with target ≠ dev.
+ * `dev`; target staging/prod whose ref **is** the dev ref; mode `deploy` with target prod.
+ * 01c AC-7 (spec "Existing tests changed"): staging + full and staging + deploy move from refused to allowed, with
+ * the same required names as dev; the dev ref stays refused for staging.
  * Otherwise exit 0 and append `target=…`, `mode=…`, `ref=…` lines to `$GITHUB_OUTPUT`.
  * Also fail closed (non-zero, nothing written) on an unknown or missing target/mode.
  * Tested through the CLI with a clean env (no inherited Supabase variables). Synthetic refs only.
@@ -87,11 +88,10 @@ describe('preflight refusals (AC-9)', () => {
     expectRefusal(preflight(['--target', 'prod', '--mode', 'full'], envFor(OTHER_REF)), 'prod accepts smoke only');
   });
 
-  test('staging + full → "staging full regression ships with 01c"', () => {
-    expectRefusal(
-      preflight(['--target', 'staging', '--mode', 'full'], envFor(OTHER_REF)),
-      'staging full regression ships with 01c',
-    );
+  // 01c AC-7: was 'staging + full → "staging full regression ships with 01c"'; staging + full is now allowed
+  // (happy path below). The refusal that stays: staging with the dev ref, in every mode.
+  test.each(['full', 'deploy'])('01c: staging + %s with the dev ref → refused', (mode) => {
+    expectRefusal(preflight(['--target', 'staging', '--mode', mode], envFor(DEV_REF)), /\S/);
   });
 
   const NAMES = ['SUPABASE_REF', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'] as const;
@@ -139,10 +139,8 @@ describe('preflight refusals (AC-9)', () => {
     expectRefusal(preflight(['--target', target, '--mode', mode], envFor(DEV_REF)), /\S/);
   });
 
-  test.each([
-    ['staging', 'deploy'],
-    ['prod', 'deploy'],
-  ])('mode deploy with target %s → refused', (target, mode) => {
+  // 01c AC-7: staging + deploy moved to the happy paths; prod + deploy stays refused.
+  test.each([['prod', 'deploy']])('mode deploy with target %s → refused', (target, mode) => {
     expectRefusal(preflight(['--target', target, '--mode', mode], envFor(OTHER_REF)), /\S/);
   });
 
@@ -369,5 +367,40 @@ describe('preflight: REGRESSION_ASSIGNEE (A14 R1)', () => {
     expect(r.written.split('\n').filter(Boolean)).toEqual(
       expect.arrayContaining([`target=${target}`, `mode=${mode}`, `ref=${ref}`]),
     );
+  });
+});
+
+/**
+ * 01c AC-7: staging + full and staging + deploy pass with the same required names as dev (full: + SUPABASE_DB_URL,
+ * SENTRY_DSN, REGRESSION_ASSIGNEE; deploy: + SUPABASE_DB_URL), and the DB URL must be a hosted URL of SUPABASE_REF.
+ * prod stays smoke only.
+ */
+describe('01c AC-7: staging full and deploy', () => {
+  test.each(['full', 'deploy'])('staging + %s → exit 0, writes target/mode/ref', (mode) => {
+    const r = preflight(['--target', 'staging', '--mode', mode], envFor(OTHER_REF));
+    expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(r.written.split('\n').filter(Boolean)).toEqual(expect.arrayContaining(['target=staging', `mode=${mode}`, `ref=${OTHER_REF}`]));
+    expect(r.out).not.toContain(DB_PW);
+  });
+
+  test.each([
+    ['full', ['SUPABASE_DB_URL', 'SENTRY_DSN', 'REGRESSION_ASSIGNEE']],
+    ['deploy', ['SUPABASE_DB_URL']],
+  ])('staging + %s with nothing set → the same names as dev are listed', (mode, extra) => {
+    const r = preflight(['--target', 'staging', '--mode', mode as string], {});
+    expectRefusal(r, "environment 'staging' is not configured:");
+    for (const n of ['SUPABASE_REF', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', ...(extra as string[])]) expect(r.stderr).toContain(n);
+    if (mode === 'deploy') expect(r.stderr).not.toMatch(/SENTRY_DSN|REGRESSION_ASSIGNEE/);
+  });
+
+  test.each(['full', 'deploy'])('staging + %s with a DB URL of another project → refused, no values', (mode) => {
+    const r = preflight(['--target', 'staging', '--mode', mode], { ...envFor(OTHER_REF), SUPABASE_DB_URL: poolerUrl('c'.repeat(20)) });
+    expectRefusal(r, /\S/);
+    for (const v of [DB_PW, OTHER_REF, 'c'.repeat(20), '://']) expect(r.out).not.toContain(v);
+  });
+
+  test('prod + full and prod + deploy stay refused', () => {
+    expectRefusal(preflight(['--target', 'prod', '--mode', 'full'], envFor(OTHER_REF)), 'prod accepts smoke only');
+    expectRefusal(preflight(['--target', 'prod', '--mode', 'deploy'], envFor(OTHER_REF)), /\S/);
   });
 });
