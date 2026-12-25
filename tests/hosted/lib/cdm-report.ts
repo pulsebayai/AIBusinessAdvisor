@@ -35,6 +35,8 @@ export type CdmReport = {
   api_usage: { anon: boolean; authenticated: boolean };
   /** 03c AC-10: the live link's latest `version` remap at the current mapping version (null/absent: none). */
   version_run?: { rows_inserted: number; rows_updated: number; rows_deleted: number } | null;
+  /** 03c AC-10: hours since the live link's first mapping_link_run at the current mapping version (null/absent: unknown). */
+  version_age_h?: number | null;
 };
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -145,20 +147,35 @@ export function exposureFindings(r: CdmReport): string[] {
   return out;
 }
 
+/** 03c AC-10 hosted: how long a missing `version` remap is skipped after the version is first mapped. */
+export const VERSION_RUN_GRACE_H = 24;
+
 /**
  * 03c AC-10 hosted: skipped with the reason before 03c, or while the live link has no `version` remap at the
- * current mapping version (e.g. first mapped under it as a new link).
+ * current mapping version and that version was first mapped on it less than 24 h ago. After 24 h, or when the
+ * report lacks that time, a missing remap is not skipped: `versionRunFindings` fails it (never a silent skip).
  */
 export function versionRunSkipReason(r: CdmReport): string | null {
   if (!r.mapping_version.startsWith('03c.')) return `mapping version ${r.mapping_version} is not 03c.* (AC-10 checks the 03c upgrade)`;
-  if (!r.version_run) return `the live link has no version remap at ${r.mapping_version}`;
+  if (r.version_run) return null;
+  const h = r.version_age_h;
+  if (typeof h === 'number' && h < VERSION_RUN_GRACE_H) {
+    return `the live link has no version remap at ${r.mapping_version} yet (first mapped under it ${h} h ago, grace ${VERSION_RUN_GRACE_H} h)`;
+  }
   return null;
 }
 
 /** 03c AC-10 hosted: the live link's `version` remap wrote nothing (0 inserted, 0 updated, 0 deleted). */
 export function versionRunFindings(r: CdmReport): string[] {
   const v = r.version_run;
-  if (!v) return [`no version remap of the live link at ${r.mapping_version}`];
+  if (!v) {
+    const h = r.version_age_h;
+    return [
+      typeof h === 'number'
+        ? `no version remap of the live link at ${r.mapping_version}, ${h} h after it was first mapped under it (grace ${VERSION_RUN_GRACE_H} h)`
+        : `no version remap of the live link at ${r.mapping_version}, and the time it was first mapped under it is not in the report`,
+    ];
+  }
   const out: string[] = [];
   for (const k of ['rows_inserted', 'rows_updated', 'rows_deleted'] as const) {
     if (v[k] !== 0) out.push(`version remap at ${r.mapping_version}: ${k} ${v[k]}, expected 0`);

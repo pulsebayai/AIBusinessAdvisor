@@ -10,6 +10,7 @@ import {
   CDM_CRON_JOBS,
   type CdmReport,
   LIMITS,
+  VERSION_RUN_GRACE_H,
   areaFindings,
   cronFindings,
   dryRunSkipReason,
@@ -231,14 +232,40 @@ describe('versionRunSkipReason and versionRunFindings (03c AC-10 hosted)', () =>
     version_run: v,
   });
 
-  test('skips before 03c and while the live link has no version remap at 03c', () => {
+  const aged = (h: number | null | undefined): CdmReport => ({ ...at03c(null), version_age_h: h });
+
+  test('skips before 03c; runs once a version remap exists', () => {
     expect(versionRunSkipReason(healthy())).toBe('mapping version 03a.1 is not 03c.* (AC-10 checks the 03c upgrade)');
     expect(versionRunSkipReason({ ...healthy(), mapping_version: '03b.1' })).toBe(
       'mapping version 03b.1 is not 03c.* (AC-10 checks the 03c upgrade)',
     );
-    expect(versionRunSkipReason(at03c(null))).toBe('the live link has no version remap at 03c.1');
-    expect(versionRunSkipReason(at03c(undefined))).toBe('the live link has no version remap at 03c.1');
     expect(versionRunSkipReason(at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 }))).toBeNull();
+    expect(versionRunSkipReason({ ...aged(0.5), version_run: { rows_inserted: 0, rows_updated: 0, rows_deleted: 0 } })).toBeNull();
+  });
+
+  test('no version remap: skipped with the reason only within 24 h of the version first being mapped', () => {
+    expect(VERSION_RUN_GRACE_H).toBe(24);
+    expect(versionRunSkipReason(aged(0))).toBe(
+      'the live link has no version remap at 03c.1 yet (first mapped under it 0 h ago, grace 24 h)',
+    );
+    expect(versionRunSkipReason(aged(23.9))).toBe(
+      'the live link has no version remap at 03c.1 yet (first mapped under it 23.9 h ago, grace 24 h)',
+    );
+  });
+
+  test('no version remap after 24 h, or with the time unknown, is not skipped and fails', () => {
+    for (const h of [24, 24.1, 200]) {
+      expect(versionRunSkipReason(aged(h))).toBeNull();
+      expect(versionRunFindings(aged(h))).toEqual([
+        `no version remap of the live link at 03c.1, ${h} h after it was first mapped under it (grace 24 h)`,
+      ]);
+    }
+    for (const h of [null, undefined]) {
+      expect(versionRunSkipReason(aged(h))).toBeNull();
+      expect(versionRunFindings(aged(h))).toEqual([
+        'no version remap of the live link at 03c.1, and the time it was first mapped under it is not in the report',
+      ]);
+    }
   });
 
   test('a version remap that wrote nothing passes', () => {
@@ -256,11 +283,14 @@ describe('versionRunSkipReason and versionRunFindings (03c AC-10 hosted)', () =>
   });
 
   test('no run fails when called (never a silent pass)', () => {
-    expect(versionRunFindings(at03c(null))).toEqual(['no version remap of the live link at 03c.1']);
+    expect(versionRunFindings(at03c(null))).toEqual([
+      'no version remap of the live link at 03c.1, and the time it was first mapped under it is not in the report',
+    ]);
   });
 
-  test('parseCdmReport keeps version_run', () => {
+  test('parseCdmReport keeps version_run and version_age_h', () => {
     const r = at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 });
     expect(parseCdmReport(line(r)).version_run).toEqual({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 });
+    expect(parseCdmReport(line(aged(30.2))).version_age_h).toBe(30.2);
   });
 });

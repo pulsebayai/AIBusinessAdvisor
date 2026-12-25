@@ -7,7 +7,7 @@
 --
 -- Deletes F's rows, loads base F, then applies exactly one named variant (base = none). Variant names:
 --   base, a1, a2, a3, a4, a5, a3′, b, c, d1, d2, d3, e1, e2, e3, h, h′, v1, v2, v3, v4, v5, v6, v7, v8, v8x, v9, f, g
---   03c: o1-o6, o7a-o7e, o8, o9, r1-r5, p1a, p1b, p1c, p2-p9, pt
+--   03c: o1-o6, o7a-o7e, o8, o9, o10, r1-r5, p1a, p1b, p1c, p2-p9, pt
 --   (a3′ and h′ use U+2032 PRIME, as in the spec; v8 = the passing side of the S7 boundary, v8x = the failing side).
 -- Any other name, or null, raises SQLSTATE 22023 before any row changes. Writes commit at the stub (dblink).
 -- `stub_admin.reset()` truncates every source table (F included) and never loads F, so F exists only between a
@@ -139,6 +139,7 @@
 -- | o7e | OB-2 BILLTYPE "New Ref" with ISADVANCE "Yes"                                           | B3 bill_ref_readable :O2; B1 as o7a                 |
 -- | o8  | OB-2 BILLDATE "20261205" (after OD)                                                    | warn B3 opening_bill_after_start :O2 only; usable  |
 -- | o9  | o1 + r1 (Asha openings, Bharat V27 before its first bill detail)                       | all 7 usable (2 opening + 1 synthetic row)          |
+-- | o10 | (A2) Asha opening "-2000.00", closing "-5000.00", list [F-101 -2,000 New Ref, BILLDATE 20261020, 15 Days] (base V1's New Ref F-101 is dated 1 Dec) | B5 fail opening_bill_reused F-101 -12,000/null/null; F-103 keeps 03's warn duplicate_new_ref |
 -- | r1  | V27 Sales 2 Dec: Bharat -800 (no allocations); Sales +800. Bharat closing "-800.00", Sales closing "24800.00" | all 7 usable; synthetic on_account f-vch-027:L1:A0 |
 -- | r2  | r1 with V27 dated 6 Dec (= Bharat's first line with bill details, V4)                   | B4 f-vch-027:L1 0/-800/800; B1 Bharat -800/0/-800   |
 -- | r3  | r1 with V27's line carrying [New Ref F-201 -500, 20261202]; Dev bill-wise, opening "0", closing "-2500.00" | B4 f-vch-027:L1 -500/-800/300; B4 f-vch-016:L1 0/-2,500/2,500; B1 Bharat -800/-500/-300; B1 Dev -2,500/0/-2,500 |
@@ -180,6 +181,12 @@
 -- r5 (AC-8): F-101 (Asha) open -10,000, F-102 -5,000; B1 actual = -16,500 + 1,500 = -15,000. Had V3's line become on
 --   account (+12,000), B1 would read -3,000 = closing and pass: the wrong overdue rupee B4 must stop.
 -- o9: as o1 for Asha plus r1 for Bharat: 2 opening rows (Asha) and 1 synthetic row (Bharat); 18 allocations, 8 bills.
+-- o10 (A2, AC-16, R11): Asha's opening bill F-101 (20 Oct, 15 days, -2,000) and V1's New Ref F-101 (1 Dec, 15 days,
+--   -10,000) merge into one bill whose dates disagree (03's duplicate rule): B5 fails opening_bill_reused on
+--   f-led-07:B:F-101 (subject_name F-101), expected = original -2,000 - 10,000 = -12,000, actual null, difference null;
+--   no due date (03's rule), origin new_ref, open -12,000 + 10,000 (V3 Agst Ref) = -2,000. F-103 (V8/V9, no opening)
+--   keeps the warn duplicate_new_ref. B2 -2,000 = opening. C1 Asha -2,000 + (-3,000) = -5,000. B1 Asha: F-101 -2,000,
+--   F-102 -3,000, F-103 -1,500, on account +1,500 -> -5,000 = closing (passes). Only bills fails.
 -- Landing (company|masters|vouchers|ledger lines|inventory lines|sync_runs): o2, o3, o9, r1-r4 1|50|26|50|10|1; the other
 --   o and r variants 1|50|25|48|10|1.
 --
@@ -214,7 +221,7 @@ declare
 begin
   if p_variant is null or p_variant not in ('base', 'a1', 'a2', 'a3', 'a4', 'a5', 'a3′', 'b', 'c', 'd1', 'd2', 'd3',
       'e1', 'e2', 'e3', 'h', 'h′', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v8x', 'v9', 'f', 'g',
-      'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'r1', 'r2', 'r3', 'r4', 'r5',
+      'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'o10', 'r1', 'r2', 'r3', 'r4', 'r5',
       'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt') then
     raise exception using errcode = '22023',
       message = format('stub_admin.load_f: unknown variant %s', coalesce(quote_literal(p_variant), 'NULL'));
@@ -490,7 +497,7 @@ begin
        where voucher_id = '5e000006-0000-4000-8000-000000000024' and line_no = 1;
     when 'g' then
       update public.tally_masters set data = jsonb_set(data, '{CLOSINGBALANCE}', '"10 Nos"') where company_id = c_company and guid = 'f-itm-01';
-    when 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'r1', 'r2', 'r3', 'r4', 'r5',
+    when 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'o10', 'r1', 'r2', 'r3', 'r4', 'r5',
          'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt' then
       null;   -- 03c variants: applied by the blocks below (shared parts named once)
   end case;
@@ -545,6 +552,12 @@ begin
           when 'o7d' then '{"NAME": "OB-2", "BILLDATE": "20261110", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "Mystery Ref"}'::jsonb
           when 'o7e' then '{"NAME": "OB-2", "BILLDATE": "20261110", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref", "ISADVANCE": "Yes"}'::jsonb
           when 'o8'  then '{"NAME": "OB-2", "BILLDATE": "20261205", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref"}'::jsonb end))
+     where company_id = c_company and guid = 'f-led-07';
+  end if;
+  -- o10 (A2): Asha's opening bill reuses the name F-101 of V1's later New Ref (another date).
+  if p_variant = 'o10' then
+    update public.tally_masters set data = data || '{"OPENINGBALANCE": "-2000.00", "CLOSINGBALANCE": "-5000.00", "BILLALLOCATIONS.LIST": [
+        {"NAME": "F-101", "BILLDATE": "20261020", "BILLCREDITPERIOD": "15 Days", "OPENINGBALANCE": "-2000.00", "BILLTYPE": "New Ref"}]}'::jsonb
      where company_id = c_company and guid = 'f-led-07';
   end if;
   -- o9, r1-r4: V27 Sales, Bharat -800 (r2: dated 6 Dec; r3: with a partial New Ref F-201 -500); Sales +800.

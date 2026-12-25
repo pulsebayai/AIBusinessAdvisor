@@ -14,6 +14,8 @@
 --   cron             the 2 cdm jobs by name: present, active, schedule
 --   version_run      03c AC-10: the live link's latest mapping_link_run with cause `version` at the current
 --                    app.cdm_mapping_version(): its rows_inserted / rows_updated / rows_deleted (null: none)
+--   version_age_h    03c AC-10: hours (1 decimal) since the live link's earliest mapping_link_run (status mapped) at
+--                    the current app.cdm_mapping_version() finished (null: none)
 --   api_usage        USAGE on schema cdm for anon / authenticated (the Data API can serve no schema they cannot use)
 with live as (
   select l.id, l.business_id
@@ -45,6 +47,10 @@ select 'CDM_JSON ' || json_build_object(
                    where lr.link_id = (select id from live) and lr.cause = 'version'
                      and lr.mapping_version = app.cdm_mapping_version()
                    order by lr.run_id desc limit 1),
+  'version_age_h', (select round((extract(epoch from now() - min(lr.finished_at)) / 3600)::numeric, 1)
+                      from cdm.mapping_link_run lr
+                     where lr.link_id = (select id from live) and lr.status = 'mapped'
+                       and lr.mapping_version = app.cdm_mapping_version()),
   'cron', (select json_agg(json_build_object('job', name, 'present', jobid is not null, 'active', coalesce(active, false),
                                              'schedule', schedule) order by name) from jobs),
   'api_usage', json_build_object('anon', has_schema_privilege('anon', 'cdm', 'USAGE'),

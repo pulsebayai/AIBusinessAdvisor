@@ -1,7 +1,7 @@
 -- 03c opening-bills, plan steps 2 and 3: the copy of opening bills (AC-1, AC-2, AC-14 replica part), their mapping
 -- and checks B2-B4 v2 (AC-3 to AC-8), Nexa-like base F and stub A unchanged under 03c.1 (AC-10), tenancy and purge
 -- (AC-11), the version (AC-12), the cdm shape (AC-14 cdm part) and Tally's built-in Profit & Loss A/c (A1, AC-15(a)-(i);
--- (j) waits for G-b and is not here). AC-9 is in 07_metrics_values_test (Company M variant opening_bills); AC-13 in
+-- (j) waits for G-b and is not here) and a bill number used again (A2, AC-16: o10, base F's F-103, o2). AC-9 is in 07_metrics_values_test (Company M variant opening_bills); AC-13 in
 -- 05_replica_perf_pull_cache_test.
 -- Oracle: fixtures/source/fixture-f.sql header, section "03c opening bills" (hand-worked, 2026-12-25). Every expected
 -- value below is a literal from it, never computed by cdm.* functions or SQL over cdm or the copy (the "open at a
@@ -17,7 +17,7 @@
 --      trusted, every other master's landed data as base; a copy without the key (as landed under 02's source_sql)
 --      is re-fetched for exactly that ledger on the next pull, no voucher, trusted. AC-14 replica part: src_tally
 --      still has exactly the 8 functions with their owner, rights, proconfig and EXECUTE lists (literal snapshot).
---   M  every 03c variant (o1-o9, o7a-o7e, r1-r5; v1 and h′ for AC-5(c)/(d); p1a-p9, pt) from a clean load: area
+--   M  every 03c variant (o1-o10, o7a-o7e, r1-r5; v1 and h′ for AC-5(c)/(d); p1a-p9, pt) from a clean load: area
 --      results, the complete fail list, new bills, opening and synthetic allocations, notes, formula versions,
 --      the new ledgers (A1) and calc_values for p1a and its twin pt.
 --   T  AC-11: stub A's rows unchanged (xmin) while F is mapped; o9 (2 opening + 1 synthetic rows) purged by a consent
@@ -33,7 +33,7 @@
 -- that read no stub run; every other case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(77);
+select plan(80);
 
 create temp table t (k text primary key, v text) on commit drop;
 
@@ -304,6 +304,8 @@ do $$ begin
     perform pg_temp.put('v_status', pg_temp.q($q$select string_agg(distinct a.status || '/' || a.reason, ',') || ' ' || count(*)
                                                   from app.area_status('b6c30000-0000-4000-8000-000000000006') a$q$));
     perform pg_temp.put('v_map', pg_temp.map());
+    perform pg_temp.put('v_dup', pg_temp.notes('duplicate_new_ref'));
+    perform pg_temp.put('v_ar', pg_temp.ar('d6c30000-0000-4000-8000-000000000006'));
     perform pg_temp.put('v_runs', pg_temp.q($q$select string_agg(concat_ws(' ', lr.cause, lr.mapping_version, lr.rows_inserted, lr.rows_updated, lr.rows_deleted),
                                                                   ',' order by lr.link_id desc)
                                                  from cdm.mapping_link_run lr where lr.run_id = pg_temp.last_map_run()$q$));
@@ -409,7 +411,7 @@ do $$
 declare v text;
 begin
   if pg_temp.hosted() then return; end if;
-  foreach v in array array['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9',
+  foreach v in array array['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'o10',
                            'r1', 'r2', 'r3', 'r4', 'r5', 'v1', 'h′',
                            'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt'] loop
     perform pg_temp.put('map:' || v, pg_temp.load_f(v) || '|' || pg_temp.pull() || ' ' || pg_temp.map());
@@ -441,14 +443,21 @@ begin
                                                     || (select count(*) from cdm.bill_allocation where link_id = 'd6c30000-0000-4000-8000-000000000006')$q$));
     elsif v = 'o2' then
       perform pg_temp.put('open:o2', concat_ws(' ', pg_temp.open_at('f-led-07:B:OB-1', '2026-12-20'), pg_temp.open_at('f-led-07:B:OB-1', '2026-12-21')));
+      perform pg_temp.put('b5:o2', pg_temp.q($q$select string_agg(check_code || ' ' || passed::text, ',') from cdm.area_check
+                                                 where run_id = pg_temp.last_map_run() and link_id = 'd6c30000-0000-4000-8000-000000000006'
+                                                   and area = 'bills' and check_code = 'B5'$q$));
       perform pg_temp.put('src:o2', pg_temp.q($q$select to_char(b.source_updated_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS') from cdm.bill b
                                                   where b.link_id = 'd6c30000-0000-4000-8000-000000000006' and b.source_record_id = 'f-led-07:B:OB-1'$q$));
+    elsif v = 'o10' then
+      perform pg_temp.put('dup:o10', pg_temp.notes('duplicate_new_ref'));
+      perform pg_temp.put('f101:o10', pg_temp.q($q$select concat_ws(' ', b.origin, coalesce(b.due_date::text, 'NULL'), b.due_date_origin,
+                                                     b.original_amount, b.open_amount) from cdm.bill b
+                                                   where b.link_id = 'd6c30000-0000-4000-8000-000000000006' and b.source_record_id = 'f-led-07:B:F-101'$q$));
     elsif v = 'o8' then
       perform pg_temp.put('notes:o8', pg_temp.notes('opening_bill_after_start'));
     elsif v in ('r1', 'o9', 'r4') then
       perform pg_temp.put('notes:' || v, pg_temp.notes('on_account_before_bill_detail'));
-      perform pg_temp.put('detail:' || v, pg_temp.q($q$select string_agg(concat_ws(' ', severity, subject_record_id,
-                                                         detail @? '$.* ? (@ == 1)', detail @? '$.* ? (@ == -800)'), ',')
+      perform pg_temp.put('detail:' || v, pg_temp.q($q$select string_agg(concat_ws(' ', severity, subject_record_id, detail::text), ',')
                                                        from cdm.check_issue where run_id = pg_temp.last_map_run()
                                                         and link_id = 'd6c30000-0000-4000-8000-000000000006' and issue_code = 'on_account_before_bill_detail'$q$));
     elsif v = 'h′' then
@@ -504,8 +513,8 @@ select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is(pg_temp.get('o3:o1'), '0 0', 'AC-6 o1: the placeholder element (no name, amount 0) gives no row and no issue') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
-  else is(pg_temp.get('fv:o1'), 'B1:B1.v1 B2:B2.v2 B3:B3.v2 B4:B4.v2 B5:B5.v1 B6:B6.v1',
-          'R5-R7: the bills checks carry B2.v2, B3.v2, B4.v2; B1, B5, B6 stay .v1') end;
+  else is(pg_temp.get('fv:o1'), 'B1:B1.v1 B2:B2.v2 B3:B3.v2 B4:B4.v2 B5:B5.v2 B6:B6.v1',
+          'R5-R7, R11 (A2): the bills checks carry B2.v2, B3.v2, B4.v2, B5.v2; B1, B6 stay .v1') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is(pg_temp.get('ac:o1'), '70', 'AC-14: a mapped link still writes 70 area_check rows') end;
 
@@ -601,6 +610,21 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
           || pg_temp.ob1() || E'\n' || 'f-led-07:B:OB-2 new_ref 2026-12-05 30 2027-01-04 party_default -2000.0000 -2000.0000',
           'AC-6 o8: a bill dated after the opening date gives a B3 warn opening_bill_after_start only; all 7 usable') end;
 
+-- ---- AC-16 (A2, R11): a bill number used again -----------------------------------------------------------------
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
+  else is(pg_temp.get('map:o10') || ' ' || pg_temp.get('ar:o10') || E'\n' || pg_temp.get('fails:o10') || E'\n' || pg_temp.get('f101:o10'),
+          'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.bills_f() || E'\n'
+          || 'bills B5 opening_bill_reused bill f-led-07:B:F-101 F-101 -12000.0000 NULL NULL' || E'\n'
+          || 'new_ref NULL none -12000.0000 -2000.0000',
+          'AC-16 o10: opening bill F-101 (20 Oct) and V1''s New Ref F-101 (1 Dec) merge with dates that disagree: B5 fails once, opening_bill_reused (expected = original −12,000, actual null); bills being_checked') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.get('dup:o10') || ' | ' || pg_temp.get('v_dup') || ' | ' || pg_temp.get('v_ar'),
+          'B5 warn f-led-07:B:F-103 | B5 warn f-led-07:B:F-103 | ' || pg_temp.all_t(),
+          'AC-16: two New Refs F-103 with one name and no opening element keep 03''s warn duplicate_new_ref (o10 and base F; base F all 7 usable); F-101 in o10 gets no warn') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.get('b5:o2'), 'B5 true',
+          'AC-16 o2: an opening bill (OB-1) settled only by an Agst Ref of its name: B5 passes') end;
+
 -- ---- AC-7: on account before bill details ---------------------------------------------------------------------
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(pg_temp.get('map:r1') || ' ' || pg_temp.get('ar:r1') || E'\n' || pg_temp.get('fails:r1') || E'\n' || pg_temp.get('allocs:r1'),
@@ -608,8 +632,8 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
           || 'f-vch-027:L1:A0 on_account NULL nobill voucher_ok 2026-12-02 -800.0000 0 id_ok f-led-08',
           'AC-7 r1: a line with no allocations before Bharat''s first bill detail (6 Dec) is one on_account row …:A0 (line amount, voucher date, voucher set); B4 passes') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
-  else is(pg_temp.get('notes:r1') || ' | ' || pg_temp.get('detail:r1'), 'B4 info f-led-08 | info f-led-08 t t',
-          'AC-7 r1: one info issue on_account_before_bill_detail on Bharat, its detail holding the count (1) and the total (−800)') end;
+  else is(pg_temp.get('notes:r1') || ' | ' || pg_temp.get('detail:r1'), 'B4 info f-led-08 | info f-led-08 {"lines": 1, "total": -800.0000}',
+          'AC-7 r1: one info issue on_account_before_bill_detail on Bharat, its detail exactly {"lines": 1, "total": -800.0000} (count and total by key, nothing else)') end;
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(pg_temp.get('map:r2') || ' ' || pg_temp.get('ar:r2') || E'\n' || pg_temp.get('fails:r2') || E'\n' || pg_temp.get('allocs:r2'),
           'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.bills_f() || E'\n'
