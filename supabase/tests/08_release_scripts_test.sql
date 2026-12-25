@@ -14,7 +14,7 @@
 -- Stub companies A/B/C/X/Y = 5c000000-0000-4000-8000-00000000000{1..5}; dev's list is A, C, F, X, Y (B is not on
 -- it), so the production reader gets B. 5c…a7 is a synthetic id on no list. Voucher ids of company N start 5e00000N.
 begin;
-select plan(81);
+select plan(83);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -401,7 +401,7 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
        'AC-6 the second run changed nothing (same schema, same ACL, no new schema)')
   ) end;
 
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 9)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 11)
   else collect_tap(
     is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create table public.t (id int)', true) || '|' || pg_temp.src('t08_adm', current_setting('t08.kind'))
        || '|' || pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'CREATE TABLE|other|ERROR 55000',
@@ -412,6 +412,12 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
     is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema if not exists auth; create table if not exists auth.users (id uuid); insert into auth.users (id) values (gen_random_uuid())', true)
        || '|' || pg_temp.src('t08_adm', current_setting('t08.kind')) || '|' || pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'INSERT 0 1|other|ERROR 55000',
        'AC-6, AC-16 an account in auth.users: "other", marking refused'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema if not exists storage; create table storage.buckets (id int); insert into storage.buckets values (1)', true)
+       || '|' || pg_temp.src('t08_adm', current_setting('t08.kind')) || '|' || pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'INSERT 0 1|other|ERROR 55000',
+       'AC-6, AC-16 a row in storage.buckets: "other", marking refused'),
+    is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema if not exists cron; create table cron.job (id int); insert into cron.job values (1)', true)
+       || '|' || pg_temp.src('t08_adm', current_setting('t08.kind')) || '|' || pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'INSERT 0 1|other|ERROR 55000',
+       'AC-6, AC-16 a row in cron.job: "other", marking refused'),
     is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema src_tally', true), 'CREATE SCHEMA', 'setup: a project with src_tally only'),
     is(pg_temp.src('t08_adm', pg_temp.body('mark'), true), 'ERROR 55000', 'AC-6 refused (55000) when src_tally exists'),
     is(pg_temp.src('t08_adm', 'rollback; begin; drop schema public, stub_admin cascade; create schema public; create schema app', true), 'CREATE SCHEMA', 'setup: a project with app only'),
