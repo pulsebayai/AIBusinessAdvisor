@@ -1,6 +1,7 @@
 /**
  * UI copy, verbatim from spec 01a "Copy (exact strings)" (S1–S9, E1–E8, buttons, loading),
- * spec 02 "Freshness line" (F1–F4) and "Body (empty state)" (S7b),
+ * spec 02 "Freshness line" (F1–F4) and "Body (empty state)" (S7b), spec 03 "One line per state"
+ * (F1+, F5–F7, area names),
  * and conflict resolutions C2 (UX strings win) and C5 (merged wrong/expired message).
  */
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -50,6 +51,31 @@ export const copy = {
     /** F4 (02) */
     couldntRefresh: (when: string) => `Tally synced ${when} · Couldn't refresh`,
     couldntRefreshSpoken: (whenSpoken: string) => `Tally synced ${whenSpoken}. Couldn't refresh.`,
+    /** F1+ (03): checks passed. */
+    syncedChecked: (when: string) => `Tally synced ${when} · Figures match Tally`,
+    syncedCheckedSpoken: (whenSpoken: string) => `Tally synced ${whenSpoken}. Figures match Tally.`,
+    /** F5 (03): checks partial; `areas` from labels (an owner name, "X and y" or "Some"). */
+    partial: (when: string, areas: string) => `Tally synced ${when} · ${areas} figures being checked`,
+    partialSpoken: (whenSpoken: string, areas: string) =>
+      `Tally synced ${whenSpoken}. ${areas} figures being checked.`,
+    /** F6 (03): checks being checked, or not yet mapped. */
+    checking: (when: string) => `Tally synced ${when} · Figures being checked`,
+    checkingSpoken: (whenSpoken: string) => `Tally synced ${whenSpoken}. Figures being checked.`,
+    /** F7 (03): past 48 h; nothing is being checked, we wait for Tally. */
+    tooOld: (when: string) => `Tally synced ${when} · Waiting for Tally to sync again`,
+    tooOldSpoken: (whenSpoken: string) => `Tally synced ${whenSpoken}. Waiting for Tally to sync again.`,
+    /** {Areas} (03): F5 when fewer than 3 areas are named. */
+    someAreas: 'Some',
+    /** Owner names per area key, in the fixed area order (03 spec {Areas}). */
+    areaNames: {
+      sales: 'Sales',
+      purchases: 'Purchase',
+      party_balances: 'Customer and supplier',
+      bills: 'Bill',
+      cash_bank: 'Cash and bank',
+      other: 'Expense and income',
+      stock: 'Stock',
+    } as Record<string, string>,
   },
 
   noBusiness: {

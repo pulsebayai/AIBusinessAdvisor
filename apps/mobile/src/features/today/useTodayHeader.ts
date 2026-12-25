@@ -1,4 +1,11 @@
-import { toTodayHeader, type TodayHeader, type TodayHeaderRow } from '@aiba/shared';
+import {
+  toTodayChecks,
+  toTodayHeader,
+  type TodayChecks,
+  type TodayChecksRow,
+  type TodayHeader,
+  type TodayHeaderRow,
+} from '@aiba/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
@@ -9,7 +16,12 @@ import { supabase } from '../../lib/supabase';
 
 export type TodayHeaderState = 'loading' | 'ready' | 'none' | 'denied' | 'error';
 
-type Result = { state: TodayHeaderState; header?: TodayHeader };
+type Result = {
+  state: TodayHeaderState;
+  header?: TodayHeader;
+  /** `today_checks` for the header's business (03); null when not loaded, failed or missing. */
+  checks: TodayChecks | null;
+};
 
 export type UseTodayHeader = Result & {
   retry(): void;
@@ -35,26 +47,54 @@ function isForeground(appState: unknown): boolean {
 }
 
 /**
- * Loads the Today header from `rpc('today_header')` only (FR-3, AC-3), with a 10 s timeout.
+ * Loads the Today header from `rpc('today_header')` (FR-3, AC-3), with a 10 s timeout, and then,
+ * for a `fresh` or `stale` header, the checks from `rpc('today_checks')` (03).
  * - ≥ 1 rows → row 0 (C1), stored as the last business — unless a stored id is missing from
  *   the rows (C4) → 'denied' (E7)
  * - 0 rows → 'denied' if a last business is stored (access removed, C4), else 'none' (S8)
  * - error / rejection / timeout → 'error' (E6); nothing from an earlier load is kept (AC-13)
+ * After a ready header whose status is `fresh` or `stale`, the checks are loaded before the
+ * result is returned (03 P5: one update per load, so the first load never flips F1 → F5).
  */
 async function loadTodayHeader(userId: string): Promise<Result> {
   const stored = lastBusiness.get(userId).catch(() => null);
   try {
     const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('today_header')));
-    if (error) return { state: 'error' };
+    if (error) return { state: 'error', checks: null };
     const rows = (data ?? []) as TodayHeaderRow[];
     const storedId = await stored;
-    if (rows.length === 0) return { state: storedId ? 'denied' : 'none' };
-    if (storedId && !rows.some((r) => r.business_id === storedId)) return { state: 'denied' };
+    if (rows.length === 0) return { state: storedId ? 'denied' : 'none', checks: null };
+    if (storedId && !rows.some((r) => r.business_id === storedId)) {
+      return { state: 'denied', checks: null };
+    }
     const header = toTodayHeader(rows[0]);
     await lastBusiness.set(userId, header.businessId).catch(() => undefined);
-    return { state: 'ready', header };
+    const checks =
+      header.freshnessStatus === 'fresh' || header.freshnessStatus === 'stale'
+        ? await loadTodayChecks(header.businessId)
+        : null;
+    return { state: 'ready', header, checks };
   } catch {
-    return { state: 'error' };
+    return { state: 'error', checks: null };
+  }
+}
+
+/**
+ * `rpc('today_checks')` for one business (03), with the same 10 s timeout. The row whose
+ * `business_id` matches is mapped as given; any error, rejection, timeout, non-array data or
+ * missing row → null (row 9: F1/F2). Never throws, so the header load never fails because of
+ * the checks (UX-AC-6).
+ */
+async function loadTodayChecks(businessId: string): Promise<TodayChecks | null> {
+  try {
+    const { data, error } = await withTimeout(
+      Promise.resolve(supabase.rpc('today_checks', { p_business_id: businessId })),
+    );
+    if (error || !Array.isArray(data)) return null;
+    const row = (data as TodayChecksRow[]).find((r) => r?.business_id === businessId);
+    return row ? toTodayChecks(row) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -68,7 +108,7 @@ async function loadTodayHeader(userId: string): Promise<Result> {
 export function useTodayHeader(): UseTodayHeader {
   const { session } = useSession();
   const userId = session?.user.id ?? null;
-  const [result, setResult] = useState<Result>({ state: 'loading' });
+  const [result, setResult] = useState<Result>({ state: 'loading', checks: null });
   const [attempt, setAttempt] = useState(0);
   const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
   const [couldntRefresh, setCouldntRefresh] = useState(false);
@@ -165,7 +205,7 @@ export function useTodayHeader(): UseTodayHeader {
   }, [ready, active, refetchSilently]);
 
   const retry = useCallback(() => {
-    setResult({ state: 'loading' });
+    setResult({ state: 'loading', checks: null });
     setAttempt((n) => n + 1);
   }, []);
 
