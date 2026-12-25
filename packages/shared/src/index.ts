@@ -25,3 +25,18 @@ export {
   type DashboardRow,
   type Figure,
 } from './dashboard';
+export {
+  VITALS,
+  toHealth,
+  type Health,
+  type HealthBand,
+  type HealthBasis,
+  type HealthPace,
+  type HealthScoreRow,
+  type HealthVitalRow,
+  type NotRatedCode,
+  type Vital,
+  type VitalKey,
+  type VitalRating,
+  type Why,
+} from './health';
