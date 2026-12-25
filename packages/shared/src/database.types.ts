@@ -5,7 +5,21 @@ export type Database = {
   
   "metrics": {
           Tables: {
-            "data_gate_status": {
+            "benchmark_range": {
+                  Row: {
+                    "basis_note": string,"business_type": "distributor"|"retailer"|"distributor_retailer","confidence": string,"high": number,"low": number,"sector": "electronics"|"liquor"|"edible_oil","source": string,"source_period": string,"unit": string,"vital": Database["metrics"]['Enums']["health_vital"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "basis_note": string,"business_type": "distributor"|"retailer"|"distributor_retailer","confidence": string,"high": number,"low": number,"sector": "electronics"|"liquor"|"edible_oil","source": string,"source_period": string,"unit": string,"vital": Database["metrics"]['Enums']["health_vital"]
+                  }
+                  Update: {
+                    "basis_note"?: string,"business_type"?: "distributor"|"retailer"|"distributor_retailer","confidence"?: string,"high"?: number,"low"?: number,"sector"?: "electronics"|"liquor"|"edible_oil","source"?: string,"source_period"?: string,"unit"?: string,"vital"?: Database["metrics"]['Enums']["health_vital"]
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"data_gate_status": {
                   Row: {
                     "business_id": string,"gate": Database["metrics"]['Enums']["gate"],"measures": NonNullable<Json>,"reason": string,"run_id": number,"state": Database["metrics"]['Enums']["gate_state"]
                   }
@@ -23,6 +37,60 @@ export type Database = {
 isOneToOne: false
       referencedRelation: "metric_run"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"health_certification": {
+                  Row: {
+                    "approved_by_ref": string,"approved_on": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_by_ref": string,"approved_on": string,"level": Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version": number
+                  }
+                  Update: {
+                    "approved_by_ref"?: string,"approved_on"?: string,"level"?: Database["metrics"]['Enums']["cert_level"],"revoked_on"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "health_certification_version_fkey"
+      columns: ["version"]
+isOneToOne: false
+      referencedRelation: "health_method"
+      referencedColumns: ["version"]
+    }
+                  ]
+                },"health_method": {
+                  Row: {
+                    "definition": NonNullable<Json>,"definition_sha": string,"is_current": boolean,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "definition": NonNullable<Json>,"definition_sha": string,"is_current"?: boolean,"version": number
+                  }
+                  Update: {
+                    "definition"?: NonNullable<Json>,"definition_sha"?: string,"is_current"?: boolean,"version"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"health_snapshot": {
+                  Row: {
+                    "as_of_date": string,"business_id": string,"figures": NonNullable<Json>,"link_id": string,"method_version": number,"points": number | null,"rating": Database["metrics"]['Enums']["health_rating"] | null,"reason": string | null,"recorded_at": string,"run_id": number,"status": string,"test": string | null,"vital": Database["metrics"]['Enums']["health_vital"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "as_of_date": string,"business_id": string,"figures": NonNullable<Json>,"link_id": string,"method_version": number,"points"?: number | null,"rating"?: Database["metrics"]['Enums']["health_rating"] | null,"reason"?: string | null,"recorded_at"?: string,"run_id": number,"status": string,"test"?: string | null,"vital": Database["metrics"]['Enums']["health_vital"]
+                  }
+                  Update: {
+                    "as_of_date"?: string,"business_id"?: string,"figures"?: NonNullable<Json>,"link_id"?: string,"method_version"?: number,"points"?: number | null,"rating"?: Database["metrics"]['Enums']["health_rating"] | null,"reason"?: string | null,"recorded_at"?: string,"run_id"?: number,"status"?: string,"test"?: string | null,"vital"?: Database["metrics"]['Enums']["health_vital"]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "health_snapshot_method_version_fkey"
+      columns: ["method_version"]
+isOneToOne: false
+      referencedRelation: "health_method"
+      referencedColumns: ["version"]
     }
                   ]
                 },"metric_certification": {
@@ -153,6 +221,21 @@ isOneToOne: false
               "area": string,"as_of": string,"business_id": string,"reason": string,"status": string
             }[]
                            },
+"health_ranges":
+{ Args: { "p_business_id": string }; Returns: {
+              "basis_note": string,"confidence": string,"high": number,"low": number,"source": string,"source_period": string,"unit": string,"vital": string
+            }[]
+                           },
+"health_score":
+{ Args: { "p_business_id": string }; Returns: {
+              "band": string,"method_version": number,"needed": number,"previous_date": string,"previous_score": number,"rated": number,"score": number
+            }[]
+                           },
+"health_vitals":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"certification": string,"comparison_basis": string,"figures": Json,"method_version": number,"points": number,"rating": string,"reason": string,"source_as_of": string,"status": string,"test": string,"vital": string
+            }[]
+                           },
 "maintain":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
@@ -161,11 +244,24 @@ isOneToOne: false
               "as_of_date": string,"certification": string,"code": string,"comparison_basis": string,"comparison_value": number,"label": string,"reason": string,"source_as_of": string,"status": string,"unit": string,"value": number,"version": number
             }[]
                            },
+"rate_vitals":
+{ Args: { "p_def": Json,"p_fig": Json }; Returns: {
+              "rating": Database["metrics"]['Enums']["health_rating"],"test": string,"vital": Database["metrics"]['Enums']["health_vital"]
+            }[]
+                           },
+"record_health":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "refresh_link":
 { Args: { "p_link_id": string }; Returns: string
                            },
 "run_refresh":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"score_vitals":
+{ Args: { "p_def": Json,"p_ratings": (Database["metrics"]['Enums']["health_rating"])[] }; Returns: {
+              "band": string,"rated": number,"score": number
+            }[]
                            },
 "today_checks":
 { Args: { "p_business_id"?: string }; Returns: {
@@ -176,10 +272,15 @@ isOneToOne: false
 { Args: { "p_business_id"?: string }; Returns: {
               "as_of": string,"business_id": string,"business_name": string,"freshness_status": string,"role": string,"sector": string
             }[]
+                           },
+"vital_answer":
+{ Args: { "p_business_id": string }; Returns: {
+              "as_of_date": string,"certification": string,"comparison_basis": string,"figures": Json,"method_version": number,"points": number,"rating": Database["metrics"]['Enums']["health_rating"],"reason": string,"source_as_of": string,"status": string,"test": string,"vital": Database["metrics"]['Enums']["health_vital"]
+            }[]
                            }
           }
           Enums: {
-            "cert_level": "provisional"|"certified","gate": "G1"|"G2"|"G3"|"G4","gate_state": "pass"|"partial"|"fail"|"needs_confirmation"|"not_applicable"
+            "cert_level": "provisional"|"certified","gate": "G1"|"G2"|"G3"|"G4","gate_state": "pass"|"partial"|"fail"|"needs_confirmation"|"not_applicable","health_rating": "healthy"|"watch"|"act_now","health_vital": "cash"|"margin"|"collections"|"stock"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -295,7 +396,7 @@ export type CompositeTypes<
 export const Constants = {
   "metrics": {
           Enums: {
-            "cert_level": ["provisional", "certified"],"gate": ["G1", "G2", "G3", "G4"],"gate_state": ["pass", "partial", "fail", "needs_confirmation", "not_applicable"]
+            "cert_level": ["provisional", "certified"],"gate": ["G1", "G2", "G3", "G4"],"gate_state": ["pass", "partial", "fail", "needs_confirmation", "not_applicable"],"health_rating": ["healthy", "watch", "act_now"],"health_vital": ["cash", "margin", "collections", "stock"]
           }
         }
 } as const

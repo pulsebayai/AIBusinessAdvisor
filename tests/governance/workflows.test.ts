@@ -314,7 +314,7 @@ const REGRESSION_JOBS = ['preflight', 'canary', 'static', 'prepare', 'hosted-che
 const SMOKE_JOBS = ['notify', 'preflight', 'smoke', 'summary'];
 const FULL_JOBS = [...SMOKE_JOBS, 'static', 'prepare', 'hosted-checks', 'db', 'e2e'].sort();
 const ARTIFACTS = ['static-junit', 'db-junit', 'e2e-reports', 'hosted-reports', 'smoke-reports', 'regression-summary'];
-const DEPLOY_JOBS = ['changes', 'preflight', 'migrate', 'drift', 'app'];
+const DEPLOY_JOBS = ['changes', 'preflight', 'migrate', 'drift', 'app', 'web']; // web: 01b A19
 
 const dispatch = (target: string, mode: string, canary: boolean): Scenario => ({
   label: `dispatch ${target}+${mode}${canary ? '+canary' : ''}`,
@@ -703,16 +703,17 @@ describe('deploy-dev.yml (AC-3, AC-4)', () => {
   const push = (code: boolean): Scenario => ({ label: `push code=${code}`, event: 'push', inputs: {}, resolved: { target: 'dev', mode: 'deploy' } });
   const outputs = (code: boolean) => (job: string) => (job === 'changes' ? { code: code ? 'true' : 'false' } : job === 'preflight' ? { target: 'dev', mode: 'deploy' } : {});
 
-  test('jobs are exactly changes, preflight, migrate, drift, app in a needs chain', () => {
+  test('jobs are exactly changes, preflight, migrate, drift, then app and web (A19), in a needs chain', () => {
     const jobs = wf().jobs ?? {};
     expect(Object.keys(jobs).sort()).toEqual([...DEPLOY_JOBS].sort());
     expect(needsOf(jobs.preflight ?? {})).toContain('changes');
     expect(needsOf(jobs.migrate ?? {})).toContain('preflight');
     expect(needsOf(jobs.drift ?? {})).toContain('migrate');
     expect(needsOf(jobs.app ?? {})).toContain('drift');
+    expect(needsOf(jobs.web ?? {})).toEqual(['drift']);
   });
 
-  test('code change runs all five jobs; docs-only runs only changes (AC-4)', () => {
+  test('code change runs all six jobs; docs-only runs only changes (AC-4)', () => {
     expect(runningJobs(wf(), push(true), outputs(true))).toEqual([...DEPLOY_JOBS].sort());
     expect(runningJobs(wf(), push(false), outputs(false))).toEqual(['changes']);
   });
@@ -735,8 +736,8 @@ describe('deploy-dev.yml (AC-3, AC-4)', () => {
     }
   });
 
-  test('preflight, migrate, drift and app declare environment dev', () => {
-    for (const name of ['preflight', 'migrate', 'drift', 'app']) {
+  test('preflight, migrate, drift, app and web declare environment dev', () => {
+    for (const name of ['preflight', 'migrate', 'drift', 'app', 'web']) {
       const e = wf().jobs?.[name]?.environment;
       const val = e && typeof e === 'object' ? (e as { name?: unknown }).name : e;
       expect({ job: name, env: val }).toEqual({ job: name, env: 'dev' });
@@ -778,6 +779,43 @@ describe('deploy-dev.yml (AC-3, AC-4)', () => {
     expect(builds[0].run).toMatch(/eas build --profile dev --platform android --non-interactive --no-wait/);
     expect(`${String(builds[0].if ?? '')} ${builds[0].run ?? ''}`).toMatch(/build == 'true'|build=true|\$build" = "true"|build = 'true'/);
     expect(run).not.toMatch(/eas (build|update)(?![^\n]*(--profile dev|--channel dev))/);
+  });
+});
+
+// ================================================================== A19: the dev app at a web address
+describe('A19: deploy-dev web job publishes the web build of the dev app', () => {
+  const URL_DEV = 'https://aibusinessadvisor--dev.expo.app';
+  const web = () => load('deploy-dev.yml').jobs?.web;
+  const at = (re: RegExp) => stepsOf(web()).findIndex((s) => re.test(s.run ?? ''));
+
+  test('order: eas set up, build, bundle secrets check, deploy, then the address check', () => {
+    const order = [at(/^npm run build:web$/), at(/check-bundle-secrets\.mjs apps\/mobile\/dist/), at(/\beas deploy\b/), at(/\bcurl\b/)];
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const expo = stepsOf(web()).find((s) => s.uses === 'expo/expo-github-action@v8');
+    expect(String(expo?.with?.['eas-version'])).toBe('28.5.0');
+  });
+
+  test('deploys only to the dev alias, never --prod, and is the only eas deploy in any workflow', () => {
+    const run = String(stepsOf(web())[at(/\beas deploy\b/)]?.run ?? '').trim();
+    expect(run).toBe('eas deploy --dev-domain aibusinessadvisor --alias dev --export-dir dist --non-interactive');
+    const hits = readdirSync(WF)
+      .filter((f) => /\.ya?ml$/.test(f))
+      .flatMap((f) => Object.entries(load(f).jobs ?? {}).flatMap(([j, job]) => stepsOf(job).filter((s) => /\beas (deploy|worker:deploy)\b/.test(s.run ?? '')).map(() => `${f}:${j}`)));
+    expect(hits).toEqual(['deploy-dev.yml:web']);
+    expect(JSON.stringify(web()?.environment)).toContain(URL_DEV);
+  });
+
+  test('the bundle gets public variables only; the only secret in the job is EXPO_TOKEN', () => {
+    const build = stepsOf(web())[at(/^npm run build:web$/)];
+    expect(build?.env).toEqual({
+      EXPO_PUBLIC_SUPABASE_URL: '${{ vars.SUPABASE_URL }}',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '${{ vars.SUPABASE_PUBLISHABLE_KEY }}',
+      EXPO_PUBLIC_APP_ENV: 'dev',
+      EXPO_PUBLIC_SENTRY_DSN: '${{ vars.SENTRY_DSN }}',
+    });
+    const secrets = [...JSON.stringify(web()).matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]);
+    expect(secrets).toEqual(['EXPO_TOKEN']);
   });
 });
 

@@ -1,0 +1,1 @@
+../../supabase/tests/fixtures/health/business-h.psql
