@@ -696,3 +696,109 @@ select v.name, g.as_of_date, g.gate, coalesce(c.state, g.state), coalesce(c.reas
     ('g2_unreadable_supplier', 'G2', null, null, '{"pct_untracked_suppliers": null}')
   ) c(name, gate, state, reason, m) on c.name = v.name and c.gate = g.gate
  where g.as_of_date = '2026-05-31';
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 03c opening-bills (03c spec AC-9; tester 2026-12-25). A customer that carried two unpaid bills into the books:
+-- written straight into cdm like the rest of M, so it tests the bill consumers (calc_bills, calc_ledger), not the
+-- mapping. Needs 03c's M-03c-2 (kind 'opening', allocations without a voucher); before it the insert of an opening
+-- allocation fails (not-null voucher_id / kind check), so the variant errors.
+-- C6 Farhan Electronics (M) ...026, Sundry Debtors, bill-wise, default 30 days. Opening -30,000 (debit), listed as:
+--   F-OB1 bill date 5 Jan 2026, 30 days (its own period) -> due 4 Feb 2026, -18,000
+--   F-OB2 bill date 20 Dec 2025, no period (party default 30) -> due 19 Jan 2026, -12,000
+-- Opening allocations (kind opening, no voucher, source_record_id M-L-C6:O1 / :O2) are dated the opening date
+--   14 Jan 2026 = the day before M's earliest voucher (15 Jan; 03c R3).
+-- 10 Apr 2026: journal M-51 (Dr Drawings 10,000, Cr C6 10,000; the owner collected it), Agst Ref F-OB1 +10,000.
+--   A journal against a capital ledger moves no sales, cash or bank figure. C6 closing -20,000; Drawings -11,000.
+-- At both dates (allocations dated <= D): F-OB1 owes 8,000, F-OB2 owes 12,000; C6 balance -20,000.
+-- Days past due: D1 31 May: F-OB1 116 (90+), F-OB2 132 (90+).  D2 30 Apr: F-OB1 85 (61-90), F-OB2 101 (90+).
+-- overdue_receivables: C6 20,000 at both dates. D1 22,700 + 20,000 = 42,700.  D2 34,500 + 20,000 = 54,500.
+-- receivables_ageing: D1 114,180 + 20,000 = 134,180, d90_plus 2,000 + 20,000 = 22,000 (other buckets as M).
+--   D2 40,400 + 20,000 = 60,400, d61_90 2,000 + 8,000 = 10,000, d90_plus 0 + 12,000 = 12,000.
+-- days_to_pay (90d window D1 3 Mar-31 May, D2 31 Jan-30 Apr; the 10 Apr settlement is inside both):
+--   (a) F-OB1 10 Apr 10,000 x (10 Apr - 5 Jan = 95) = 950,000 (charged 18,000, nothing credited before: all 10,000 count)
+--   (b) D1: F-OB1 8,000 x 146 (31 May - 5 Jan) = 1,168,000; F-OB2 12,000 x 162 (31 May - 20 Dec) = 1,944,000
+--       D2: F-OB1 8,000 x 115 = 920,000; F-OB2 12,000 x 131 = 1,572,000
+--   C6 D1: (950,000 + 1,168,000 + 1,944,000) / 30,000 = 4,062,000 / 30,000 = 135.4
+--   C6 D2: (950,000 + 920,000 + 1,572,000) / 30,000 = 3,442,000 / 30,000 = 114.7333
+--   business D1: (4,199,900 + 4,062,000) / (96,370 + 30,000) = 8,261,900 / 126,370 = 65.3786
+--   business D2: (3,920,330 + 3,442,000) / (106,200 + 30,000) = 7,362,330 / 136,200 = 54.0553
+-- Also changed (C6's balance is a receivable): receivables D1 117,130 + 20,000 = 137,130; D2 30,400 + 20,000 = 50,400.
+--   debtor_days D1 137,130 / 179,950 x 90 = 68.5841; D2 50,400 / 90,270 x 90 = 50.2493 (sales incl. GST unchanged:
+--   a journal is not a Sales or Credit Note voucher). Every other answer of M is unchanged at both dates: the journal
+--   has no sales, purchase, cash, bank or expense line; C6 has no sales in 90 days (top 3 share unchanged); no
+--   duplicate group (the only Journal of 10 Apr). Gates at D1: G1 pct_untracked 2,950 / 137,130 = 2.1512%; the rest
+--   as M (the journal is not a Sales voucher; C6 is no supplier).
+insert into company_m_variant (name, about, change_sql) values
+('opening_bills',
+ '03c AC-9: customer C6 carried two unpaid bills into the books (opening -30,000 = F-OB1 -18,000 + F-OB2 -12,000); '
+ 'F-OB1 is part paid (10,000) by a journal on 10 Apr, F-OB2 is unpaid and overdue.',
+ $v$
+insert into cdm.ledger (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  name, group_name, reserved_group, account_class, class_issue, opening_balance, tally_closing_balance, is_bill_wise,
+  default_credit_days, gstin_state)
+values ('4a100000-0000-4000-8000-000000000026', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d',
+  'tally', 'M-L-C6', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', 'Farhan Electronics (M)', 'Sundry Debtors',
+  'Sundry Debtors', 'customer', null, -30000.00, -20000.00, true, 30, null);
+update cdm.ledger set tally_closing_balance = -11000.00 where id = '4a100000-0000-4000-8000-000000000013';
+insert into cdm.bill (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  party_ledger_id, bill_name, origin, bill_date, credit_days, due_date, due_date_origin, original_amount, open_amount)
+values
+  ('4a500000-0000-4000-8000-000000000019', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d',
+   'tally', 'M-L-C6:B:F-OB1', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', '4a100000-0000-4000-8000-000000000026',
+   'F-OB1', 'new_ref', '2026-01-05', 30, '2026-02-04', 'bill', -18000.00, -8000.00),
+  ('4a500000-0000-4000-8000-000000000020', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d',
+   'tally', 'M-L-C6:B:F-OB2', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', '4a100000-0000-4000-8000-000000000026',
+   'F-OB2', 'new_ref', '2025-12-20', 30, '2026-01-19', 'party_default', -12000.00, -12000.00);
+insert into cdm.bill_allocation (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_id, voucher_line_id, party_ledger_id, bill_id, kind, bill_name, date, amount, alloc_no)
+values
+  ('4a600000-0000-4000-8000-00000000c601', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d',
+   'tally', 'M-L-C6:O1', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', null, null,
+   '4a100000-0000-4000-8000-000000000026', '4a500000-0000-4000-8000-000000000019', 'opening', 'F-OB1', '2026-01-14', -18000.00, 1),
+  ('4a600000-0000-4000-8000-00000000c602', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d',
+   'tally', 'M-L-C6:O2', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', null, null,
+   '4a100000-0000-4000-8000-000000000026', '4a500000-0000-4000-8000-000000000020', 'opening', 'F-OB2', '2026-01-14', -12000.00, 2);
+insert into cdm.voucher (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_type, base_type, voucher_number, date, party_ledger_name, party_ledger_id, amount, is_cancelled, is_optional,
+  posts_ledgers, moves_stock)
+values ('4a300000-0000-4000-8000-000000000051', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d',
+  'tally', 'M-V51', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', 'Journal', 'Journal', 'M-51',
+  '2026-04-10', 'Farhan Electronics (M)', '4a100000-0000-4000-8000-000000000026', 10000, false, false, true, false);
+insert into cdm.voucher_line (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_id, line_no, date, ledger_name, ledger_id, amount, is_debit, line_class, is_own_transfer)
+select ('4a400000-0000-4000-8000-00000000051' || x.ln::text)::uuid, 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d', 'tally', 'M-V51:L' || x.ln, '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30',
+  '4a300000-0000-4000-8000-000000000051', x.ln, date '2026-04-10', x.lname, x.lid::uuid, x.amount, x.amount < 0, x.cls, false
+from (values (1, 'Drawings (M)',           '4a100000-0000-4000-8000-000000000013', -10000.00, 'other'),
+             (2, 'Farhan Electronics (M)', '4a100000-0000-4000-8000-000000000026',  10000.00, 'party')) x(ln, lname, lid, amount, cls);
+insert into cdm.bill_allocation (id, business_id, link_id, source_system, source_record_id, ingested_at, source_updated_at,
+  voucher_id, voucher_line_id, party_ledger_id, bill_id, kind, bill_name, date, amount, alloc_no)
+values ('4a600000-0000-4000-8000-000000005121', 'b4a00000-0000-4000-8000-00000000004d', '14a00000-0000-4000-8000-00000000004d',
+  'tally', 'M-V51:L2:A1', '2026-05-31 18:34:00+05:30', '2026-05-31 18:34:00+05:30', '4a300000-0000-4000-8000-000000000051',
+  '4a400000-0000-4000-8000-000000000512', '4a100000-0000-4000-8000-000000000026', '4a500000-0000-4000-8000-000000000019',
+  'agst_ref', 'F-OB1', '2026-04-10', 10000.00, 1);
+$v$);
+
+insert into company_m_variant_answer (variant, as_of_date, code, subject_kind, subject_id, value, reason) values
+('opening_bills','2026-05-31','overdue_receivables','business','',42700.00,null),
+('opening_bills','2026-05-31','overdue_receivables','party','4a100000-0000-4000-8000-000000000026',20000.00,null),
+('opening_bills','2026-04-30','overdue_receivables','business','',54500.00,null),
+('opening_bills','2026-04-30','overdue_receivables','party','4a100000-0000-4000-8000-000000000026',20000.00,null),
+('opening_bills','2026-05-31','receivables_ageing','business','',134180.00,null),
+('opening_bills','2026-05-31','receivables_ageing','bucket','d90_plus',22000.00,null),
+('opening_bills','2026-04-30','receivables_ageing','business','',60400.00,null),
+('opening_bills','2026-04-30','receivables_ageing','bucket','d61_90',10000.00,null),
+('opening_bills','2026-04-30','receivables_ageing','bucket','d90_plus',12000.00,null),
+('opening_bills','2026-05-31','days_to_pay','business','',65.3786,null),
+('opening_bills','2026-05-31','days_to_pay','party','4a100000-0000-4000-8000-000000000026',135.4000,null),
+('opening_bills','2026-04-30','days_to_pay','business','',54.0553,null),
+('opening_bills','2026-04-30','days_to_pay','party','4a100000-0000-4000-8000-000000000026',114.7333,null),
+('opening_bills','2026-05-31','receivables','business','',137130.00,null),
+('opening_bills','2026-04-30','receivables','business','',50400.00,null),
+('opening_bills','2026-05-31','debtor_days','business','',68.5841,null),
+('opening_bills','2026-04-30','debtor_days','business','',50.2493,null);
+
+insert into company_m_variant_gate (variant, as_of_date, gate, state, reason, measures)
+select 'opening_bills', g.as_of_date, g.gate, g.state, g.reason,
+       g.measures || case when g.gate = 'G1' then '{"pct_untracked": 2.1512}'::jsonb else '{}'::jsonb end
+  from company_m_gate g
+ where g.as_of_date = '2026-05-31';

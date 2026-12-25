@@ -1,6 +1,9 @@
 -- 03 cdm-mapping: Fixture F (spec §Test strategy 2, AC-7) and, from step 4 on, the cdm mapping of it.
 --
 -- Block 1 (plan step 1, fixture guards; flagged: green on 02 code): Fixture F is loaded through the real 02 pull.
+--   03c (03c plan step 1, flagged: green on 03b code): the 03c variants o1-o10, o7a-o7e, r1-r5, p1a-p1c, p2-p9 and pt
+--   (fixture-f.sql header, "03c opening bills") join the same loop before the final base row, with literal counts,
+--   the differing keys and one planted value each; they must stay green once M-03c-1 lands the opening bills.
 --   For base and every variant: `stub_admin.load_f(variant)` at the stub, then `src_tally.run_pull('test',
 --   'tally_source_dsn_ci')` gives run `ok` and F `trusted`, with the literal landing counts
 --   company|masters|vouchers|ledger lines|inventory lines|sync_runs (base 1|50|25|48|10|1: 25 vouchers incl. the
@@ -57,7 +60,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): block 1 never touches the stub, so every case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(237);
+select plan(330);
 
 -- Results of block 1 (filled by DO blocks, asserted afterwards) and the base copy snapshot.
 create temp table f_base (k text primary key, c text) on commit drop;
@@ -407,7 +410,108 @@ insert into f_case values
         where i.source_company_id = '5c000000-0000-4000-8000-000000000006' and i.voucher_guid = 'f-vch-024' and i.line_no = 1$$,
      'Gadget (F) 3 0'),
   (28, 'g', '1|50|25|48|10|1', 'master:f-itm-01', $$select pg_temp.fm('f-itm-01', 'CLOSINGBALANCE')$$, '"10 Nos"'),
-  (29, 'base', '1|50|25|48|10|1', 'none',
+  -- 03c (opening bills, Profit & Loss A/c): fixture-f.sql header, "03c opening bills"
+  (29, 'o1', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (30, 'o2', '1|50|26|50|10|1', 'ledger_line:f-vch-027:L1,ledger_line:f-vch-027:L2,master:f-led-03,master:f-led-07,voucher:f-vch-027',
+     $$select concat_ws(' ', v.date, coalesce(l.bill_allocations::text, 'null')) from src_tally.voucher v
+        join src_tally.voucher_ledger_line l on l.source_company_id = v.source_company_id and l.voucher_guid = v.guid and l.line_no = 2
+        where v.source_company_id = '5c000000-0000-4000-8000-000000000006' and v.guid = 'f-vch-027'$$,
+     '2026-12-21 [{"NAME": "OB-1", "AMOUNT": "3000.00", "BILLTYPE": "Agst Ref"}]'),
+  (31, 'o3', '1|50|26|50|10|1', 'ledger_line:f-vch-027:L1,ledger_line:f-vch-027:L2,master:f-led-03,master:f-led-07,voucher:f-vch-027',
+     $$select concat_ws(' ', v.date, coalesce(l.bill_allocations::text, 'null')) from src_tally.voucher v
+        join src_tally.voucher_ledger_line l on l.source_company_id = v.source_company_id and l.voucher_guid = v.guid and l.line_no = 2
+        where v.source_company_id = '5c000000-0000-4000-8000-000000000006' and v.guid = 'f-vch-027'$$,
+     '2026-12-21 [{"NAME": "OB-9", "AMOUNT": "3000.00", "BILLTYPE": "Agst Ref"}]'),
+  (32, 'o4', '1|50|25|48|10|1', 'master:f-led-08',
+     $$select pg_temp.fm('f-led-08', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-08', 'CLOSINGBALANCE')$$, '"-2500.00" "-2500.00"'),
+  (33, 'o5', '1|50|25|48|10|1', 'master:f-led-09',
+     $$select pg_temp.fm('f-led-09', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-09', 'CLOSINGBALANCE')$$, '"8000.00" "21000.00"'),
+  (34, 'o6', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (35, 'o7a', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (36, 'o7b', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (37, 'o7c', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (38, 'o7d', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (39, 'o7e', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (40, 'o8', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-7000.00" "-10000.00"'),
+  (41, 'o9', '1|50|26|50|10|1', 'ledger_line:f-vch-027:L1,ledger_line:f-vch-027:L2,master:f-led-01,master:f-led-07,master:f-led-08,voucher:f-vch-027',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-08', 'CLOSINGBALANCE')$$, '"-7000.00" "-800.00"'),
+  (42, 'r1', '1|50|26|50|10|1', 'ledger_line:f-vch-027:L1,ledger_line:f-vch-027:L2,master:f-led-01,master:f-led-08,voucher:f-vch-027',
+     $$select concat_ws(' ', v.date, coalesce(l.bill_allocations::text, 'null')) from src_tally.voucher v
+        join src_tally.voucher_ledger_line l on l.source_company_id = v.source_company_id and l.voucher_guid = v.guid and l.line_no = 1
+        where v.source_company_id = '5c000000-0000-4000-8000-000000000006' and v.guid = 'f-vch-027'$$, '2026-12-02 null'),
+  (43, 'r2', '1|50|26|50|10|1', 'ledger_line:f-vch-027:L1,ledger_line:f-vch-027:L2,master:f-led-01,master:f-led-08,voucher:f-vch-027',
+     $$select concat_ws(' ', v.date, coalesce(l.bill_allocations::text, 'null')) from src_tally.voucher v
+        join src_tally.voucher_ledger_line l on l.source_company_id = v.source_company_id and l.voucher_guid = v.guid and l.line_no = 1
+        where v.source_company_id = '5c000000-0000-4000-8000-000000000006' and v.guid = 'f-vch-027'$$, '2026-12-06 null'),
+  (44, 'r3', '1|50|26|50|10|1', 'ledger_line:f-vch-027:L1,ledger_line:f-vch-027:L2,master:f-led-01,master:f-led-08,master:f-led-10,voucher:f-vch-027',
+     $$select concat_ws(' ', v.date, coalesce(l.bill_allocations::text, 'null')) || ' ' || pg_temp.fm('f-led-10', 'ISBILLWISEON') from src_tally.voucher v
+        join src_tally.voucher_ledger_line l on l.source_company_id = v.source_company_id and l.voucher_guid = v.guid and l.line_no = 1
+        where v.source_company_id = '5c000000-0000-4000-8000-000000000006' and v.guid = 'f-vch-027'$$,
+     '2026-12-02 [{"NAME": "F-201", "AMOUNT": "-500.00", "BILLDATE": "20261202", "BILLTYPE": "New Ref"}] "Yes"'),
+  (45, 'r4', '1|50|26|50|10|1', 'ledger_line:f-vch-027:L1,ledger_line:f-vch-027:L2,master:f-led-01,master:f-led-08,voucher:f-vch-027',
+     $$select pg_temp.fm('f-led-08', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-08', 'CLOSINGBALANCE')$$, '"-1000.00" "-1800.00"'),
+  (46, 'r5', '1|50|25|48|10|1', 'ledger_line:f-vch-003:L2',
+     $$select coalesce(l.bill_allocations::text, 'null') || ' ' || l.amount from src_tally.voucher_ledger_line l
+        where l.source_company_id = '5c000000-0000-4000-8000-000000000006' and l.voucher_guid = 'f-vch-003' and l.line_no = 2$$, 'null 12000.0000'),
+  (47, 'p1a', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|null|absent|"25000.00"'),
+  (48, 'p1b', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c||""|"25000.00"'),
+  (49, 'p1c', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|Primary|"Primary"|"25000.00"'),
+  (50, 'p2', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|null|absent|"26000.00"'),
+  (51, 'p3', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|null|absent|absent'),
+  (52, 'p4', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit and Loss A/c|null|absent|"25000.00"'),
+  (53, 'p5', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c |null|absent|"25000.00"'),
+  (54, 'p6', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|Vanished Group (F)|"Vanished Group (F)"|"25000.00"'),
+  (55, 'p7', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Rent (P7)|null|absent|"25000.00"'),
+  (56, 'p8', '1|52|25|48|10|1', 'master:f-led-11,master:f-led-12',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|null|absent|"25000.00",Profit & Loss A/c|null|absent|"25000.00"'),
+  (57, 'p9', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|Capital Account|"Capital Account"|"25000.00"'),
+  (58, 'pt', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Retained Profit (F)|Capital Account|"Capital Account"|"25000.00"'),
+  (59, 'o10', '1|50|25|48|10|1', 'master:f-led-07',
+     $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-2000.00" "-5000.00"'),
+  (99, 'base', '1|50|25|48|10|1', 'none',
      $$select pg_temp.fm('f-led-01', 'CLOSINGBALANCE') || ' ' || pg_temp.fm('f-itm-01', 'CLOSINGBALANCE')$$, '"24000.00" "9 Nos"');
 
 do $$
@@ -1314,7 +1418,7 @@ select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
 -- not_built, today_checks partial [stock]; '03b.*' → the 03b answers (stock usable unless the variant breaks it).
 -- ============================================================================================================
 create function pg_temp.v03() returns text language sql stable as $$
-  select case when app.cdm_mapping_version() like '03a.%' then '03a' when app.cdm_mapping_version() like '03b.%' then '03b'
+  select case when app.cdm_mapping_version() like '03a.%' then '03a' when app.cdm_mapping_version() ~ '^03[bc]\.' then '03b'
               else 'unknown version ' || app.cdm_mapping_version() end $$;
 
 -- Expected stock answer in app.area_result (P4): 03a not_built; 03b passes unless the variant fails stock there.

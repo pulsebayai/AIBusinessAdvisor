@@ -4,7 +4,8 @@
  * - always: the 2 cdm cron jobs exist, are active and keep their schedules; no API role can use schema cdm.
  * - "Nexa live sample" link (skipped with the reason while none exists): published, and the 7 area answers are
  *   those the mapping version expects (03a: six ledger areas usable, stock being_checked/not_built; 03b: all 7
- *   usable; lib/cdm-report.ts, plan P10); mapping lag p95 over 7 days ≤ 120 s (skipped while no sample exists).
+ *   usable; lib/cdm-report.ts, plan P10); mapping lag p95 over 7 days ≤ 120 s (skipped while no sample exists);
+ *   03c AC-10: its `version` remap at 03c.* wrote 0 rows (skipped before 03c or without such a run).
  * Read-only: the psql session is set `default_transaction_read_only = on` before the SQL runs. The SQL
  * (`tests/hosted/cdm/cdm_checks.sql`) returns area keys, statuses, counts and booleans only and names no id;
  * the parser refuses any id-shaped value. Findings name areas, jobs and numbers, never a company or business.
@@ -22,6 +23,8 @@ import {
   lagSkipReason,
   liveSkipReason,
   parseCdmReport,
+  versionRunFindings,
+  versionRunSkipReason,
 } from './lib/cdm-report';
 
 jest.setTimeout(2 * 60_000);
@@ -83,4 +86,9 @@ describe('cdm on dev: the "Nexa live sample" link (AC-8, AC-1)', () => {
   testOrSkip('AC-1 hosted: mapping lag p95 over 7 days <= 120 s', () => live() ?? lagSkipReason(facts()), () => {
     expect(lagFindings(facts())).toEqual([]);
   });
+
+  testOrSkip('03c AC-10: the live link\'s version remap to 03c wrote 0 rows (inserted, updated, deleted)',
+    () => live() ?? versionRunSkipReason(facts()), () => {
+      expect(versionRunFindings(facts())).toEqual([]);
+    });
 });

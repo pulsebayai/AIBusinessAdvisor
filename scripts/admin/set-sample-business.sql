@@ -1,5 +1,6 @@
 -- 04a: mark the "Nexa live sample" business on dev as sample data, so provisional metric definitions show for it
--- (spec §Certification, plan step 11). Run by Raja in the dev SQL editor. Not a migration; never run in CI or on prod:
+-- (spec §Certification, plan step 11). Run by Raja in the dev SQL editor. Not a migration; never run in CI or on prod
+-- (production's one sample business comes from setup-production-sample.sql):
 -- on a real business this flag would show figures no accountant has certified.
 -- Finds the business by the exact name that link-tally-company.sql gives it. Raises, and changes nothing, unless
 -- exactly one business has that name. Running it again changes nothing.

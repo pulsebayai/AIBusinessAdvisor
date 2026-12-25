@@ -10,6 +10,7 @@ import {
   CDM_CRON_JOBS,
   type CdmReport,
   LIMITS,
+  VERSION_RUN_GRACE_H,
   areaFindings,
   cronFindings,
   dryRunSkipReason,
@@ -19,6 +20,8 @@ import {
   lagSkipReason,
   liveSkipReason,
   parseCdmReport,
+  versionRunFindings,
+  versionRunSkipReason,
 } from './cdm-report';
 
 function areas03a() {
@@ -110,8 +113,14 @@ describe('expectedAreas (P10)', () => {
     expect(e && Object.values(e).map((r) => `${r.area}:${r.status}/${r.reason}`)).toEqual(AREAS.map((a) => `${a}:usable/ok`));
   });
 
+  test('03c.*: all 7 usable (03c AC-10)', () => {
+    const e = expectedAreas('03c.1');
+    expect(e && Object.values(e).map((r) => `${r.area}:${r.status}/${r.reason}`)).toEqual(AREAS.map((a) => `${a}:usable/ok`));
+  });
+
   test('any other version is unknown', () => {
     expect(expectedAreas('04a.1')).toBeNull();
+    expect(expectedAreas('03d.1')).toBeNull();
     expect(expectedAreas('')).toBeNull();
   });
 });
@@ -127,6 +136,15 @@ describe('areaFindings (AC-8)', () => {
     expect(areaFindings({ ...healthy(), mapping_version: '03b.1', areas: all })).toEqual([]);
     expect(areaFindings({ ...healthy(), mapping_version: '03b.1' })).toEqual([
       'area stock is being_checked/not_built, expected usable/ok',
+    ]);
+  });
+
+  test('03c: all 7 usable passes; a hidden bills area fails', () => {
+    const all = AREAS.map((area) => ({ area, status: 'usable', reason: 'ok' }));
+    expect(areaFindings({ ...healthy(), mapping_version: '03c.1', areas: all })).toEqual([]);
+    const rows = all.map((r) => (r.area === 'bills' ? { ...r, status: 'being_checked', reason: 'check_failed' } : r));
+    expect(areaFindings({ ...healthy(), mapping_version: '03c.1', areas: rows })).toEqual([
+      'area bills is being_checked/check_failed, expected usable/ok',
     ]);
   });
 
@@ -159,7 +177,7 @@ describe('areaFindings (AC-8)', () => {
 
   test('an unknown mapping version fails with one finding', () => {
     expect(areaFindings({ ...healthy(), mapping_version: '9z.1' })).toEqual([
-      'unknown mapping version 9z.1 (cdm-report.ts knows 03a.*, 03b.*)',
+      'unknown mapping version 9z.1 (cdm-report.ts knows 03a.*, 03b.*, 03c.*)',
     ]);
   });
 });
@@ -203,5 +221,76 @@ describe('exposureFindings (AC-4)', () => {
       'anon holds USAGE on schema cdm',
       'authenticated holds USAGE on schema cdm',
     ]);
+  });
+});
+
+describe('versionRunSkipReason and versionRunFindings (03c AC-10 hosted)', () => {
+  const at03c = (v: CdmReport['version_run']): CdmReport => ({
+    ...healthy(),
+    mapping_version: '03c.1',
+    areas: AREAS.map((area) => ({ area, status: 'usable', reason: 'ok' })),
+    version_run: v,
+  });
+
+  const aged = (h: number | null | undefined): CdmReport => ({ ...at03c(null), version_age_h: h });
+
+  test('skips before 03c; runs once a version remap exists', () => {
+    expect(versionRunSkipReason(healthy())).toBe('mapping version 03a.1 is not 03c.* (AC-10 checks the 03c upgrade)');
+    expect(versionRunSkipReason({ ...healthy(), mapping_version: '03b.1' })).toBe(
+      'mapping version 03b.1 is not 03c.* (AC-10 checks the 03c upgrade)',
+    );
+    expect(versionRunSkipReason(at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 }))).toBeNull();
+    expect(versionRunSkipReason({ ...aged(0.5), version_run: { rows_inserted: 0, rows_updated: 0, rows_deleted: 0 } })).toBeNull();
+  });
+
+  test('no version remap: skipped with the reason only within 24 h of the version first being mapped', () => {
+    expect(VERSION_RUN_GRACE_H).toBe(24);
+    expect(versionRunSkipReason(aged(0))).toBe(
+      'the live link has no version remap at 03c.1 yet (first mapped under it 0 h ago, grace 24 h)',
+    );
+    expect(versionRunSkipReason(aged(23.9))).toBe(
+      'the live link has no version remap at 03c.1 yet (first mapped under it 23.9 h ago, grace 24 h)',
+    );
+  });
+
+  test('no version remap after 24 h, or with the time unknown, is not skipped and fails', () => {
+    for (const h of [24, 24.1, 200]) {
+      expect(versionRunSkipReason(aged(h))).toBeNull();
+      expect(versionRunFindings(aged(h))).toEqual([
+        `no version remap of the live link at 03c.1, ${h} h after it was first mapped under it (grace 24 h)`,
+      ]);
+    }
+    for (const h of [null, undefined]) {
+      expect(versionRunSkipReason(aged(h))).toBeNull();
+      expect(versionRunFindings(aged(h))).toEqual([
+        'no version remap of the live link at 03c.1, and the time it was first mapped under it is not in the report',
+      ]);
+    }
+  });
+
+  test('a version remap that wrote nothing passes', () => {
+    expect(versionRunFindings(at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 }))).toEqual([]);
+  });
+
+  test('any write fails, naming each count', () => {
+    expect(versionRunFindings(at03c({ rows_inserted: 2, rows_updated: 0, rows_deleted: 1 }))).toEqual([
+      'version remap at 03c.1: rows_inserted 2, expected 0',
+      'version remap at 03c.1: rows_deleted 1, expected 0',
+    ]);
+    expect(versionRunFindings(at03c({ rows_inserted: 0, rows_updated: 99, rows_deleted: 0 }))).toEqual([
+      'version remap at 03c.1: rows_updated 99, expected 0',
+    ]);
+  });
+
+  test('no run fails when called (never a silent pass)', () => {
+    expect(versionRunFindings(at03c(null))).toEqual([
+      'no version remap of the live link at 03c.1, and the time it was first mapped under it is not in the report',
+    ]);
+  });
+
+  test('parseCdmReport keeps version_run and version_age_h', () => {
+    const r = at03c({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 });
+    expect(parseCdmReport(line(r)).version_run).toEqual({ rows_inserted: 0, rows_updated: 0, rows_deleted: 0 });
+    expect(parseCdmReport(line(aged(30.2))).version_age_h).toBe(30.2);
   });
 });

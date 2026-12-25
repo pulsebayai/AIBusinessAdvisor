@@ -337,8 +337,8 @@ export const copy = {
       },
       openingBills: {
         title: 'Some customers or suppliers had unpaid bills when your books began',
-        body: 'We cannot read those bills yet, so bill figures are off.',
-        step: 'We are working on it. Nothing for you to do.',
+        body: 'The old bills we received do not add up to those opening balances, so bill figures are off.',
+        step: 'We are looking into it. Nothing for you to do.',
       },
       stockMethod: {
         title: 'Some items use units or a costing method we do not support yet',
