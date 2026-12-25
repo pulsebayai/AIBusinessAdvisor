@@ -29,8 +29,8 @@ Per step: the tester commits failing tests; the builder makes them pass; the ver
 - [x] 2. `toDashboard`, texts (AC-5, 9, 10). Proof: its tests; every reason in the migrations has a text. **Review, open PR-A.**
 - [ ] 3. M1 (AC-1 to 6). Proof: `10_dashboard_test`; rollback and re-apply give the same schema.
 - [ ] 4. Speed (AC-7), generated types. **Review, open PR-B.** After merge: compare with `business_metrics` for Nexa on dev; pass the lock to step 6 with the migration number.
-- [ ] 5. Screen, menu entry, states (AC-11, 12).
-- [ ] 6. Browser and accessibility (AC-13, 14). **Review, open PR-C.** Then a regression run on dev, screenshots and one phone check.
+- [x] 5. Screen, menu entry, states (AC-11, 12).
+- [x] 6. Browser and accessibility (AC-13, 14), on sample answers until PR-B merges. **Review, open PR-C.** Then a regression run on dev, screenshots and one phone check.
 
 ## Risks
 - **05a changes the method's field names.** AC-4's tests fail, and the split hides rather than showing a wrong figure.
@@ -55,3 +55,9 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 - One fix to the new code test before it had ever passed: its pattern stopped at the first line of the figure list.
 - Wording: "No change on …" replaces "Same as …", which read badly with "the same date last year".
 - Next: review, PR-A.
+
+#### tester, builder · steps 5-6, tests for 3-4 · 2026-12-25
+- Produced: the screen, its menu entry, component, browser and accessibility tests; `10_dashboard_test` (23) and `10_dashboard_perf_test` (4). PR-A merged as #39.
+- State: the screen's tests pass on the web build. The database tests pass on a scratch Postgres 16 with a stand-in for pgTAP, and 22 of the 23 fail there without the function (the other is setup). p95 7.4 ms. pgTAP itself runs only in CI. [Certain]
+- Open: compare the split's reason with the health score's cash reason, once 05a's calculation is merged.
+- Next: M1 as soon as 05a's database part is merged and the schema lock is free.

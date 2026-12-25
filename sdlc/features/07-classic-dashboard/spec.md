@@ -13,7 +13,7 @@ Intent: ./intent.md (approved by Raja, 2026-12-25, decision card: "Approve as re
 - **AC-2 Groups add up** The ageing groups add up to open customer bills, and the four overdue groups to overdue receivables.
 - **AC-3 Hidden with a reason** Given a figure is not `ok`, then it has no value, its status and reason come through, and the other figures are unaffected. Past months are given only while this month's sales are `ok`; ageing groups only while ageing is `ok`.
 - **AC-4 Payables split** Given more than 10% of supplier bills lack a due date, or more than 10% of payables is owed to untracked suppliers, or either measure or limit is missing, then the three split figures are `off` with that reason and total payables still shows. Exactly 10% shows them.
-- **AC-5 Six months** The last 6 calendar months up to the Tally date, oldest first. A month before the books began is left out, never shown as 0. The current month is marked "so far" and never projected.
+- **AC-5 Six months** The last 6 calendar months up to the Tally date, oldest first. A month the books do not cover in full is left out, never shown as 0. The current month is marked "so far" and never projected.
 - **AC-6 Who** Owner and accountant read their own business only. Sales staff and non-members get no rows; `anon` and `service_role` get `42501`.
 - **AC-7 Fast** p95 of 200 calls < 50 ms on 24,000 vouchers.
 - **AC-8 Rupees** Under ₹1 lakh in full with Indian commas; from ₹1 lakh as ₹42.4L; from ₹1 crore as ₹3.71Cr. Rounding moves up a unit when needed (₹99,99,999 is ₹1.00Cr). Negatives start with −. Null is never shown as 0.
