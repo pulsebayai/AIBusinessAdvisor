@@ -4,12 +4,17 @@
 -- 2. Run. Re-running replaces this reader's allow-list only.
 -- 3. Set the password in a separate query that you do not save: alter role aiba_tally_reader_prod password '<long random>';
 -- Refuses (and changes nothing) if the list is empty or any id is on dev's reader list; the message names no id.
+-- One exception (AC-22): the made-up sample company, which dev and production may both read. Name its id a second time
+-- in __SAMPLE_COMPANY_ID__; it must be on dev's list already, so a real company cannot be named there. Leave that
+-- placeholder as it is when production has no sample company.
 begin;
 set local lock_timeout = '5s';
 -- one reader script at a time: the other one waits here, then sees this one's list
 lock table public.tally_companies in share row exclusive mode;
 do $$
 declare ids uuid[] := '{__COMPANY_IDS__}'::uuid[];
+        sample text := '__SAMPLE_COMPANY_ID__';
+        sample_ids uuid[] := '{}';
         dev_ids uuid[];
         lst text;
 begin
@@ -19,7 +24,13 @@ begin
     from pg_policies p
     cross join lateral regexp_matches(coalesce(p.qual, ''), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', 'g') m
    where p.schemaname = 'public' and p.tablename = 'tally_companies' and p.policyname like 'aiba\_reader\_%';
-  if ids && coalesce(dev_ids, '{}') then
+  if sample not like '\_\_%' then
+    sample_ids := array[sample::uuid];
+    if not coalesce(dev_ids, '{}') @> sample_ids then
+      raise exception 'tally-reader-prod: the sample company is not on the dev reader list' using errcode = '22023';
+    end if;
+  end if;
+  if array(select unnest(ids) except select unnest(sample_ids)) && coalesce(dev_ids, '{}') then
     raise exception 'tally-reader-prod: company is on the dev reader list' using errcode = '22023';
   end if;
   lst := quote_literal(ids::text) || '::uuid[]';
