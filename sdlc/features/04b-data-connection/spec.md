@@ -13,6 +13,16 @@ Intent: ./intent.md (approved by Raja, 2026-12-25, decision card: "Approve as re
 - **A1-4 A failed check is not always the owner's data.** Step 3 found that the newest sync app stops sending closing balances, which fails our checks with nothing wrong in Tally. The text now says "could not confirm" instead of "do not match".
 - **A1-5 No contact, no consent.** If the contact setting is empty, the app shows no consent button. This replaces the failing production build, because there is no production build yet.
 
+## Amendment A2: a fresh emailed code before consent (Raja approved the rule, 2026-12-25)
+Why: someone holding an unlocked phone or a signed-in browser must not be able to agree in the owner's name.
+- **A2-1 The server decides.** `metrics.give_consent` refuses with `AIB56` (`fresh_code_needed`) unless the sign-in token shows an emailed code entered in the last 10 minutes. It reads the newest `otp` time in the token's `amr` claim; a background refresh keeps that time. No claim, an unreadable one or a time more than a minute in the future counts as not fresh. The check comes after the checks that a code cannot fix (`AIB51` to `AIB54`), and an owner whose consent is already given gets "given" without a code.
+- **A2-2 A sign-in in the last 10 minutes counts.** An owner who has just signed in with a code is not asked twice.
+- **A2-3 The app asks only when the server says so.** After "I agree, start copying", the page sends a code to the signed-in address and shows the code field with "Confirm and agree". A correct code gives the consent at once. "Go back" leaves everything as it was.
+- **A2-4 Withdrawing needs no code.** Withdrawing must stay as easy as agreeing.
+- **A2-5 One small migration** (replaces `give_consent`, same name and arguments), so it needs the schema lock. No new table. An app without the new step shows "could not save", never a false "agreed".
+- **A2 criteria.** AC-A2-1: with an old code nothing is recorded. AC-A2-2: with a fresh code the consent is recorded for the same user. AC-A2-3: a wrong or expired code records nothing and says so. AC-A2-4: withdrawing works with an old code. AC-A2-5: the code step works by keyboard and screen reader at both widths.
+- **Limit.** Someone who can also read the owner's email can still agree.
+
 ## Acceptance criteria
 - **AC-1 Consent first.** Given a linked business without consent, no source query runs and nothing is copied. After the owner agrees, the next pull copies it.
 - **AC-2 Only the owner.** Accountant, sales staff, another business's owner, a signed-out user and the service role get an error or no rows from give and withdraw, and nothing changes.

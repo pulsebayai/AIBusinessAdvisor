@@ -1,0 +1,107 @@
+# Plan: Health score screens (05b)
+Spec: ./spec-05b.md · Status: approved under the same standing approval as the spec; not reviewed by Raja · Updated: 2026-12-25
+
+| Pull request | Contents | Needs |
+|---|---|---|
+| PR-A Today section | shared logic, section on Today, points table | nothing: 05a's functions are live |
+| PR-B database | `health_screens` migration, access and speed tests | the schema lock, after 04b, 03c and 06a |
+| PR-C vital page | the page, feedback, business type, tiles become buttons | PR-B live on dev |
+
+## Files that change
+**T** = tester-owned.
+- **PR-A:** new `packages/shared/src/health.ts`, exported from `index.ts`; new `apps/mobile/src/features/health/{HealthSection,VitalTile,PointsTable}.tsx`, `useHealth.ts`, `healthText.ts`; changed `apps/mobile/src/copy.ts` (a `health` block), `apps/mobile/src/features/today/TodayScreen.tsx`. **T** `packages/shared/src/health.test.ts`, `tests/scripts/health-codes.test.ts`, `HealthSection.test.tsx`, `TodayHealth.test.tsx`, `e2e/health.spec.ts`, `e2e/a11y-health.spec.ts`; two names in `TodayChecks.test.tsx`.
+- **PR-B:** the migration, its rollback, generated types. **T** `supabase/tests/11_health_screens{,_perf}_test.sql`; names in tests that keep exact lists.
+- **PR-C:** route `apps/mobile/app/(app)/health/[vital].tsx`; `VitalScreen.tsx`, `useVital.ts`, `Feedback.tsx`, `BusinessType.tsx`; `VitalTile` opens the page. **T** their tests.
+
+## Interfaces (PR-A)
+`packages/shared/src/health.ts`, pure, no texts:
+- `VITALS = ['cash','margin','collections','stock']`.
+- `toHealth(vitalRows, scoreRows)` → `Health | null`; null when no vital is rated, or a row is missing or malformed.
+- `Health = { vitals: Vital[4] in VITALS order; score: { value, band, previous: { value, date } | null } | null; rated: number; needed: number; provisional: boolean; heldBy: VitalKey[]; mismatch: boolean; asOf: string }`.
+- `Vital = { key, rating: 'healthy'|'watch'|'act_now'|null, points: number|null, figure: { kind: 'rupees'|'percent'|'days', value }|null, why: Why }`.
+- `Why` = `{ code, basis?, …numbers }`:
+  - Cash: `no_cash`; `short_of_bills {cash, due}` (due = overdue + due in 7 days − unmatched payments); `close_to_bills {due}` (due before unmatched payments); `cash_ok`.
+  - Margin: `no_margin`; `margin_down {points}`; `margin_steady` (change within 0.5); `margin_up {points}`.
+  - Collections: `overdue_share {percent}`; `debtor_days_up {percent}`; `collections_ok {pace: 'same'|'faster'|'unknown'}`.
+  - Stock: `unsold_share {percent}`; `stock_days_up {percent}`; `stock_ok {pace}`.
+  - Not rated: `being_checked`, `waiting_for_tally` (reason `too_old`), `updating`, `cash_only`, `no_comparison`, `supplier_due_dates`, `untracked_suppliers`, `customer_bills` (G1 reasons), `item_costs` (G3, G4), `not_enough` (anything else).
+  - `basis` is `last_year`, `prev_3m` or `none`. `pace` is `faster` when days fell by more than the Watch limit's size (15% debtors, 20% stock) and `unknown` when basis is `none`.
+- `mismatch` = the points do not give the score: `round(sum × 100 / (rated × 25))`. Then `score` is null. Fewer than `needed` rated is not a mismatch.
+- `heldBy` = the vitals at Act now, only when the score is 75 or more.
+
+`healthText.ts`: `whyText(why)` → the spec's sentence, from `copy.health`. Amounts through `formatRupees`; percentages whole, margin one decimal, days whole.
+`useHealth(businessId | null, refreshKey)` → `{ health: Health | null, loading: boolean }`. Asks for `health_vitals` and `health_score` together, with Today's 10 s limit. Loads again when `refreshKey` (Today's `lastSuccessAt`) changes. On `mismatch`, one more try. On failure, keeps the last answer until it is 10 minutes old, then null. Another business: null at once.
+`HealthSection({ health })`. `TodayScreen` shows it in place of the empty box when `health` is not null, and asks only when the header status is `fresh` or `stale`.
+
+## Steps
+- [x] 1. Shared logic (AC-3 to AC-8). Tests first; codes read from the merged migrations. Proof: `npx jest packages/shared tests/scripts/health-codes`.
+- [x] 2. Section and Today (AC-1, 2, 16, 17, 19). Tests first. Proof: jest on the feature and Today; every earlier Today test passes with only the two added names.
+- [ ] 3. Browser tests, all commands, reviewer, PR-A.
+- [ ] 4. PR-B: tests first (AC-10, 13 to 15, 18), then the migration.
+- [ ] 5. PR-C: page, feedback, business type (AC-9 to AC-14, 17).
+- [ ] 6. Live on dev with the sample company; TalkBack check with Raja; then close 05.
+
+## Risks
+- **The section arrives after the header.** The empty box stays until the first health answer, so existing tests hold and nothing blocks; the change is announced politely.
+- **Rollback:** each pull request can be reverted alone; nothing else reads them.
+
+## Deviations from plan
+- Test files outside the "Files that change" list (tester-owned): `e2e/helpers/health.ts` (`routeHealth`, beside `routeToday`) and `tests/scripts/health-method.test.ts` (drift guard against `r1-health.yaml`).
+- `health.ts` exports `HEALTH_METHOD` (version 1 points, bands, Watch limits; review fix), used by `toHealth` and by `PointsTable`'s maximum points. `toHealth` also returns null for any row whose `method_version` is not 1, and treats a server band that does not follow from the vitals shown as a mismatch (the plan's Interfaces named only the score check).
+- `useHealth`: the 10-minute limit runs from when a good answer was asked for, by a timer on the shown answer plus an age check on AppState `active`, whether or not another load happens (the plan said "on failure"). A null `businessId` forgets the kept answer (render-time reset on change of `businessId`).
+- `TodayScreen` also skips the health calls for header role `sales_staff` (as `DashboardScreen` does).
+- `HealthSection`'s "How this is worked out" button passes `aria-expanded={open}` beside `accessibilityState`, because react-native-web ignores `accessibilityState`.
+- `whyText` `short_of_bills` writes both amounts exactly when their short forms are equal.
+
+## Session log
+#### planner · 2026-12-25
+- Read: spec, Today's code and tests, 07's dashboard screen and hook, 05a's functions.
+- Next: tester, steps 1 and 2.
+
+#### tester · steps 1–3 tests first (PR-A) · 2026-12-25
+- Read: CLAUDE.md, spec-05b, plan-05b, 05a's merged migrations (`health_vitals`, `health_score`, `rate_vitals`), `packages/metrics/r1-health.yaml`, Today's code and tests.
+- Produced: commit 47d8028 (`test: 05b Today health section (red)`): `packages/shared/src/health.test.ts`, `tests/scripts/health-codes.test.ts`, `apps/mobile/src/features/health/HealthSection.test.tsx`, `apps/mobile/src/features/today/TodayHealth.test.tsx`, `e2e/health.spec.ts`, `e2e/a11y-health.spec.ts`, new helper `e2e/helpers/health.ts` (`routeHealth`: page.route for both health calls beside `routeToday`), and the two health names added to `TodayChecks.test.tsx`'s exact list of Today requests.
+- State: red before code (modules missing); the builder's commit 5239fc2 then built PR-A against them. The exact red output of that session was not recorded here.
+- Assumptions: the "Choices" listed at the top of each test file (e.g. `no_data` reads "not enough", a fall reads "Down 8 since 30 Nov.").
+- Next: builder, steps 1–2.
+
+#### tester · review defects, failing tests (PR-A) · 2026-12-25
+- Read: the review findings (via the orchestrator), `useHealth.ts`, `TodayScreen.tsx`, `useTodayHeader.ts`, `health.ts`, `healthText.ts`, `HealthSection.tsx`, `copy.ts`, `r1-health.yaml`, `health.lock.json`, the e2e helpers and every spec that stubs `today_header`.
+- Produced (commit: see `git log`, `test: 05b review defects (red)`):
+  - `packages/shared/src/health.test.ts`: any row (vital, rated or not, or score) whose `method_version` is not 1 → null (8 cases); the band must follow from the vitals shown (healthy ≥ 75 with no Act now, fair ≥ 50, else needs attention), every other band → mismatch (16 cases, incl. H,H,H,Act now = 80 'healthy'); 8 "accepted band" cases are green guards.
+  - New `tests/scripts/health-method.test.ts`: `HEALTH_METHOD` exported from `health.ts` equals the yaml (version = latest in `health.lock.json`, points, bands, margin / debtor-days / stock-days Watch limits, no other keys); the copy's points rule and the "1.5 times" sentence equal the yaml (these two are green guards).
+  - `TodayHealth.test.tsx`: header polls failing → section there at 9 min 59 s, gone at 10 min after the health answer was asked for; back from background with the clock moved 11 min and no timer fired → no section (9 min control stays green); fresh → being_checked → fresh: old ratings not drawn while the new load is pending or after it fails (a good answer brings it back: green guard); header role `sales_staff` → no health call, across a poll.
+  - `HealthSection.test.tsx`: cash 53,65,000 vs due 53,69,641 (both "₹53.7L") → the sentence uses the exact forms for both, in `whyText` and on the tile; different short forms stay short (green guard).
+  - e2e: `routeToday` now also answers `health_vitals` / `health_score` with `[]` (`routeNoHealth`, registered first, so `routeHealth` still wins); `today-freshness.spec.ts` and `a11y-freshness.spec.ts` (their own fresh/stale header stubs) call it. No assertion changed.
+- State: red run (one jest run of the 5 affected files): 37 failed, 179 passed. Reasons: `toHealth` returns a Health for version ≠ 1 rows and accepts any listed band; `HEALTH_METHOD` is undefined; the section stays at 10 min / after waking (no expiry without a new load); `useHealth` keeps the earlier answer for the same business across a null business; sales staff are asked (1 `health_vitals` call); `whyText` gives "₹53.7L … ₹53.7L". Lint and both typechecks clean. No Playwright or Docker run.
+- Assumptions: "10 minutes" counts from when the last good health answer was asked for (as the existing hook test does); a wake-up older than 10 min is judged at the AppState `active` event even though no timer fired; `method_version` must be the number 1 (the string "1" also hides).
+- Open issues: (1) no cheap unit test for `aria-expanded` on "How this is worked out": React Native's `View` folds `aria-expanded` into `accessibilityState`, so the host props in Jest never show it; `e2e/health.spec.ts:44` is the proof. (2) `withOne('watch')` in `health.test.ts` (and health-codes' fixed `band: 'fair'`) send a band that becomes a mismatch under the new rule; those tests only read `why` and still pass, so left as they are. (3) The earlier sales-staff test ("sales staff get no rows → the empty box") does not assert the calls, so it stays true and unchanged.
+- Next: builder: fix `toHealth` (version, band), export `HEALTH_METHOD` and use it, `useHealth`/`TodayScreen` expiry and same-business reset and sales staff, the exact-rupee case, `aria-expanded`; then the full Jest suite and `npm run test:e2e`.
+
+#### builder · steps 1–2, Today health section (PR-A) · 2026-12-25
+- Read: CLAUDE.md, spec-05b, plan-05b, the tester's tests (47d8028), Today's and 07's dashboard code.
+- Produced: commit 5239fc2 (`build: 05b Today health section`): `packages/shared/src/health.ts` (+ `index.ts` exports), `apps/mobile/src/features/health/{HealthSection,VitalTile,PointsTable}.tsx`, `useHealth.ts`, `healthText.ts`, the `health` block in `copy.ts`, the section in `TodayScreen.tsx`. (Entry written afterwards, in the review-fix session; that session left no log.)
+- State: the step 1–2 Jest tests passed at that commit; the review then found the defects the tester turned into failing tests (3de67f6).
+- Assumptions: none recorded.
+- Next: reviewer (done), tester (review defects).
+
+#### builder · review fixes, steps 1–2 (PR-A) · 2026-12-25
+- Read: CLAUDE.md, plan-05b, the tester's last entry and its tests (3de67f6), `health.ts`, `useHealth.ts`, `TodayScreen.tsx`, `DashboardScreen.tsx`, `healthText.ts`, `HealthSection.tsx`, `PointsTable.tsx`, `r1-health.yaml`.
+- Produced: commit after this entry (`build: 05b review fixes`, see `git log`): `HEALTH_METHOD` exported and used (incl. `PointsTable`), version ≠ 1 → null, band rule → mismatch; `useHealth` expiry by timer and on AppState `active`, forget on null business, listeners and timers cleaned up, race guard kept; no health calls for `sales_staff`; exact rupees in `short_of_bills` when the short forms match; `aria-expanded` on "How this is worked out".
+- State: `npx jest packages/shared/src/health.test.ts tests/scripts/health-method.test.ts tests/scripts/health-codes.test.ts apps/mobile/src/features/health apps/mobile/src/features/today` → 12 suites, 634 passed (the 37 red cases green). `npm run typecheck` clean; eslint on the changed files clean. Not run: full Jest suite, `test:db`, `test:e2e` (incl. `e2e/health.spec.ts:44` for `aria-expanded`), `build`.
+- Assumptions: an answer of "nothing to show" (`toHealth` null) has no expiry to run; a failed load leaves the shown answer to its own expiry.
+- Open issues: `aria-expanded` is proven only by `e2e/health.spec.ts:44` (orchestrator to run).
+- Next: step 3: full suite, `npm run test:e2e`, reviewer, PR-A.
+
+#### reviewer · step 3 · 2026-12-25
+- Read: diff against main, spec-05b.md, plan-05b.md, REVIEW.md, r1-health.yaml, 20261225000600_health_rules.sql
+- Produced: 5 findings to fix (4 Important, 1 near-Important), 4 nits; all fixed except N1
+- State: done
+- Assumptions / open issues: N1 not fixed: a share of 50.4% reads "50%" and can rate Act now ("more than 50%"); the tile's sentence does not state the limit
+- Next: verifier
+
+#### verifier (run by the orchestrator) · step 3 · 2026-12-25
+- Read: the branch after the review fixes, merged with main
+- Produced: lint 0, typecheck 0, Jest 73 suites / 2,542 tests passed, build exit 0; 59 browser tests (health, checks, freshness) passed on the web build with stubbed answers and a made-up session, because this machine has no Docker
+- State: PASS locally; the real local stack runs first in CI
+- Next: orchestrator: PR, merge when green
