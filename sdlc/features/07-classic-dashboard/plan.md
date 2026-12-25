@@ -1,0 +1,49 @@
+# Plan: Classic dashboard (07)
+Spec: ./spec.md · Status: approved (Raja, 2026-12-25, project chat: "please approve all your default recommendations", "don't wait for me") · Branch: `claude/project-thread-k8x4ew` for every PR, restarted from main after each merge
+
+| Part | Needs | Can start |
+|---|---|---|
+| PR-A rupee format and screen logic | nothing | now |
+| PR-B database function | 05a's database part merged; schema lock (agreed with step 6: 07 goes before 06) | after 05a |
+| PR-C screen | 4b's PR 38 and PR-B merged | build after PR 38, merge after PR-B |
+
+## Files that change
+**T** = tester-owned; the builder never edits these.
+- **PR-A:** new `packages/shared/src/{formatRupees,dashboard}.ts`; `packages/shared/src/index.ts`. **T** `formatRupees.test.ts`, `dashboard.test.ts` beside them; `tests/scripts/dashboard-codes.test.ts`.
+- **PR-B:** migration M1 and rollback; `packages/shared/src/database.types.ts` (generated); `architecture.md` (one line, with the lock). **T** `supabase/tests/10_dashboard_test.sql`, `10_dashboard_perf_test.sql`.
+- **PR-C:** new `apps/mobile/app/(app)/dashboard.tsx`, `apps/mobile/src/features/dashboard/{DashboardScreen,FigureTile,MonthBars,AmountTable}.tsx`, `useDashboard.ts`; changed `copy.ts`, `navigation/menuItems.ts`. **T** tests beside them, `e2e/dashboard.spec.ts`, `e2e/a11y-dashboard.spec.ts`, and one added menu name in `e2e/a11y.spec.ts`.
+
+## Migrations
+M1 `_classic_dashboard.sql`: verbatim copy of `design/m1-classic_dashboard.sql`, numbered above the highest on main; rollback `design/m1-classic_dashboard.down.sql`.
+
+## Interfaces (fixed)
+- `formatRupees(value: number)` → `{ short, exact }`. `short` as in AC-8; `exact` = whole rupees with Indian commas. Throws on a value that is not finite.
+- `toDashboard(rows)` → `{ asOfDate, figures: Record<code, Figure>, months, ageing, hiddenReason }`. `Figure` = `{ status: 'ok', value, comparison } | { status: 'hidden', text }`. `hiddenReason` is set only when all 13 figures are hidden with the same text. No rows → `null`. A missing or repeated code, or an `ok` row without a number, is hidden as "Not available right now", never 0.
+- `comparisonText(value, previous, basis, unit)` and `reasonText(status, reason)` as in the spec.
+- `useDashboard(businessId)` → `{ state: 'loading' | 'ready' | 'none' | 'error', dashboard, retry }`; timing constants from `useTodayHeader`.
+
+## Steps
+Per step: the tester commits failing tests; the builder makes them pass; the verifier runs the proof. While fixing, only failed checks are re-run. All 6 commands run once on each PR's last code commit.
+- [ ] 1. `formatRupees` (AC-8). Proof: its tests, including every rounding edge.
+- [ ] 2. `toDashboard`, texts (AC-5, 9, 10). Proof: its tests; every reason in the migrations has a text. **Review, open PR-A.**
+- [ ] 3. M1 (AC-1 to 6). Proof: `10_dashboard_test`; rollback and re-apply give the same schema.
+- [ ] 4. Speed (AC-7), generated types. **Review, open PR-B.** After merge: compare with `business_metrics` for Nexa on dev; pass the lock to step 6 with the migration number.
+- [ ] 5. Screen, menu entry, states (AC-11, 12).
+- [ ] 6. Browser and accessibility (AC-13, 14). **Review, open PR-C.** Then a regression run on dev, screenshots and one phone check.
+
+## Risks
+- **05a changes the method's field names.** AC-4's tests fail, and the split hides rather than showing a wrong figure.
+- **Rollback:** the app by an update; M1 by its rollback file. Nothing else reads the function.
+
+## Proof of done
+All 14 ACs map to tests in the spec and are green; one green regression run on dev after PR-C.
+
+## Deviations from plan
+(none yet)
+
+## Session log
+#### planner, architect, designer, tester · spec and plan · 2026-12-25
+- Read: step 4's merged migrations and tests, 05a's M1, 4b's PR 38.
+- Agreed: step 6 owns tasks, All tasks and All insights; 4b owns the shared page parts; 07 takes the schema lock after 05a, before 06.
+- On a scratch database, `refresh_link` ran over 100 s with just-in-time compilation on and seconds with it off. To raise with step 4; CI and dev are not affected as far as seen. [Uncertain]
+- Next: step 1.
