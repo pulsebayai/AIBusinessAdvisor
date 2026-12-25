@@ -7,6 +7,7 @@ import {
   type ConsentTextRow,
   type DataConnection,
   type DataConnectionRow,
+  type Database,
   type TodayChecksRow,
   type TodayHeaderRow,
 } from '@aiba/shared';
@@ -16,8 +17,17 @@ import { supabase } from '../../lib/supabase';
 import type { DataProblem } from './problems';
 import type { ConnectionChecks, ConnectionGate, ConnectionMetric } from './rows';
 
-type RpcAnswer = { data: unknown; error: { code?: string } | null };
-type Rpc = { rpc(name: string, args?: Record<string, unknown>): PromiseLike<RpcAnswer> };
+type Functions = Database['metrics']['Functions'];
+type Name =
+  | 'today_header'
+  | 'today_checks'
+  | 'data_connection'
+  | 'business_metrics'
+  | 'data_checks'
+  | 'data_problems'
+  | 'consent_text'
+  | 'give_consent'
+  | 'withdraw_consent';
 
 /** Carries only the server's error code: a message could name something. */
 export class RpcError extends Error {
@@ -26,16 +36,16 @@ export class RpcError extends Error {
   }
 }
 
-async function call(name: string, args?: Record<string, unknown>): Promise<unknown> {
-  const client = supabase as unknown as Rpc;
+async function call<N extends Name>(name: N, args?: Functions[N]['Args']): Promise<unknown> {
   const { data, error } = await withTimeout(
-    Promise.resolve(args ? client.rpc(name, args) : client.rpc(name)),
+    Promise.resolve(args ? supabase.rpc(name, args) : supabase.rpc(name)),
   );
   if (error) throw new RpcError(error.code);
   return data;
 }
 
-async function rows<T>(name: string, args?: Record<string, unknown>): Promise<T[]> {
+/** `T` = the hand-written row: the generator cannot express nullability. */
+async function rows<T>(name: Name, args?: Functions[Name]['Args']): Promise<T[]> {
   const data = await call(name, args);
   if (!Array.isArray(data)) throw new RpcError(undefined);
   return data as T[];

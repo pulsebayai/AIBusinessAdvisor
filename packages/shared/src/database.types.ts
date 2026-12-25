@@ -211,6 +211,11 @@ isOneToOne: false
               "as_of_date": string,"comparison_basis": string,"comparison_value": number,"item": string,"part": string,"reason": string,"source_as_of": string,"status": string,"value": number
             }[]
                            },
+"consent_text":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "body": Json,"reviewed": boolean,"version": string
+            }[]
+                           },
 "current_run":
 { Args: { "p_business_id": string }; Returns: {
               "as_of_date": string,"is_current": boolean,"run_id": number
@@ -221,10 +226,23 @@ isOneToOne: false
               "as_of_date": string,"gate": string,"is_current": boolean,"measures": Json,"reason": string,"state": string
             }[]
                            },
+"data_connection":
+{ Args: { "p_business_id": string }; Returns: {
+              "agreed_at": string,"business_id": string,"can_give": boolean,"can_manage": boolean,"consent_state": string,"deleted_at": string,"last_tally_sync": string,"linked": boolean,"withdrawn_at": string
+            }[]
+                           },
+"data_problems":
+{ Args: { "p_business_id": string }; Returns: {
+              "affected": number,"problem": string,"subject_name": string,"total": number
+            }[]
+                           },
 "data_status":
 { Args: { "p_business_id"?: string }; Returns: {
               "area": string,"as_of": string,"business_id": string,"reason": string,"status": string
             }[]
+                           },
+"give_consent":
+{ Args: { "p_business_id": string,"p_version": string }; Returns: string
                            },
 "health_ranges":
 { Args: { "p_business_id": string }; Returns: {
@@ -282,6 +300,9 @@ isOneToOne: false
 { Args: { "p_business_id": string }; Returns: {
               "as_of_date": string,"certification": string,"comparison_basis": string,"figures": Json,"method_version": number,"points": number,"rating": Database["metrics"]['Enums']["health_rating"],"reason": string,"source_as_of": string,"status": string,"test": string,"vital": Database["metrics"]['Enums']["health_vital"]
             }[]
+                           },
+"withdraw_consent":
+{ Args: { "p_business_id": string }; Returns: string
                            }
           }
           Enums: {
