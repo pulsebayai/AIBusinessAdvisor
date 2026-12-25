@@ -1,5 +1,5 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-25 · Architecture lock: 06a · Schema lock: 06a
+Updated: 2026-12-25 · Architecture lock: 05b · Schema lock: 05b
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -13,7 +13,7 @@ Updated: 2026-12-25 · Architecture lock: 06a · Schema lock: 06a
 | 04a | metrics-and-gates | Certified metric definitions (Ossie YAML), 35 metrics recalculated within about a minute of new data, data gates G1–G4, the 15 Dec audit fixes; no screen | Trust | 03a, 03b | metrics.*, metrics job | yes | — | R1 | shipped (PRs #26, #33, #34, 2026-12-25; figures show only for the sample company until an accountant certifies the definitions) |
 | 04b | data-connection | Data connection screen: per-area checks, gate results and how to fix them in Tally; consent screen | Trust | 04a | Data & team screen, consent | yes | — | R1 | in-progress (merged and live on dev, PRs #38, #52; open: regression run on dev, TalkBack check, contact address, lawyer's review of the wording, fresh emailed code before consent) |
 | 05a | health-score | Rating rules for cash, margin, collections and stock; score, daily record, electronics sector ranges; no screen | Health credibility | 04a | metrics.health_*, benchmark_range, health job | yes | — | R1 | shipped (PRs #36, #43, 2026-12-25; green dev regression run 51760622286; only the sample company is rated until an accountant certifies the rules) |
-| 05b | health-score | Today section, drill-down with own history and sector range, "feels right?" feedback, business type question | Health credibility | 05a | Today, drill-down screen, feedback | no | — | R1 | in-progress (Today section merged and on dev, PR #54; next: small migration when the schema lock arrives after 03c and 06a, then the vital page) |
+| 05b | health-score | Today section, drill-down with own history and sector range, "feels right?" feedback, business type question | Health credibility | 05a | Today, drill-down screen, feedback | no | — | R1 | in-progress (Today section merged and on dev, PR #54; vital page, feedback and business type with their migration in PR #61; open: one green dev regression, TalkBack check) |
 | 06a | action-rules | Card rules ADV-01, 07, 08, 09 and supplier bills, weekly plan, due days, "Why?", Tally entries, done and dismiss; no screen | Habit, Trust | 05a | metrics.action*, job | yes | — | R1 | in-progress |
 | 06b | action-screens | Today cards, day strip, "Why?", entries, done and dismiss with a reason, fix link on each vital | Habit, Trust | 06a, 05b | Today | no | — | R1 | planned |
 | 06c | insights-and-tasks | All insights (watch items, good news) and All tasks | Habit | 06a, 04b | All insights, All tasks | yes | — | R1 | planned |
