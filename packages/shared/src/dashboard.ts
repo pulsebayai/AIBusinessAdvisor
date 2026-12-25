@@ -167,11 +167,8 @@ export function toDashboard(rows: DashboardRow[]): Dashboard | null {
 }
 
 const BASIS: Record<ComparisonBasis, { on: string; amount: string }> = {
-  last_year: { on: 'the same date last year', amount: 'Same date last year' },
-  prev_3m: {
-    on: 'the average of the last 3 months at this point',
-    amount: 'Average of the last 3 months at this point',
-  },
+  last_year: { on: 'same date last year', amount: 'Same date last year' },
+  prev_3m: { on: '3-month average', amount: '3-month average' },
 };
 
 /** The change in words. A percentage only where it means something; otherwise the earlier amount. */
@@ -186,13 +183,26 @@ export function comparisonText(
   let size: string;
   if (unit === 'percent') {
     size = Math.abs(change).toFixed(1);
-    if (size === '0.0') return `No change on ${on}`;
+    if (size === '0.0') return `No change vs ${on}`;
     size += ' points';
   } else {
     const percent = comparison.value > 0 ? Math.round((Math.abs(change) / comparison.value) * 100) : Infinity;
     if (percent > 999) return `${amount}: ${formatRupees(comparison.value).short}`;
-    if (percent === 0) return `No change on ${on}`;
+    if (percent === 0) return `No change vs ${on}`;
     size = `${percent}%`;
   }
-  return `${change > 0 ? 'Up' : 'Down'} ${size} on ${on}`;
+  return `${change > 0 ? 'Up' : 'Down'} ${size} vs ${on}`;
+}
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** A calendar date (YYYY-MM-DD) in words; it has no time zone, so it is never parsed as an instant. */
+export function formatFigureDate(date: string): { day: string; month: string } | null {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date) ?? [];
+  const index = Number(month) - 1;
+  if (!MONTH_NAMES[index]) return null;
+  return { day: `${Number(day)} ${MONTHS[index]} ${year}`, month: MONTH_NAMES[index] };
 }

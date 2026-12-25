@@ -45,7 +45,11 @@ export function dbUrlRef(url: string): string | null {
 
 export type HostedEnv = { ref: string; url: string; dbUrl: string; accessToken: string };
 
-/** Throws (names only, never values) unless every needed variable is set and points at dev. */
+/**
+ * Throws (names only, never values) unless every needed variable is set and points at dev.
+ * 01c AC-11: with `E2E_TARGET=staging` the project is instead `SUPABASE_REF`, which must be a ref and not a dev
+ * ref (same rule as the staging purge, AC-10); URL and DB URL must name that same ref. Other targets: dev only.
+ */
 export function hostedEnv(needs: readonly (keyof HostedEnv)[], env: NodeJS.ProcessEnv = process.env): HostedEnv {
   const names: Record<keyof HostedEnv, string> = {
     ref: 'SUPABASE_REF',
@@ -57,7 +61,15 @@ export function hostedEnv(needs: readonly (keyof HostedEnv)[], env: NodeJS.Proce
   const missing = [...all].filter((k) => !env[names[k]]).map((k) => names[k]);
   if (missing.length) throw new Error(`hosted tests: missing ${missing.join(', ')}`);
   const ref = env.SUPABASE_REF as string;
-  if (!devRefs().includes(ref)) throw new Error('hosted tests: SUPABASE_REF is not the dev ref in refs.json');
+  const staging = (env.E2E_TARGET ?? '').trim() === 'staging';
+  const project = staging ? 'staging' : 'dev';
+  if (staging) {
+    if (!/^[a-z]{20}$/.test(ref) || devRefs().includes(ref)) {
+      throw new Error('hosted tests: on staging, SUPABASE_REF must be a project ref that is not the dev ref');
+    }
+  } else if (!devRefs().includes(ref)) {
+    throw new Error('hosted tests: SUPABASE_REF is not the dev ref in refs.json');
+  }
   if (all.has('url')) {
     let host = '';
     try {
@@ -65,10 +77,10 @@ export function hostedEnv(needs: readonly (keyof HostedEnv)[], env: NodeJS.Proce
     } catch {
       /* reported below */
     }
-    if (host !== `${ref}.supabase.co`) throw new Error('hosted tests: SUPABASE_URL is not the dev project');
+    if (host !== `${ref}.supabase.co`) throw new Error(`hosted tests: SUPABASE_URL is not the ${project} project`);
   }
   if (all.has('dbUrl') && dbUrlRef(env.SUPABASE_DB_URL as string) !== ref) {
-    throw new Error('hosted tests: SUPABASE_DB_URL is not the dev project');
+    throw new Error(`hosted tests: SUPABASE_DB_URL is not the ${project} project`);
   }
   return {
     ref,

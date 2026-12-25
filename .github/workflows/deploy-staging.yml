@@ -1,0 +1,107 @@
+# Staging deploy (01c AC-13; spec D1). Manual only: Raja dispatches it from main (the `staging` GitHub
+# Environment allows deployment branch main only). preflight → migrate (apply migrations to staging) → drift.
+# No inputs; the target is always staging. Every job that uses the DB URL proves it first: db-guard.mjs (the
+# URL's ref = SUPABASE_REF and is not a dev ref, password masked), then staging-marker.mjs (the database carries
+# the staging marker, scripts/admin/mark-staging.sql). A wrong SUPABASE_DB_URL (e.g. production, unmarked) stops
+# here, before any write. App builds for staging come in PR 2 (plan step 6). Same Supabase CLI pin as deploy-dev.
+# A9: no job-level `if:` reads vars/secrets/env.
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+
+# Shared with regression.yml on staging: a migration never interleaves with a test run.
+concurrency:
+  group: hosted-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  # db-guard.mjs (also inside check-drift.sh) and staging-marker.mjs read it: staging rules, marker required.
+  E2E_TARGET: staging
+
+jobs:
+  preflight:
+    name: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Preflight (target staging, mode deploy)
+        env:
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/preflight.mjs --target staging --mode deploy
+
+  migrate:
+    name: migrate
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # A8 R1 / 01c AC-8: prove the DB URL is the staging project (= SUPABASE_REF, not a dev ref) and mask its
+      # password, before any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      # 01c D1/AC-9: refuse an unmarked database (for example production) before any write.
+      - name: Staging marker (01c)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/staging-marker.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Migration list, then apply migrations
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          supabase migration list --remote="$SUPABASE_DB_URL" --output-format json
+          supabase db push --remote="$SUPABASE_DB_URL" --skip-vault --yes
+
+  drift:
+    name: drift
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # A8 R1 / 01c AC-8: prove the DB URL is the staging project and mask its password, before any step that uses it.
+      - name: DB target guard (A8)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: node scripts/hosted/db-guard.mjs
+      - name: Staging marker (01c)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/hosted/staging-marker.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      # check-drift.sh runs db-guard.mjs again itself; E2E_TARGET (workflow env) reaches it.
+      - name: Drift check (AC-14)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ vars.SUPABASE_REF }}
+        run: scripts/hosted/check-drift.sh

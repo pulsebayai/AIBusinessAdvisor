@@ -168,3 +168,59 @@ describe('db-guard CLI (env only, refs.json dev)', () => {
     expect(r.out).toContain('SUPABASE_REF');
   });
 });
+
+/**
+ * 01c AC-8: with `E2E_TARGET=staging` the guard accepts a hosted URL whose ref equals `SUPABASE_REF` and is not a
+ * dev ref (same masks, same one-line refusals); it refuses a dev ref. Any other `E2E_TARGET` behaves as before.
+ */
+describe('01c AC-8: E2E_TARGET=staging', () => {
+  const staging = (env: Record<string, string>) => ({ ...env, E2E_TARGET: 'staging' });
+
+  test.each([
+    ['pooler', pooler(OTHER)],
+    ['direct', direct(OTHER)],
+  ])('%s URL of SUPABASE_REF (not a dev ref) in Actions → mask then ok', (_n, url) => {
+    const r = guard(inActions(staging({ SUPABASE_REF: OTHER, SUPABASE_DB_URL: url })));
+    expect(r).toEqual({ code: 0, lines: [`::add-mask::${PW}`, 'db-guard: ok'] });
+  });
+
+  test('percent-encoded password → decoded then raw mask, as for dev', () => {
+    const r = guard(inActions(staging({ SUPABASE_REF: OTHER, SUPABASE_DB_URL: pooler(OTHER, PW_RAW) })));
+    expect(r).toEqual({ code: 0, lines: [`::add-mask::${PW_DECODED}`, `::add-mask::${PW_RAW}`, 'db-guard: ok'] });
+  });
+
+  test.each([
+    ['the dev ref', DEV, pooler(DEV)],
+    ['URL ref differs from SUPABASE_REF', OTHER, pooler(FOREIGN)],
+    ['SUPABASE_REF is dev, URL is another ref', DEV, pooler(OTHER)],
+    ['a local URL in Actions', OTHER, LOCAL],
+    ['two @ in the authority', OTHER, `postgresql://postgres:${PW}@localhost:1@db.${OTHER}.supabase.co/postgres`],
+  ])('%s → refused, one line, no values', (_n, ref, url) => {
+    expectRefusal(guard(inActions(staging({ SUPABASE_REF: ref, SUPABASE_DB_URL: url }))), url);
+  });
+
+  test.each([[undefined], ['dev'], ['prod'], ['local'], ['production']])(
+    'E2E_TARGET=%s: a non-dev ref is still refused (unchanged)',
+    (t) => {
+      const env: Record<string, string> = { SUPABASE_REF: OTHER, SUPABASE_DB_URL: pooler(OTHER) };
+      if (t !== undefined) env.E2E_TARGET = t;
+      expectRefusal(guard(inActions(env)), pooler(OTHER));
+    },
+  );
+
+  test.each([['dev'], ['prod'], ['local']])('E2E_TARGET=%s: the dev URL is still allowed (unchanged)', (t) => {
+    const r = guard(inActions({ SUPABASE_REF: DEV, SUPABASE_DB_URL: pooler(DEV), E2E_TARGET: t }));
+    expect(r).toEqual({ code: 0, lines: [`::add-mask::${PW}`, 'db-guard: ok'] });
+  });
+
+  test('CLI: staging URL of SUPABASE_REF in Actions → exit 0, mask then ok', () => {
+    const res = spawnSync(process.execPath, [script], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: { PATH: process.env.PATH ?? '', GITHUB_ACTIONS: 'true', E2E_TARGET: 'staging', SUPABASE_REF: OTHER, SUPABASE_DB_URL: pooler(OTHER) },
+    });
+    expect(res.status).toBe(0);
+    expect(`${res.stdout}${res.stderr}`.trim().split('\n')).toEqual([`::add-mask::${PW}`, 'db-guard: ok']);
+  });
+});

@@ -20,16 +20,17 @@ M1 `_classic_dashboard.sql`: verbatim copy of `design/m1-classic_dashboard.sql`,
 - `formatRupees(value: number)` → `{ short, exact }`. `short` as in AC-8; `exact` = whole rupees with Indian commas. Throws on a value that is not finite.
 - `toDashboard(rows)` → `{ asOfDate, figures: Record<code, Figure>, months, ageing, hiddenReason }`. `Figure` = `{ status: 'ok', value, comparison } | { status: 'hidden', text }`. `hiddenReason` is set only when all 13 figures are hidden with the same text. No rows → `null`. A missing or repeated code, or an `ok` row without a number, is hidden as "Not available right now", never 0.
 - `comparisonText(value, comparison, unit)` and `reasonText(status, reason)` as in the spec.
-- `useDashboard(businessId)` → `{ state: 'loading' | 'ready' | 'none' | 'error', dashboard, retry }`; timing constants from `useTodayHeader`.
+- `useDashboard(businessId, refreshKey)` → `{ state: 'loading' | 'ready' | 'none' | 'error', dashboard, retry }`. It loads again when `refreshKey` (Today's `lastSuccessAt`) changes; 'none' = no rows.
+- `formatFigureDate('2026-12-24')` → `{ day: '24 Dec 2026', month: 'December' }`.
 
 ## Steps
 Per step: the tester commits failing tests; the builder makes them pass; the verifier runs the proof. While fixing, only failed checks are re-run. All 6 commands run once on each PR's last code commit.
 - [x] 1. `formatRupees` (AC-8). Proof: its tests, including every rounding edge.
 - [x] 2. `toDashboard`, texts (AC-5, 9, 10). Proof: its tests; every reason in the migrations has a text. **Review, open PR-A.**
-- [ ] 3. M1 (AC-1 to 6). Proof: `10_dashboard_test`; rollback and re-apply give the same schema.
-- [ ] 4. Speed (AC-7), generated types. **Review, open PR-B.** After merge: compare with `business_metrics` for Nexa on dev; pass the lock to step 6 with the migration number.
-- [ ] 5. Screen, menu entry, states (AC-11, 12).
-- [ ] 6. Browser and accessibility (AC-13, 14). **Review, open PR-C.** Then a regression run on dev, screenshots and one phone check.
+- [x] 3. M1 (AC-1 to 6). Proof: `10_dashboard_test`; rollback and re-apply give the same schema.
+- [x] 4. Speed (AC-7), generated types. **Review, open PR-B.** After merge: compare with `business_metrics` for Nexa on dev; pass the lock to step 6 with the migration number.
+- [x] 5. Screen, menu entry, states (AC-11, 12).
+- [x] 6. Browser and accessibility (AC-13, 14), on sample answers until PR-B merges. **Review, open PR-C.** Then a regression run on dev, screenshots and one phone check.
 
 ## Risks
 - **05a changes the method's field names.** AC-4's tests fail, and the split hides rather than showing a wrong figure.
@@ -41,6 +42,8 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 ## Deviations from plan
 - **Wording (step 2):** "No change on …" instead of "Same as …", which read badly with "the same date last year". The spec is updated.
 - **Review of PR-A (2026-12-25): no Important finding.** Fixed: a repeated or later month is dropped; ageing groups that do not add up to their total are not shown; the code test reads the gates from the definitions; the SQL always returns 13 figures. For PR-B: `10_dashboard_test` also compares the split's reason with the health score's cash reason, and the code test reads the function from the migrations.
+- **One pull request for PR-B and PR-C (2026-12-25).** The screen was finished and reviewed while the database part waited for its slot; the deploy applies migrations before the app, so the order holds and the suite runs once.
+- **architecture.md:** the line about `classic_dashboard` goes in with 4b's change, which holds the architecture lock.
 
 ## Session log
 #### planner, architect, designer, tester · spec and plan · 2026-12-25
@@ -54,3 +57,20 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 - One fix to the new code test before it had ever passed: its pattern stopped at the first line of the figure list.
 - Wording: "No change on …" replaces "Same as …", which read badly with "the same date last year".
 - Next: review, PR-A.
+
+#### tester, builder · steps 5-6, tests for 3-4 · 2026-12-25
+- Produced: the screen, its menu entry, component, browser and accessibility tests; `10_dashboard_test` (23) and `10_dashboard_perf_test` (4). PR-A merged as #39.
+- State: the screen's tests pass on the web build. The database tests pass on a scratch Postgres 16 with a stand-in for pgTAP, and 22 of the 23 fail there without the function (the other is setup). p95 7.4 ms. pgTAP itself runs only in CI. [Certain]
+- Open: compare the split's reason with the health score's cash reason, once 05a's calculation is merged.
+- Next: M1 as soon as 05a's database part is merged and the schema lock is free.
+
+#### reviewer, tester, builder · screen and database tests · 2026-12-25
+- One Important finding, fixed: `10_dashboard_test` would have failed on days 1 to 9 of a month (no sale yet, so no margin). One sale now falls on the test's day; run with the clock set to seven dates, including 1 January, 1, 31 March and 29 February. [Certain]
+- Nits fixed: kept figures end exactly 10 minutes after the last good answer; an owner or accountant who gets no rows goes to Today; a negative margin uses "−"; screen readers hear the loading and whole-screen messages; no current health-score limits is tested.
+- Next: M1, after 05a's database part.
+- Checked against 05a's open PR 43 on a scratch database: M1 applies after its two migrations as `20261225000800`, all 24 + 4 tests pass, p95 8.6 ms, and the split's reason equals the health score's cash reason. [Certain; pgTAP itself runs in CI]
+- Schema lock order (coordinator, 2026-12-25): 05a, 07, 04b, 06a; 03c takes the next free slot when ready.
+
+#### orchestrator · live on dev, wording after the first look · 2026-12-25
+- PR 47 merged and deployed. On dev, all 13 figures equal `metric_answer` for the sample company and both ageing sums are exact. [Certain] Raja opened the screen.
+- Wording: gross profit now says it uses the cost of the goods sold, because sales less purchases (₹10.8L) looks like a contradiction beside ₹3.8L; the 3-month average note says "figures up to the same day".

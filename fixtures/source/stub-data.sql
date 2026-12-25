@@ -66,7 +66,9 @@ insert into public.company_members (id, company_id, email, role, status, member_
 on conflict (id) do nothing;
 
 create table if not exists stub_admin.reader_script (
-  name text primary key check (name in ('tally-reader.sql', 'tally-reader.down.sql')),
+  -- 01c: also the production reader scripts and the release admin scripts (08_release_scripts_test)
+  name text primary key check (name in ('tally-reader.sql', 'tally-reader.down.sql', 'tally-reader-prod.sql',
+                                        'tally-reader-prod.down.sql', 'link-business.sql', 'mark-staging.sql', 'project-kind.sql')),
   body text not null
 );
 

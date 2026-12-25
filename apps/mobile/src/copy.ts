@@ -78,6 +78,119 @@ export const copy = {
     } as Record<string, string>,
   },
 
+  /** 07 spec "Screen". */
+  dashboard: {
+    title: 'Classic dashboard',
+    menuHelper: 'Sales, balances and bills, as in your books',
+    loading: 'Loading your figures',
+    loadFailed: "We couldn't load your figures. Try again.",
+    askOwner: 'Ask the owner for these figures.',
+    figuresTo: (day: string) => `Figures to ${day}, from your Tally books.`,
+    averageNote: '3-month average: figures up to the same day in each of the last 3 months.',
+    soFar: (month: string) => `${month} so far`,
+    thisMonth: 'This month',
+    sales: 'Sales',
+    purchases: 'Purchases',
+    grossProfit: 'Gross profit',
+    grossProfitNote: 'Sales less the cost of the goods you sold, not all purchases.',
+    margin: 'Margin',
+    gstNote: 'Without GST, after returns.',
+    moneyIn: 'Money received',
+    moneyOut: 'Money paid',
+    transfersNote: 'Transfers between your own accounts are left out.',
+    balances: 'Balances',
+    cashBank: 'Cash and bank',
+    cashNote: 'What your books show, after any overdraft. Your bank may differ.',
+    receivables: 'Customers owe you',
+    payables: 'You owe suppliers',
+    monthlySales: 'Monthly sales',
+    notEnough: 'Not enough data yet',
+    unavailable: 'Not available right now',
+    customerBills: 'Customer bills by age',
+    ages: {
+      not_due: 'Not due yet',
+      d1_30: '1–30 days late',
+      d31_60: '31–60 days late',
+      d61_90: '61–90 days late',
+      d90_plus: 'Over 90 days late',
+      no_due_date: 'No due date',
+    },
+    totalBills: 'Total open bills',
+    customerNote: "Bills only. Balances not linked to a bill are in 'Customers owe you' but not here.",
+    supplierBills: 'Supplier bills due',
+    overdue: 'Overdue',
+    due7: 'Due in 7 days',
+    noDueDate: 'No due date',
+    supplierNote:
+      "Bills due later, and payments not matched to a bill, are not shown. So this does not add up to 'You owe suppliers'.",
+  },
+
+  /** 05b spec "Today section". */
+  health: {
+    eyebrow: 'Business health',
+    scoreOf: (score: number) => `${score} of 100`,
+    bands: { healthy: 'Healthy', fair: 'Fair', needs_attention: 'Needs attention' },
+    ratings: { healthy: 'Healthy', watch: 'Watch', act_now: 'Act now' },
+    vitals: { cash: 'Cash', margin: 'Margin', collections: 'Collections', stock: 'Stock' },
+    /** `names` already joined ("Cash", "Cash and Margin"). */
+    heldAtFair: (names: string, many: boolean) =>
+      `Held at Fair because ${names} ${many ? 'need' : 'needs'} action now.`,
+    and: 'and',
+    up: (points: number, date: string) => `Up ${points} since ${date}.`,
+    down: (points: number, date: string) => `Down ${points} since ${date}.`,
+    same: (date: string) => `Same as on ${date}.`,
+    noScore: 'No score yet',
+    ratedSoFar: (rated: number, needed: number) =>
+      `${rated} of 4 vitals rated so far. ${needed} are needed for a score.`,
+    mismatch: 'No score right now. Your figures changed while we loaded them.',
+    provisional: "Rules awaiting an accountant's review",
+    fromBooks: 'From your books',
+    days: (days: number) => (days === 1 ? '1 day' : `${days} days`),
+    how: 'How this is worked out',
+    tableVital: 'Vital',
+    tableRating: 'Rating',
+    tablePoints: 'Points',
+    notRated: 'Not rated',
+    leftOutCell: 'Left out',
+    total: 'Total',
+    totalPoints: (sum: number, max: number) => `${sum} of ${max} points`,
+    scaled: (sum: number, max: number, score: number) => `${sum} of ${max} points makes ${score} of 100.`,
+    rule: 'Each vital gives 25 points when Healthy, 15 at Watch and 5 at Act now. The score counts only the vitals that can be rated.',
+    leftOut: 'Vitals that cannot be rated are left out.',
+    /** Spec "Today section" table; {comparison} from `basis`. */
+    basis: { last_year: 'the same time last year', prev_3m: 'your last 3 months' },
+    noComparison: 'No earlier period to compare with yet.',
+    why: {
+      noCash: 'Your books show no money in cash and bank.',
+      shortOfBills: (cash: string, due: string) =>
+        `Your books show ${cash}. Supplier bills overdue or due in 7 days come to ${due} after unmatched payments.`,
+      closeToBills: (due: string) => `Less than 1.5 times the ${due} of supplier bills overdue or due in 7 days.`,
+      cashOk: 'More than enough for supplier bills due in 7 days.',
+      noMargin: 'You sold at or below cost over 90 days.',
+      marginDown: (points: string, on: string) => `Down ${points} points on ${on}.`,
+      marginSteady: (on: string) => `Steady on ${on}.`,
+      marginUp: (points: string, on: string) => `Up ${points} points on ${on}.`,
+      overdueShare: (percent: number) => `${percent}% of open customer bills are overdue.`,
+      debtorDaysUp: (percent: number, on: string) => `Customers take ${percent}% longer to pay than ${on}.`,
+      collectionsSame: (on: string) => `Customers pay about as fast as ${on}.`,
+      collectionsFaster: (on: string) => `Customers pay faster than ${on}.`,
+      unsoldShare: (percent: number) => `${percent}% of stock value had no sale in 90 days.`,
+      stockDaysUp: (percent: number, on: string) => `Stock lasts ${percent}% longer than ${on}.`,
+      stockSame: (on: string) => `Stock is moving about as fast as ${on}.`,
+      stockFaster: (on: string) => `Stock is moving faster than ${on}.`,
+      being_checked: 'Being checked against Tally',
+      waiting_for_tally: 'Waiting for Tally to sync again',
+      updating: 'Updating. This takes about a minute',
+      cash_only: 'Cash sales only. Left out of the score',
+      no_comparison: 'Needs more months in your books to compare',
+      supplier_due_dates: 'Too many supplier bills have no due date in Tally',
+      untracked_suppliers: 'Some supplier accounts do not track bills in Tally',
+      customer_bills: 'Too many customer bills have no due date or are not matched in Tally',
+      item_costs: 'Some stock items have no usable cost in Tally',
+      not_enough: 'Not enough data yet',
+    },
+  },
+
   noBusiness: {
     /** S8 */
     title: 'No business linked yet',
@@ -90,6 +203,170 @@ export const copy = {
 
   menu: {
     signOutHelper: "You'll need a new code to sign in again",
+    signOutEverywhereHelper: 'Use this if a phone or computer is lost. Other devices sign out within an hour',
+  },
+
+  /** 04b spec "Screens" and "Texts for each problem" (as amended by A1). */
+  connection: {
+    title: 'Data connection',
+    readOnly: 'We only read from Tally. We never change anything in it.',
+    menuHelper: 'What we read from Tally, and what to fix',
+    /** On Today, in every state: the same name keeps the keyboard order the same. */
+    checkConnection: 'Check your Tally connection',
+    lastSync: (when: string) => `Last Tally sync: ${when}`,
+    neverSynced: 'Not yet synced with Tally',
+    agreedOn: (day: string) => `You agreed on ${day}`,
+    agreedOnOther: (day: string) => `The owner agreed on ${day}`,
+    thanks: 'Thank you. The first copy usually takes a few minutes.',
+    next: 'What to do next',
+    nothingToFix: 'Nothing needs fixing.',
+    checkAgain: 'We check again after your next Tally sync.',
+    who: {
+      owner: 'You can fix this',
+      ask: 'Ask us first',
+      us: 'We are on it',
+      wait: 'Nothing to do',
+    },
+    more: (n: number) => `and ${n} more`,
+    figures: 'Your figures',
+    askOwnerDetails: (business: string) => `Ask the owner of ${business} for details.`,
+    notLinkedTitle: 'Tally is not connected yet',
+    notLinkedBody: 'We will set this up with you.',
+    giveTitle: 'Let us read your Tally data',
+    giveBody: 'Read what we copy and why, then decide.',
+    askOwnerAccess: (business: string) => `Ask the owner of ${business} to allow access.`,
+    preparing: 'We are still preparing this step. We will contact you.',
+    deletingTitle: 'Deleting our copy',
+    deletingBody: 'All figures are off. This usually takes 10 minutes, and never more than a day.',
+    deletedTitle: 'You withdrew your consent',
+    deletedBody: (day: string) => `Our copy was deleted on ${day}.`,
+    withdrawTitle: (business: string) => `Withdraw consent for ${business}?`,
+    withdrawBody: 'All figures disappear now, and we delete our copy within a day.',
+    withdrawConnector: (contact: string) =>
+      contact
+        ? `The connector’s own copy is separate. To stop it and delete that copy too, write to ${contact}.`
+        : 'The connector’s own copy is separate. To stop it and delete that copy too, contact us.',
+    loadFailed: "We couldn't load this. Try again.",
+    saveFailed: "We couldn't confirm that. Try again.",
+    textUpdated: 'The text was updated. Please read it again.',
+    buttons: {
+      read: 'Read and decide',
+      giveAgain: 'Give consent again',
+      agree: 'I agree, start copying',
+      notNow: 'Not now',
+      withdraw: 'Withdraw consent',
+      keep: 'Keep my data',
+      confirmWithdraw: 'Withdraw and delete',
+    },
+    rows: {
+      sales_purchases: 'Sales and purchases',
+      cash_bank: 'Cash and bank',
+      money_owed: 'Money owed',
+      overdue: 'Overdue money',
+      stock: 'Stock',
+      profit: 'Profit',
+      expenses: 'Expenses',
+    },
+    /** Icon and word per row state; the word carries the meaning. */
+    states: {
+      on: { icon: '✓', word: 'On', line: 'Checked against Tally.' },
+      partly: { icon: '◐', word: 'Partly on', line: 'Some of these figures are off for now.' },
+      updating: { icon: '◷', word: 'Updating', line: 'New data arrived. This takes about a minute.' },
+      checking: { icon: '◷', word: 'Being checked', line: 'We show these only once they match Tally.' },
+      waiting: {
+        icon: '○',
+        word: 'Waiting for sign-off',
+        line: 'Your data passes. Our accountant still has to sign off these figures.',
+      },
+      none: { icon: '○', word: 'No data yet', line: 'Waiting for your Tally data.' },
+      off: { icon: '○', word: 'Off', line: 'See “What to do next”.' },
+    },
+    /** Checks that do not apply to this business. */
+    notApplicable: {
+      G1_no_credit_sales:
+        'No bill-by-bill credit sales in the last 6 months, so there is nothing overdue to show.',
+      G3_no_stock_items: 'Tally has no stock items for this business.',
+      G4_no_stock_items: 'Tally has no stock items for this business.',
+      G4_no_recent_sales: 'No sales in the last 90 days.',
+    } as Record<string, string>,
+    duplicates: (n: number) =>
+      n === 1 ? '1 group of entries looks like duplicates.' : `${n} groups of entries look like duplicates.`,
+    problems: {
+      noCreditPeriod: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some customers have no credit period'
+            : n === 1
+              ? '1 customer has no credit period'
+              : `${n} customers have no credit period`,
+        body: 'Without one we cannot tell when their bills are due, so overdue figures are off.',
+        step: 'In Tally, open the customer’s ledger, set Default Credit Period (for example 30 Days) and save. Their older bills without a due date will get one too, so overdue money can rise.',
+      },
+      noBillTracking: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some customers are not tracked bill by bill'
+            : n === 1
+              ? '1 customer is not tracked bill by bill'
+              : `${n} customers are not tracked bill by bill`,
+        body: 'They owe a large part of your money, so overdue figures would be incomplete.',
+        step: 'Ask us before you change this in Tally.',
+      },
+      negativeStock: {
+        title: (n: number | null) =>
+          n === null
+            ? 'Some items show less than zero stock'
+            : n === 1
+              ? '1 item shows less than zero stock'
+              : `${n} items show less than zero stock`,
+        body: 'Usually a purchase was entered late or not at all.',
+        step: 'Check these items in Tally for missing purchase entries.',
+      },
+      costCoverage: {
+        title: (pct: number | null) =>
+          pct === null
+            ? 'Many of your sales are for items without a known cost'
+            : `Only ${pct}% of your sales are for items with a known cost`,
+        body: 'Without the cost we cannot work out your profit.',
+        step: 'In Tally, enter the purchase, or the opening value, for items that have none.',
+      },
+      openingBills: {
+        title: 'Some customers or suppliers had unpaid bills when your books began',
+        body: 'We cannot read those bills yet, so bill figures are off.',
+        step: 'We are working on it. Nothing for you to do.',
+      },
+      stockMethod: {
+        title: 'Some items use units or a costing method we do not support yet',
+        body: 'Stock and profit figures are off until we do.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      areas: {
+        title: 'We could not confirm some figures against Tally yet',
+        body: (areas: string) => `${areas}. We show them only once they match.`,
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      tooOld: {
+        title: (when: string) => `Tally last synced ${when}`,
+        titleUnknown: 'Tally has not synced for more than 48 hours',
+        body: 'We hide figures older than 48 hours.',
+        step: 'Open Tally on the computer that has the connector, and check its internet connection.',
+      },
+      copyFailed: {
+        title: 'We could not copy your data safely',
+        body: 'Your figures are hidden until the copy is right again.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+      onItsWay: {
+        title: 'Your data is on its way',
+        body: 'We copy it from Tally and check it before we show any figure.',
+        step: 'Nothing for you to do.',
+      },
+      unknown: {
+        title: 'Some figures are not ready',
+        body: 'We show them only once they are right.',
+        step: 'We are looking into it. Nothing for you to do.',
+      },
+    },
   },
 
   errors: {
@@ -114,6 +391,9 @@ export const copy = {
     /** E7 */
     noAccess:
       "You don't have access to this business any more. Sign out and sign in with another email.",
+    /** E11 (web channel) */
+    signOutEverywhereFailed:
+      "We couldn't sign you out everywhere. You're still signed in. Check your internet and try again.",
     /** E8 */
     sessionExpired: 'You were signed out for your security. Sign in again.',
   },
@@ -129,6 +409,7 @@ export const copy = {
     changeEmail: 'Change email',
     tryAgain: 'Try again',
     signOut: 'Sign out',
+    signOutEverywhere: 'Sign out everywhere',
     menu: 'Menu',
     /** 04b: back button of every page other than Today. */
     backToToday: 'Back to Today',

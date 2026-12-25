@@ -2,13 +2,26 @@
 -- 1. Replace the placeholder below with the company ids, comma separated. Never commit real ids.
 -- 2. Run. Re-running replaces the allow-list.
 -- 3. Set the password in a separate query that you do not save: alter role aiba_tally_reader password '<long random>';
+-- 01c: refuses (and changes nothing) if any id is on the production reader's list (tally-reader-prod.sql); the
+-- message names no id. This reader serves dev and staging (synthetic companies only).
 begin;
 set local lock_timeout = '5s';
+-- one reader script at a time: the other one waits here, then sees this one's list
+lock table public.tally_companies in share row exclusive mode;
 do $$
 declare ids uuid[] := '{__COMPANY_IDS__}'::uuid[];
+        prod_ids uuid[];
         lst text;
 begin
   if cardinality(ids) is null or cardinality(ids) = 0 then raise exception 'company_ids is empty'; end if;
+  -- the production list = every uuid named in the production reader's policies on tally_companies
+  select array_agg(m[1]::uuid) into prod_ids
+    from pg_policies p
+    cross join lateral regexp_matches(coalesce(p.qual, ''), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', 'g') m
+   where p.schemaname = 'public' and p.tablename = 'tally_companies' and p.policyname like 'aiba\_prod\_reader\_%';
+  if ids && coalesce(prod_ids, '{}') then
+    raise exception 'tally-reader: company is on the production reader list' using errcode = '22023';
+  end if;
   lst := quote_literal(ids::text) || '::uuid[]';
   if not exists (select from pg_roles where rolname = 'aiba_tally_reader') then
     create role aiba_tally_reader login noinherit nocreatedb nocreaterole nobypassrls connection limit 3;
