@@ -1,0 +1,1 @@
+../../supabase/tests/fixtures/metrics/metrics-scale.psql

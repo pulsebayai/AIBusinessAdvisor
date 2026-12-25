@@ -194,4 +194,9 @@ jobs:
       - name: EAS dev build (native fingerprint changed)
         if: steps.gate.outputs.build == 'true'
         working-directory: apps/mobile
-        run: eas build --profile dev --platform android --non-interactive --no-wait
+        # A18 R2: a needed build that could not start keeps the deploy red, with one clear error line.
+        run: |
+          if ! eas build --profile dev --platform android --non-interactive --no-wait; then
+            echo "::error::The native fingerprint changed and no EAS dev build could be started (cause in the EAS output above, for example the monthly build quota), so installed dev builds keep the old runtime and will not receive this update."
+            exit 1
+          fi

@@ -29,7 +29,7 @@ Scope: 04a only. The Data connection screen, consent screen and their text are 0
 - **AC-16 Speed** Calculation finishes ≤ 120 s (p95) after mapping on dev, and ≤ 10 s at Nexa ×20 locally. `business_metrics` and `data_checks` stay < 50 ms server-side.
 - **AC-17 Consent** Given consent is withdrawn, then no figure or gate result is readable at the next read, and `cdm.purge_link` removes the link's metric runs, values and gate results in the same transaction. Other businesses keep theirs.
 - **AC-18 Failure** Given one business's calculation raises an error, then its previous values are untouched, the run is `failed` with SQLSTATE only, and other businesses complete.
-- **AC-19 Hosted, nightly on dev** The last calculation matches the latest mapping run. Recalculated as of 15 Dec 2026, the audited Nexa figures match the audit (overdue by customer, 72.4% supplier share, one duplicate group). Counts only in logs.
+- **AC-19 Hosted, nightly on dev** The last calculation matches the latest mapping run. Recalculated as of 15 Dec 2026, the audited Nexa figures match the audit (overdue by customer, one duplicate group, supplier share 72.1% by our definition and 72.4% by the audit's method, A4). Counts only in logs.
 
 ## Input contract (step 3's Contract for 04)
 | Need | Source |
@@ -142,6 +142,9 @@ Measures are counts and percentages only, never rupees or ids: **G1** `credit_sa
 - **`pending`** also covers a current definition that has no stored row yet, for example after a new version.
 - **New G2 measure `pct_untracked_suppliers`:** the share of `payables` owed to suppliers without bill tracking; 0 when nothing is owed, null when a supplier balance could not be read. It changes no state and hides nothing. Step 5's cash rating uses it.
 - **Kept as worded, for the accountant to judge:** stock ageing does not take purchase returns off the quantity received; the top 3 customers can include one whose returns exceed its sales when there are fewer than 3 others; a sale to a bill-wise customer that was paid in cash on the same voucher counts as a credit sale without a due date, which can only make G1 stricter.
+
+### Amendment A4 (2026-12-25, from running the calculation read-only on dev)
+**AC-19's 72.4% supplier share contradicts the approved definition; the expected figure is 72.1%.** The audit took 90 days of purchase vouchers including GST and ignored returns: ₹99.8L of ₹1.38Cr = 72.4%. The approved definition excludes GST and takes returns off: ₹83.3L of ₹115.5L = 72.1%. The difference is entirely the returns (₹1.3L), since GST at one rate cancels out. The nightly check asserts both, from the same vouchers. The other audited figures match without change: 7 of 7 customers' overdue amounts, and one duplicate group.
 
 ## Definitions file
 `packages/metrics/r1-metrics.yaml`, Apache Ossie **0.1.1**, the only released version on 24 Dec 2026. The 0.3.0 draft renames keys and says not to use it in production. Ossie expressions describe aggregates and cannot fully express running average cost or first-in-first-out ageing. The YAML therefore holds the reviewed plain-language formula plus an expression where one is possible, and SQL is what runs. AC-1 and AC-2 tie the two together. [Certain on versions; Likely on expressiveness]

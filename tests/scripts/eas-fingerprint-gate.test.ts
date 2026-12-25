@@ -107,3 +107,45 @@ describe('module import has no side effects (AC-6)', () => {
     }
   });
 });
+
+// ================================================================== 01b A18 (follow-up F5): the real EAS field
+// `eas build:list --json` prints the GraphQL BuildFragment: the fingerprint is `fingerprint { id hash }`;
+// there is no top-level `fingerprintHash`. Legacy `fingerprintHash` stays a fallback only when
+// `fingerprint.hash` is absent (AC-6 fixtures above keep their meaning). Values are synthetic.
+describe('A18: decide() reads fingerprint.hash (BuildFragment shape)', () => {
+  const ID = '55555555-5555-4555-8555-555555555555';
+  const OTHER = '0123456789abcdef0123456789abcdef01234567';
+  const build = (extra: Record<string, unknown>) => JSON.stringify([{ id: ID, status: 'FINISHED', ...extra }]);
+
+  test('(i) fingerprint.hash equal to the current hash → build: false', () => {
+    expect(OTHER).not.toBe(CURRENT); // precondition
+    const d = decide(CURRENT, build({ fingerprint: { id: 'fp-1', hash: CURRENT } }));
+    expect(d.build).toBe(false);
+    oneLine(d);
+  });
+
+  test('(ii) fingerprint.hash different → build: true', () => {
+    const d = decide(CURRENT, build({ fingerprint: { id: 'fp-1', hash: OTHER } }));
+    expect(d.build).toBe(true);
+    oneLine(d);
+  });
+
+  test.each([
+    ['fingerprint: null', { fingerprint: null }],
+    ['fingerprint: {}', { fingerprint: {} }],
+    ['blank fingerprint.hash', { fingerprint: { id: 'fp-1', hash: '   ' } }],
+    ['empty fingerprint.hash', { fingerprint: { id: 'fp-1', hash: '' } }],
+    ['non-string fingerprint.hash (number)', { fingerprint: { id: 'fp-1', hash: 42 } }],
+    ['non-string fingerprint.hash (object)', { fingerprint: { id: 'fp-1', hash: { value: CURRENT } } }],
+  ])('(iii) %s → build: true', (_n, extra) => {
+    const d = decide(CURRENT, build(extra));
+    expect(d.build).toBe(true);
+    oneLine(d);
+  });
+
+  test('(iv) fingerprint.hash wins over a different top-level fingerprintHash', () => {
+    const d = decide(CURRENT, build({ fingerprint: { id: 'fp-1', hash: CURRENT }, fingerprintHash: OTHER }));
+    expect(d.build).toBe(false);
+    oneLine(d);
+  });
+});
