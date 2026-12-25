@@ -6,6 +6,8 @@
  * - "Nexa live sample" link (skipped with the reason while none exists, while it is hidden as a whole, without open
  *   consent, or while its latest 04a run is younger than 120 s): that run is planned (AC-22: within 2 minutes), and
  *   judging the stored figures of every firing card again gives the stored answer (AC-24).
+ * - 06c: the same live link (skipped only while none exists) gets its nine insight rows from one current insight method
+ *   that is certified or provisional for it (no row not_certified).
  * Local dry-run (no dev database URL, not in GitHub Actions): every test is skipped with that reason; anywhere else a
  * missing or non-dev variable fails (hostedEnv fails closed). Findings name rule codes, states and counts only.
  */
@@ -14,6 +16,8 @@ import { hostedEnv, psql } from './lib/hosted-env';
 import {
   type ActionsReport,
   cronFindings,
+  insightsFindings,
+  insightsSkipReason,
   parseActionsReport,
   plannedFindings,
   plannedSkipReason,
@@ -59,4 +63,5 @@ describe('action cards on dev', () => {
   check('aiba-action-plan (* * * * *) exists and is active', () => null, cronFindings);
   check('AC-24/AC-22: the latest 04a run of the sample is planned (within 2 minutes)', plannedSkipReason, plannedFindings);
   check('AC-24: judging the stored figures again gives the stored answer', rejudgeSkipReason, rejudgeFindings);
+  check('06c: the sample gets its nine insight rows from a certified or provisional insight method', insightsSkipReason, insightsFindings);
 });

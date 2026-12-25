@@ -4,9 +4,12 @@
  */
 import {
   ACTIONS_CRON_JOBS,
+  INSIGHT_ITEMS,
   LIMITS,
   type ActionsReport,
   cronFindings,
+  insightsFindings,
+  insightsSkipReason,
   liveSkipReason,
   parseActionsReport,
   plannedFindings,
@@ -97,4 +100,33 @@ test('cron: a missing, an inactive and a rescheduled job', () => {
     'cron job aiba-action-plan inactive',
     'cron job aiba-action-plan schedule */5 * * * *, expected * * * * *',
   ]);
+});
+
+test('06c insights: healthy passes; no insights block, two methods, missing rows, not_certified rows and odd states are each named', () => {
+  const ok: ActionsReport = { ...healthy(), insights: { methods_current: 1, rows: 9, not_certified: 0, states: { shows: 1, quiet: 8 } } };
+  expect(INSIGHT_ITEMS).toBe(9);
+  expect(insightsSkipReason(ok)).toBeNull();
+  expect(insightsSkipReason({ ...ok, too_old: true })).toBeNull();
+  expect(insightsSkipReason({ ...ok, live_links: 0 })).toContain('no active Tally link');
+  expect(() => insightsSkipReason({ ...ok, live_links: 2 })).toThrow('found 2');
+  expect(insightsFindings(ok)).toEqual([]);
+  expect(insightsFindings({ ...ok, insights: { methods_current: 1, rows: 9, not_certified: 0, states: { unknown: 9 } } })).toEqual([]);
+  expect(insightsFindings(healthy())).toEqual(['the report has no insights (06c checks missing from actions_checks.sql)']);
+  expect(insightsFindings({ ...ok, insights: { ...ok.insights!, methods_current: 0, rows: 0, states: {} } })).toEqual([
+    '0 current insight methods, expected 1',
+    '0 insight rows for the sample, expected 9',
+  ]);
+  expect(insightsFindings({ ...ok, insights: { methods_current: 1, rows: 9, not_certified: 9, states: { unknown: 9 } } })).toEqual([
+    '9 insight rows not_certified: the insight method is neither certified nor provisional for the sample',
+  ]);
+  expect(insightsFindings({ ...ok, insights: { methods_current: 1, rows: 9, not_certified: 0, states: { shows: 1, quiet: 7 } } })).toEqual([
+    'insight states count 8 rows, expected 9',
+  ]);
+  expect(insightsFindings({ ...ok, insights: { methods_current: 1, rows: 9, not_certified: 0, states: { shows: 1, hidden: 8 } } })).toEqual([
+    'unexpected insight states: hidden',
+  ]);
+  // A report from before 06c still parses (the block is optional), and an insights block with an id-shaped value is refused.
+  expect(parseActionsReport(line(healthy()))).toEqual(healthy());
+  const id = ['5c000000', '0000', '4000', '8000', '000000000001'].join('-');
+  expect(() => parseActionsReport(line({ ...ok, insights: { ...ok.insights!, states: { [id]: 1 } } }))).toThrow('id-shaped');
 });
