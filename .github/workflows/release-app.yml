@@ -5,7 +5,7 @@
 # Production runs in the GitHub Environment `prod-app` (required reviewer Raja, branch main only). It holds one secret,
 # EXPO_TOKEN; `prod` itself keeps no secrets, ever. Expo cannot reach any database.
 # Nothing is sent to a store: Raja uploads the production Android bundle to Play internal testing.
-# The web address of production is not approved yet, so publish-web.mjs refuses `prod` (spec 08 W6).
+# Web addresses: aibusinessadvisor--staging.expo.app and, for the pilot, aibusinessadvisor.expo.app (spec 08 W6).
 name: Release app
 
 on:
@@ -108,6 +108,15 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The publish step checks the project; these two would otherwise be missing without anyone noticing.
+      - name: Error reporting and the contact address are set
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          SUPPORT_CONTACT: ${{ vars.SUPPORT_CONTACT }}
+        run: |
+          for name in SENTRY_DSN SUPPORT_CONTACT; do
+            if [ -z "$(printenv "$name")" ]; then echo "::error::$name is not set (GitHub variables)."; exit 1; fi
+          done
       # Public values only.
       - name: Build the web app
         env:
