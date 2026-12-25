@@ -86,7 +86,7 @@ language sql stable security definer set search_path = '' as $$
 -- they cannot disagree with it. Nothing without consent or while the whole business is hidden (ranks 1 to 8).
 create function metrics.data_problems(p_business_id uuid)
 returns table (problem text, subject_name text, affected int, total int)
-language plpgsql stable security definer set search_path = '' as $$
+language plpgsql stable security definer set search_path = '' set enable_nestloop = off set plan_cache_mode = force_custom_plan as $$
 #variable_conflict use_column
 declare
   v_link uuid; v_run bigint; v_d date; v_ok boolean; v_bills boolean; v_g1 jsonb; v_current boolean;
@@ -120,25 +120,29 @@ begin
 
   if (v_g1 ->> 'pct_with_due_date')::numeric < 90 then
     return query
-      select 'no_credit_period', z.name, z.n::int, (count(*) over ())::int
-        from (select g.name, count(*) as n
-                from cdm.voucher v
-                join cdm.ledger g on g.id = v.party_ledger_id and g.link_id = v_link
-               where v.link_id = v_link and v.posts_ledgers and v.base_type = 'Sales'
-                 and v.date > v_d - 180 and v.date <= v_d and g.account_class = 'customer' and g.is_bill_wise
-                 and not exists (select from cdm.bill_allocation x join cdm.bill b on b.id = x.bill_id
-                                  where x.link_id = v_link and x.voucher_id = v.id and x.kind = 'new_ref'
-                                  having count(*) > 0 and count(*) filter (where b.due_date is null) = 0)
-               group by g.id, g.name) z
-       order by z.n desc, z.name limit 10;
+      select 'no_credit_period', g.name, count(*)::int, (count(*) over ())::int
+        from cdm.voucher v
+        join cdm.ledger g on g.id = v.party_ledger_id and g.link_id = v_link
+        left join (select x.voucher_id, count(*) filter (where b.due_date is null) as nodue   -- as calc_gates
+                     from cdm.bill_allocation x join cdm.bill b on b.id = x.bill_id and b.link_id = v_link
+                    where x.link_id = v_link and x.kind = 'new_ref' and x.date > v_d - 180 and x.date <= v_d
+                    group by x.voucher_id) a on a.voucher_id = v.id
+       where v.link_id = v_link and v.posts_ledgers and v.base_type = 'Sales' and v.date > v_d - 180 and v.date <= v_d
+         and g.account_class = 'customer' and g.is_bill_wise and a.nodue is distinct from 0
+       group by g.id, g.name
+       order by count(*) desc, g.name limit 10;
   end if;
 
   if (v_g1 ->> 'pct_untracked')::numeric > 10 then
     return query
       select 'no_bill_tracking', z.name, null::int, (count(*) over ())::int
-        from (select g.name, g.opening_balance + coalesce((select sum(x.amount) from cdm.voucher_line x
-                       where x.link_id = v_link and x.ledger_id = g.id and x.line_class = 'party' and x.date <= v_d), 0) as bal
+        from (select g.name, g.opening_balance + coalesce(m.mv, 0) as bal
                 from cdm.ledger g
+                left join (select x.ledger_id, sum(x.amount) as mv from cdm.voucher_line x
+                            where x.link_id = v_link and x.line_class = 'party' and x.date <= v_d
+                              and x.ledger_id = any (array(select u.id from cdm.ledger u where u.link_id = v_link
+                                                              and u.account_class = 'customer' and not u.is_bill_wise))
+                            group by x.ledger_id) m on m.ledger_id = g.id
                where g.link_id = v_link and g.account_class = 'customer' and not g.is_bill_wise) z
        where z.bal < 0
        order by z.bal, z.name limit 10;

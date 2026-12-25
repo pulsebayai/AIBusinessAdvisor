@@ -1,12 +1,13 @@
 -- 02: link one Tally sync company to a new "Nexa live sample" business on dev (spec M-3, §API & app impact).
+-- Sample data only: it records a consent nobody gave in the app. Set up a real company with setup-business.sql.
 -- Run by Raja in the dev SQL editor (plan setup 5), after PR-C merges. Not a migration; never run in CI.
 -- Before running, replace the 3 placeholders in a local copy (never commit the filled-in copy):
 --   __OWNER_EMAIL__           Raja's dev login email (must already exist in auth.users)
 --   __SOURCE_COMPANY_ID__     the source company's id (uuid) in the Tally sync DB
 --   __CONSENT_TEXT_VERSION__  consent text version, e.g. dev-sample-1 (1-40 characters)
 -- One statement, so one transaction: either the business, owner membership, link and consent are all created,
--- or nothing is. Raises (and creates nothing) if a placeholder is left, the user does not exist, or the source
--- company already has an active link. Error messages name no email or company id.
+-- or nothing is. Raises (and creates nothing) if a placeholder is left, the user does not exist, the source
+-- company already has an active link, or an owner here has already agreed to a reviewed wording. Error messages name no email or company id.
 do $$
 declare
   v_email   text := btrim('__OWNER_EMAIL__');
@@ -18,6 +19,10 @@ declare
 begin
   if v_email like '\_\_%\_\_' or v_company like '\_\_%\_\_' or v_version like '\_\_%\_\_' then
     raise exception 'link-tally-company: replace every __PLACEHOLDER__ before running' using errcode = '22023';
+  end if;
+  if exists (select from app.source_consent c join app.consent_text t on t.version = c.consent_text_version
+              where t.reviewed_on is not null) then
+    raise exception 'link-tally-company: real owners have agreed here; use setup-business.sql' using errcode = '42501';
   end if;
   v_company_id := v_company::uuid;   -- 22P02 if not a uuid
 
