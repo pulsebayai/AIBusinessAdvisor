@@ -92,3 +92,16 @@ Spec: ./spec-05b.md · Status: approved under the same standing approval as the 
 - Assumptions: an answer of "nothing to show" (`toHealth` null) has no expiry to run; a failed load leaves the shown answer to its own expiry.
 - Open issues: `aria-expanded` is proven only by `e2e/health.spec.ts:44` (orchestrator to run).
 - Next: step 3: full suite, `npm run test:e2e`, reviewer, PR-A.
+
+#### reviewer · step 3 · 2026-12-25
+- Read: diff against main, spec-05b.md, plan-05b.md, REVIEW.md, r1-health.yaml, 20261225000600_health_rules.sql
+- Produced: 5 findings to fix (4 Important, 1 near-Important), 4 nits; all fixed except N1
+- State: done
+- Assumptions / open issues: N1 not fixed: a share of 50.4% reads "50%" and can rate Act now ("more than 50%"); the tile's sentence does not state the limit
+- Next: verifier
+
+#### verifier (run by the orchestrator) · step 3 · 2026-12-25
+- Read: the branch after the review fixes, merged with main
+- Produced: lint 0, typecheck 0, Jest 73 suites / 2,542 tests passed, build exit 0; 59 browser tests (health, checks, freshness) passed on the web build with stubbed answers and a made-up session, because this machine has no Docker
+- State: PASS locally; the real local stack runs first in CI
+- Next: orchestrator: PR, merge when green
