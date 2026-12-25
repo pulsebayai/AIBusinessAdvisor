@@ -56,26 +56,28 @@ export type WhyRowsProps = {
  */
 export function WhyRows({ action, why, openId, onToggle, entries }: WhyRowsProps) {
   const improved = why.rows.some((r) => r.amount < 0);
+  // On an estimate card an improved row makes shares meaningless, so no row shows one.
+  const shares = !(improved && action.estimate);
   return (
     <View style={styles.list}>
-      {improved ? <Text>{text.improved}</Text> : null}
+      {improved ? <Text>{action.type === 'sales_fall' ? text.improvedCustomers : text.improved}</Text> : null}
       {why.rows.map((r) => (
         <View key={r.id} style={styles.item}>
-          <Row row={r} action={action} open={openId === r.id} onPress={() => onToggle(r.id)} />
+          <Row row={r} action={action} shares={shares} open={openId === r.id} onPress={() => onToggle(r.id)} />
           {openId === r.id ? entries : null}
         </View>
       ))}
-      {why.other ? <Rest action={action} amount={why.other.amount} count={why.other.count} /> : null}
+      {why.other ? <Rest action={action} shares={shares} amount={why.other.amount} count={why.other.count} /> : null}
     </View>
   );
 }
 
-function Row({ row, action, open, onPress }: { row: WhyRow; action: Action; open: boolean; onPress: () => void }) {
+function Row({ row, action, shares, open, onPress }: { row: WhyRow; action: Action; shares: boolean; open: boolean; onPress: () => void }) {
   const [focused, setFocused] = useState(false);
   const name = row.name ?? text.noName;
   const amount = amountText(row.amount, action.estimate);
   const soon = action.type === 'supplier_bills' ? dueSoonOf(row.details) : null;
-  const share = shareText(row.amount, action.amount);
+  const share = shares ? shareText(row.amount, action.amount) : null;
   return (
     <Pressable
       accessibilityRole="button"
@@ -107,10 +109,10 @@ function Row({ row, action, open, onPress }: { row: WhyRow; action: Action; open
   );
 }
 
-function Rest({ action, amount, count }: { action: Action; amount: number; count: number }) {
+function Rest({ action, shares, amount, count }: { action: Action; shares: boolean; amount: number; count: number }) {
   const name = restText(action.type, count);
   const shown = amountText(amount, action.estimate);
-  const share = shareText(amount, action.amount);
+  const share = shares ? shareText(amount, action.amount) : null;
   return (
     <View accessible accessibilityLabel={spoken([name, shown, share])} style={[styles.row, styles.rest]}>
       <View style={styles.texts}>

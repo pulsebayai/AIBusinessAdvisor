@@ -258,6 +258,8 @@ export const copy = {
       makesUp: 'What makes up this amount',
       updating: 'These figures are being updated',
       improved: 'Some items improved, which lowers the total.',
+      /** Sales fall: a customer bought more. */
+      improvedCustomers: 'Some customers bought more, which lowers the total.',
       /** Spoken after a row's amount: its whole-percent share of the card's amount. */
       share: (percent: number) => `${percent}% of the amount`,
       /** A row of an estimate card; an improved item reads "+" (never a minus). */
@@ -292,7 +294,9 @@ export const copy = {
         voucher: (type: string, number: string) => `${type} ${number}`,
         bill: (bill: string) => `Bill ${bill}`,
         due: (day: string) => `Due ${day}`,
-        quantity: (n: number) => `Quantity ${n}`,
+        /** A stock entry: the quantity without a sign. */
+        quantityIn: (n: number) => `${n} in`,
+        quantityOut: (n: number) => `${n} out`,
       },
       showMore: 'Show more',
       entriesFailed: "We couldn't load these entries.",

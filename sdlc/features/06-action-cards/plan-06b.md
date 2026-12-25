@@ -53,6 +53,7 @@ PR-D (step 4), settled 2026-12-25:
 - PR-D: `useWhy` takes a fifth argument, `reloadCards` (`useActions`' new `reload`), so it can ask for the cards again when the rows do not add up. `useEntries` is called inside `Entries`, which is mounted only under the open row.
 
 - PR-D also changes `copy.ts`, `packages/shared/src/{actions,index}.ts` and adds `useEntries.ts`. Done and Dismiss sit under the amount, not at the end of the page.
+- PR-D review changes: `node` leaves `apps/mobile/tsconfig.json` again (change 9; the test file references it itself). `useActions` takes a third argument `{ names?: boolean }` (the page passes `false`, change 7); `useWhy` also returns `version` (changes with each answer of the rows) and `useEntries` takes it as a third argument `refreshKey` (change 1).
 
 ## Session log
 #### planner + architect + designer · 2026-12-25
@@ -139,3 +140,11 @@ PR-D (step 4), settled 2026-12-25:
 - Red: 12 new tests fail on the missing behaviour only (entries not asked again after a refresh; a vanished row reopens; header not asked by Try again; no customers sentence; "Quantity 5" / "−₹30,000"; shares shown; "Show more" after exactly 50 and 100; 42 limit-2 `action_why` calls; script differs from the block and has no `figures_as_of`). Green before code, kept as guards: margin keeps the items sentence; a sales-fall card without an improved row keeps its shares (77%, 23%). Rest of the touched files pass (139). ESLint 0, `tsc -p tsconfig.tests.json` 0; the app typecheck with `types: ["jest"]` only (temp config outside the repo) passes with the reference and fails without it (`node:fs`, `__dirname`).
 - Choices the builder must match: P12 to P18 (file header); `figures_as_of` is the last column; the pgTAP block's statement word for word in the script.
 - Next: builder, changes 1 to 9 (9: remove `node` from `apps/mobile/tsconfig.json` `types`).
+
+#### builder · PR-D review changes 1 to 9 · 2026-12-25
+- Read: plan-06b (reviewer · PR-D, tester's entry), P12 to P18 in `ActionScreen.test.tsx`, `figure-checks.test.ts`, `09_figure_checks_test.sql`.
+- Produced (commit `build:` on `wip/06b-d`, see `git log`): `ActionScreen.tsx` (no names asked; Try again also re-asks the header when `couldntRefresh`; a row no longer listed closes for good; entries keyed on the rows' answer), `useWhy.ts` (`version`), `useEntries.ts` (`refreshKey`; `more` from the server's `total`), `Entries.tsx` ("5 in" / "2 out", amount without a sign, no amount for an "out" entry on unsold stock), `WhyRows.tsx` (customers sentence on sales fall; no shares on an estimate card with an improved row), `useActions.ts` (`names` option), `copy.ts` (`improvedCustomers`, `entry.quantityIn/Out` replace `entry.quantity`), `scripts/admin/figure-checks.sql` (the block's statement word for word, comment line to read the record's figures), `apps/mobile/tsconfig.json` (`types: ["jest"]`).
+- State: `npx jest apps/mobile packages/shared tests/scripts` 2104/2105, `npm run typecheck` 0, eslint on touched files 0 (outputs in /tmp/w/). No Playwright, pgTAP, build or whole-repo lint run.
+- Blocked - needs tester: `ActionScreen.test.tsx` "4: unsold stock: ..." (P15) ends with `none(/30,000/)`, which also matches the unsold-stock page's rest row "₹1,30,000" (`rest(130000, 3)` in `WHY['a-unsold_stock']`), an amount P5 requires on screen. The entry itself shows no amount (its label check passes). Options: anchor the pattern (e.g. `/(^|[^\d,])30,000/`), or give the "out" entry an amount that no row has.
+- Assumptions: a numbers-only stock quantity is shown as given without a sign (no rounding); non-stock entries keep their amount as before; the "customers" sentence is chosen by card type (sales fall), the items sentence for every other type.
+- Next: tester (the one assertion above), then builder re-run, orchestrator: step 4 stays unticked until all pass.

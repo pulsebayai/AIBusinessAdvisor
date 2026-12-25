@@ -10,7 +10,7 @@ export const ENTRIES_PAGE = 50;
 export type UseEntries = {
   entries: Entry[];
   state: 'loading' | 'ok' | 'error';
-  /** The last page was full: there may be more. */
+  /** Fewer entries are shown than the server's total: there are more. */
   more: boolean;
   loadMore: () => void;
   /** Asks again for the page that failed. */
@@ -40,9 +40,10 @@ async function ask(cardId: string, subjectId: string, offset: number) {
 /**
  * The Tally entries behind one row of "Why?" (06b AC-13), `ENTRIES_PAGE` at a time by offset; asked for only while a
  * row is open (`subjectId` not null). An answer for another card or row, or after the row was closed, is dropped.
+ * A new `refreshKey` (the rows were asked for again) drops the entries and asks for the first page again.
  */
-export function useEntries(cardId: string | null, subjectId: string | null): UseEntries {
-  const key = cardId && subjectId ? `${cardId}|${subjectId}` : null;
+export function useEntries(cardId: string | null, subjectId: string | null, refreshKey = 0): UseEntries {
+  const key = cardId && subjectId ? `${cardId}|${subjectId}|${refreshKey}` : null;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const current = useRef(key);
   const seq = useRef(0);
@@ -57,7 +58,10 @@ export function useEntries(cardId: string | null, subjectId: string | null): Use
       void ask(cardId, subjectId, offset).then((page) => {
         if (mine !== seq.current || current.current !== key) return;
         if (!page) setLoaded({ key, entries: before, more: false, state: 'error' });
-        else setLoaded({ key, entries: [...before, ...page.entries], more: page.entries.length >= ENTRIES_PAGE, state: 'ok' });
+        else {
+          const entries = [...before, ...page.entries];
+          setLoaded({ key, entries, more: page.entries.length > 0 && entries.length < page.total, state: 'ok' });
+        }
       });
     },
     [cardId, subjectId, key],

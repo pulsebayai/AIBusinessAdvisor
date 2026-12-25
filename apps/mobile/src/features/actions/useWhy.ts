@@ -5,13 +5,14 @@ import { withTimeout } from '../../lib/net';
 import { supabase } from '../../lib/supabase';
 
 export type WhyState = 'loading' | 'ok' | 'updating' | 'error';
-export type UseWhy = { why: WhyRows | null; state: WhyState; retry: () => void };
+/** `version` changes with every answer of the rows (a refresh, the one re-check). */
+export type UseWhy = { why: WhyRows | null; state: WhyState; version: number; retry: () => void };
 
 /** Rows asked for on the page; Today's card names ask for 2. */
 const LIMIT = 20;
 
 /** One answer of `action_why` for one card; `second` once the cards and rows were asked for again. */
-type Answer = { cardId: string; rows: unknown; second: boolean } | { cardId: string; failed: true };
+type Answer = ({ cardId: string; rows: unknown; second: boolean } | { cardId: string; failed: true }) & { version: number };
 
 type Res = { data: unknown; error: unknown };
 /** Rows of one card, with the 10 s limit; null on any failure. Never throws; nothing is logged. */
@@ -42,6 +43,7 @@ export function useWhy(
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [attempt, setAttempt] = useState(0);
   const seq = useRef(0);
+  const versions = useRef(0);
   const card = useRef(cardId);
   /** The answer whose second look has been started, so it is started once. */
   const rechecked = useRef<Answer | null>(null);
@@ -56,7 +58,8 @@ export function useWhy(
     const mine = (seq.current += 1);
     void ask(cardId).then((rows) => {
       if (mine !== seq.current || card.current !== cardId) return;
-      setAnswer(rows ? { cardId, rows, second: false } : { cardId, failed: true });
+      const version = (versions.current += 1);
+      setAnswer(rows ? { cardId, rows, second: false, version } : { cardId, failed: true, version });
     });
   }, [cardId, refreshKey, attempt]);
 
@@ -73,7 +76,8 @@ export function useWhy(
       await reload.current().catch(() => undefined);
       const rows = await ask(id);
       if (mine !== seq.current || card.current !== id) return;
-      setAnswer(rows ? { cardId: id, rows, second: true } : { cardId: id, failed: true });
+      const version = (versions.current += 1);
+      setAnswer(rows ? { cardId: id, rows, second: true, version } : { cardId: id, failed: true, version });
     })();
   }, [recheck]);
 
@@ -82,8 +86,9 @@ export function useWhy(
     setAttempt((n) => n + 1);
   }, []);
 
-  if (!current) return { why: null, state: 'loading', retry };
-  if ('failed' in current) return { why: null, state: 'error', retry };
-  if (why?.addsUp) return { why, state: 'ok', retry };
-  return { why: null, state: current.second ? 'updating' : 'loading', retry };
+  const version = current?.version ?? 0;
+  if (!current) return { why: null, state: 'loading', version, retry };
+  if ('failed' in current) return { why: null, state: 'error', version, retry };
+  if (why?.addsUp) return { why, state: 'ok', version, retry };
+  return { why: null, state: current.second ? 'updating' : 'loading', version, retry };
 }

@@ -51,7 +51,8 @@ export function ActionScreen({ slug }: { slug: string }) {
   const role = today.state === 'ready' && header ? header.role : null;
   const mayRead = role === 'owner' || role === 'accountant';
   const canAct = role === 'owner';
-  const cards = useActions(type && mayRead && header ? header.businessId : null, today.lastSuccessAt);
+  // The page never asks for Today's largest names.
+  const cards = useActions(type && mayRead && header ? header.businessId : null, today.lastSuccessAt, { names: false });
   const goBack = useBackToToday();
   const titleRef = useRef<TextInstance>(null);
   /** Cards tapped on this page: once answered they stay here with their result line. */
@@ -71,6 +72,11 @@ export function ActionScreen({ slug }: { slug: string }) {
     : null;
   const shown = card?.status === 'ok' ? card : null;
   const why = useWhy(shown?.id ?? null, shown?.amount ?? null, shown?.amountSoon ?? null, today.lastSuccessAt, cards.reload);
+
+  // A row that is no longer listed closes for good (it stays closed if it is listed again later).
+  const listed = why.state === 'ok' && why.why ? why.why.rows : null;
+  const vanished = !!opened && !!listed && !listed.some((r) => r.id === opened.subjectId);
+  if (vanished) setOpened(null);
 
   const leave =
     !type ||
@@ -118,11 +124,12 @@ export function ActionScreen({ slug }: { slug: string }) {
   const cardsFailed = mayRead && !cards.loading && list === null;
   const failed = today.state === 'error' || today.couldntRefresh || cardsFailed || (shown !== null && why.state === 'error');
   const retry = () => {
-    if (today.state === 'error') today.retry();
+    // Also when only Today's silent refresh had failed: the header is asked for again.
+    if (today.state === 'error' || today.couldntRefresh) today.retry();
     if (cardsFailed) void cards.reload();
     if (why.state === 'error') why.retry();
   };
-  const openId = card && opened?.cardId === card.id ? opened.subjectId : null;
+  const openId = card && opened?.cardId === card.id && !vanished ? opened.subjectId : null;
   const toggle = (subjectId: string) =>
     setOpened(card && openId !== subjectId ? { cardId: card.id, subjectId } : null);
 
@@ -197,7 +204,9 @@ export function ActionScreen({ slug }: { slug: string }) {
               why={why.why}
               openId={openId}
               onToggle={toggle}
-              entries={openId ? <Entries cardId={shown.id} subjectId={openId} /> : null}
+              entries={
+                openId ? <Entries cardId={shown.id} type={shown.type} subjectId={openId} refreshKey={why.version} /> : null
+              }
             />
           ) : why.state === 'updating' ? (
             <View accessibilityLiveRegion="polite">

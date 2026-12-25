@@ -88,9 +88,11 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * another business gives null at once. `tap` saves an owner's tap: nothing changes until the server has answered;
  * a busy answer is tried twice more, one second apart; after a save, "too late" or "changed elsewhere" the cards are
  * asked for again, once more if that fails; a failed tap also asks once. Another business frees the buttons at once
- * and the old tap's end changes nothing. Kept in memory only; nothing is logged.
+ * and the old tap's end changes nothing. Kept in memory only; nothing is logged. With `names: false` (the "Why?"
+ * page) the largest names are not asked for.
  */
-export function useActions(businessId: string | null, refreshKey: number | null): UseActions {
+export function useActions(businessId: string | null, refreshKey: number | null, options: { names?: boolean } = {}): UseActions {
+  const names = options.names ?? true;
   const [shown, setShown] = useState<Shown | null>(null);
   const [settled, setSettled] = useState<{ businessId: string; refreshKey: number | null } | null>(null);
   const [prevBusinessId, setPrevBusinessId] = useState(businessId);
@@ -128,12 +130,13 @@ export function useActions(businessId: string | null, refreshKey: number | null)
     const stale = mine !== seq.current || business.current !== id;
     if (stale || 'failed' in next) return stale ? 'stale' : 'failed';
     setShown({ businessId: id, actions: next.actions, largest: {}, today, sentAt });
+    if (!names) return 'shown';
     void namesOf(next.actions).then((largest) => {
       if (mine !== seq.current) return;
       setShown((s) => (s && s.sentAt === sentAt && s.businessId === id ? { ...s, largest } : s));
     });
     return 'shown';
-  }, []);
+  }, [names]);
 
   useEffect(() => {
     if (!businessId) return;
