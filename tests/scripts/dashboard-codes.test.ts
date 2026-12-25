@@ -63,7 +63,7 @@ describe('07 dashboard codes', () => {
   });
 
   it('asks for exactly the figures the function returns', () => {
-    const need = /need\(code, is_split\) as \(values([\s\S]*?)\)\),\n/.exec(design)![1];
+    const need = /need\(code, is_split\) as \(values([\s\S]*?)\)\),\n/.exec(sql)![1];
     expect(matches(need, /\('([a-z0-9_]+)'/g).sort()).toEqual([...DASHBOARD_CODES].sort());
   });
 });
