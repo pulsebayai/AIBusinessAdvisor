@@ -119,3 +119,10 @@ All 18 ACs map to tests in spec §Test strategy and are green; the full suite is
 - Reviewer: no Important findings, 6 Nits. Fixed: a rating could be recorded under the wrong run or date when new figures arrived while the job was running (new test, red on the old function); 5 s lock limit on the job; allowed list for `status`; a stronger privacy test; a note on the lag figure. Left: the 50 ms limit runs on shared CI machines, as step 4's does.
 - `architecture.md` also carries Raja's decision that R1 is Android only.
 - Next: PR-B, then step 7.
+
+#### orchestrator · step 7, live on dev · 2026-12-25
+- PR #43 merged (CI green on the last commit) and deployed. The job runs every minute in 11 to 43 ms and recorded the sample company at the first tick.
+- Hand calculation from the live figures at 24 Dec: cash 47.73 lakh against 55.00 due less 1.32 unmatched = 53.67, Act now (5); margin 9.19% against 9.25%, Healthy (25); overdue 37.0% and debtor days up 29.3%, Watch (15); unsold 3.2% and stock days down 14%, Healthy (25). Total 70, Fair. The live answer is the same.
+- Debtor days are 0.7 points below the 30% limit for Act now.
+- Locks released: schema to 07, architecture to 04b.
+- Next: one green dev regression, then 05a is shipped; 05b needs its own spec.
