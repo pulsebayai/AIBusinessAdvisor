@@ -201,8 +201,8 @@ select is(pg_temp.q($$select string_agg(f, '; ' order by f collate "C") from (se
   'foreign keys of the 2 app tables: to app.business and app.source_link, on delete cascade (the purge signal for 04)');
 
 select is(pg_temp.fn('app.cdm_mapping_version()'),
-  ' -> text|i|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,postgres|rw false',
-  'app.cdm_mapping_version(): immutable, invoker, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper, no PUBLIC');
+  ' -> text|i|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,metrics_job,postgres|rw false',
+  'app.cdm_mapping_version(): immutable, invoker, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper + metrics_job (04a), no PUBLIC');
 select is(pg_temp.q($$select case when to_regclass('cdm.item') is null then (app.cdm_mapping_version() = '03a.1')::text
                                   else (app.cdm_mapping_version() in ('03a.1', '03b.1'))::text end$$),
   'true', 'mapping version: ''03a.1'' without M12 (with M12: 03a.1 until step 19, then 03b.1, pinned by 06_cdm_stock_test)');
@@ -503,13 +503,13 @@ select is(pg_temp.as_role('cdm_mapper', $$select cdm.parse_amount(cdm.tally_text
 -- ============================================================================================================
 select has_function('app', 'area_status', array['uuid', 'timestamp with time zone'], 'Function app.area_status(uuid, timestamptz) should exist');
 select is(pg_temp.fn('app.consent_open(uuid)'),
-  'p_business_id uuid -> boolean|s|definer|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,postgres|rw false',
-  'app.consent_open: stable, definer, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper');
+  'p_business_id uuid -> boolean|s|definer|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,metrics_job,postgres|rw false',
+  'app.consent_open: stable, definer, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper + metrics_job (04a)');
 select is(pg_temp.fn('app.area_status(uuid,timestamptz)'),
   'p_business_id uuid, p_at timestamp with time zone DEFAULT now() -> TABLE(area text, status text, reason text, reason_rank integer, '
   'as_of timestamp with time zone, published_at timestamp with time zone, mapping_run_id bigint)'
-  '|s|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,postgres|rw false',
-  'app.area_status: columns, p_at default now(), stable, invoker, search_path '''', owner postgres, EXECUTE authenticated');
+  '|s|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,metrics_job,postgres|rw false',
+  'app.area_status: columns, p_at default now(), stable, invoker, search_path '''', owner postgres, EXECUTE authenticated + metrics_job (04a)');
 select is(pg_temp.fn('metrics.data_status(uuid)'),
   'p_business_id uuid DEFAULT NULL::uuid -> TABLE(business_id uuid, area text, status text, reason text, as_of timestamp with time zone)'
   '|s|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,postgres|rw false',
