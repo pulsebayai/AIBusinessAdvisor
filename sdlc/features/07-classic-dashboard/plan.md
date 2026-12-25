@@ -70,3 +70,7 @@ All 14 ACs map to tests in the spec and are green; one green regression run on d
 - Next: M1, after 05a's database part.
 - Checked against 05a's open PR 43 on a scratch database: M1 applies after its two migrations as `20261225000800`, all 24 + 4 tests pass, p95 8.6 ms, and the split's reason equals the health score's cash reason. [Certain; pgTAP itself runs in CI]
 - Schema lock order (coordinator, 2026-12-25): 05a, 07, 04b, 06a; 03c takes the next free slot when ready.
+
+#### orchestrator · live on dev, wording after the first look · 2026-12-25
+- PR 47 merged and deployed. On dev, all 13 figures equal `metric_answer` for the sample company and both ageing sums are exact. [Certain] Raja opened the screen.
+- Wording: gross profit now says it uses the cost of the goods sold, because sales less purchases (₹10.8L) looks like a contradiction beside ₹3.8L; the 3-month average note says "figures up to the same day".

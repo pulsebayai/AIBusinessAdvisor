@@ -55,12 +55,12 @@ Header: back, "Classic dashboard", the same freshness line as Today. Below it: "
 | **Supplier bills due** | Overdue · Due in 7 days · No due date (only when not 0) |
 
 **Notes under the figures**
-- Sales, purchases: "Without GST, after returns." Money: "Transfers between your own accounts are left out." Cash and bank: "What your books show, after any overdraft. Your bank may differ."
+- Sales, purchases: "Without GST, after returns." Gross profit: "Sales less the cost of the goods you sold, not all purchases." Money: "Transfers between your own accounts are left out." Cash and bank: "What your books show, after any overdraft. Your bank may differ."
 - Customer bills: "Bills only. Balances not linked to a bill are in 'Customers owe you' but not here."
 - Supplier bills: "Bills due later, and payments not matched to a bill, are not shown. So this does not add up to 'You owe suppliers'."
 - The last note has no amount on purpose: with unmatched payments, the bill rows can exceed the balance. This happened in the scratch test.
 
-**Comparison texts:** "Up 13% vs 3-month average" · "Down 4% vs same date last year" · "No change vs …" · "No comparison yet" · margin: "9.0% margin. Down 0.4 points vs …" · otherwise "3-month average: ₹0". Once at the top, when used: "3-month average: the same day in each of the last 3 months." (Shortened after seeing the screen: the long form wrapped on every tile.)
+**Comparison texts:** "Up 13% vs 3-month average" · "Down 4% vs same date last year" · "No change vs …" · "No comparison yet" · margin: "9.0% margin. Down 0.4 points vs …" · otherwise "3-month average: ₹0". Once at the top, when used: "3-month average: figures up to the same day in each of the last 3 months." (Shortened after seeing the screen: the long form wrapped on every tile.)
 
 **Reasons**
 | Status · reason | Text |
