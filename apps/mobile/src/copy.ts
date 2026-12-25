@@ -189,6 +189,64 @@ export const copy = {
       item_costs: 'Some stock items have no usable cost in Tally',
       not_enough: 'Not enough data yet',
     },
+    /** 05b "Vital page" (spec-05b; plan-05b "Interfaces (PR-C)"). The page title is the vital's name. */
+    page: {
+      loading: 'Loading this rating',
+      loadFailed: "We couldn't load this rating. Try again.",
+      figuresTo: (day: string) => `Figures to ${day}, from your Tally books.`,
+      cashNote: 'Not counted: unused overdraft, salaries, taxes and money you expect from customers.',
+      changeIt: 'What would change it',
+      /** One limit: "<rating>: <what>. You: <where the business stands>." */
+      limit: (rating: string, what: string, you: string) => `${rating}: ${what}. You: ${you}.`,
+      limits: {
+        noCash: 'zero or below',
+        noMargin: '0% or below',
+        shortOfBills: (limit: string) =>
+          `less than ${limit}, the supplier bills overdue or due in 7 days after unmatched payments`,
+        closeToBills: (limit: string, ratio: string) =>
+          `less than ${limit}, ${ratio} times the supplier bills overdue or due in 7 days`,
+        marginDown: (points: string) => `down more than ${points} points`,
+        overdueShare: (percent: string) => `more than ${percent}% overdue`,
+        unsoldShare: (percent: string) => `more than ${percent}% of stock value with no sale in 90 days`,
+        debtorDaysUp: (percent: string) => `debtor days up more than ${percent}%`,
+        stockDaysUp: (percent: string) => `stock days up more than ${percent}%`,
+      },
+      up: (x: string) => `up ${x}`,
+      down: (x: string) => `down ${x}`,
+      noChange: 'no change',
+      pointsUnit: ' points',
+      justOver: (x: string) => `just over ${x}`,
+      justUnder: (x: string) => `just under ${x}`,
+      history: 'Your history',
+      fewMonths: 'Not enough months yet to show your history.',
+      latest: (day: string) => `${day}, latest`,
+      range: 'Sector range',
+      rangeLine: (who: string, low: string, high: string) => `${who}: ${low} to ${high}`,
+      rangeWho: { distributor: 'Distributors', retailer: 'Retailers' },
+      source: (source: string) => `Source: ${source}`,
+      period: (period: string) => `Period: ${period}`,
+      confidence: { certain: 'How sure: Certain', likely: 'How sure: Likely', uncertain: 'How sure: Uncertain' },
+      rangeInfo: 'For information. It does not change your rating.',
+      noCashRange: 'There is no sector range for cash: what is enough depends on your own bills.',
+      noBothRange: 'There is no single range for a business that does both.',
+      noRange: 'No sector range yet.',
+      compared: {
+        distributor: 'Compared with distributors.',
+        retailer: 'Compared with retailers.',
+        distributor_retailer: 'Your business is set as both a distributor and a retailer.',
+      },
+      change: 'Change',
+      chooseType: 'What kind of business is this?',
+      savedNotReloaded: "Saved. We couldn't load the page again. Try again.",
+      typeChanged: 'Changed.',
+      types: { distributor: 'Distributor', retailer: 'Retailer', distributor_retailer: 'Both' },
+      question: 'Does this rating feel right?',
+      answers: { right: 'Yes', too_harsh: 'Too harsh', too_soft: 'Too soft' },
+      thanks: 'Thanks. You can change your answer.',
+      saveFailed: "We couldn't save that. Try again.",
+      changed: 'This rating has just changed. Please look again.',
+      fullRule: 'Full rule',
+    },
   },
 
   /** 06b spec "Today": the action cards. Hidden reasons use `health.why`. */
@@ -251,6 +309,56 @@ export const copy = {
     /** D4: the line on a vital's tile; {day} is the weekday. */
     onList: (day: string) => `On your list, due ${day}`,
     onListOverdue: 'On your list, overdue',
+    /** The "Why?" page of one card (06b PR-D). */
+    why: {
+      loading: 'Loading your figures',
+      loadFailed: "We couldn't load your figures. Try again.",
+      makesUp: 'What makes up this amount',
+      updating: 'These figures are being updated',
+      improved: 'Some items improved, which lowers the total.',
+      /** Sales fall: a customer bought more. */
+      improvedCustomers: 'Some customers bought more, which lowers the total.',
+      /** Spoken after a row's amount: its whole-percent share of the card's amount. */
+      share: (percent: number) => `${percent}% of the amount`,
+      /** A row of an estimate card; an improved item reads "+" (never a minus). */
+      lessProfit: (amount: string) => `${amount} less profit a month`,
+      improvedBy: (amount: string) => `+${amount} a month`,
+      noName: 'No name in Tally',
+      /** The rest row: what is not listed. */
+      others: {
+        supplier: (n: number) => (n === 1 ? '1 other supplier' : `${n} other suppliers`),
+        customer: (n: number) => (n === 1 ? '1 other customer' : `${n} other customers`),
+        item: (n: number) => (n === 1 ? '1 other item' : `${n} other items`),
+      },
+      everythingElse: 'Everything else',
+      how: 'How this is worked out',
+      /** The rule in the accountant's words: packages/metrics/r1-actions.yaml `method.rules`, word for word. */
+      rules: {
+        supplier_bills:
+          'Appears when the cash rating is Watch or Act now. The amount is supplier bills past their due date. Bills due in the next 7 days are shown beside it as a second amount and are not included in the first. The smallest-amount test and the order of the cards use the two together. Payments to suppliers not yet matched to a bill are not taken off. It is money to pay, never money to gain.',
+        overdue_collections:
+          'Appears when the collections rating is Watch or Act now. The amount is customer bills past their due date, in full. It is what is owed, not a forecast of what will be collected.',
+        unsold_stock:
+          'Appears when the stock rating is Watch or Act now. The amount is the cost value of items in stock with no sale in the last 90 days. Stock that was bought more than 90 days ago but is still selling is not included.',
+        margin_fall:
+          "Appears when the margin rating is Watch or Act now. The amount is an estimate per month: the fall in gross margin over the last 90 days, in points, times one third of the last 90 days' sales. When the margin is zero or below, the fall is counted from zero, or from the comparison if that is higher. A margin of exactly zero with no higher comparison has no amount, so it has no card.",
+        sales_fall:
+          'Appears when sales of the last 90 days are more than 10% below the comparison. The amount is an estimate per month: one third of the missing sales, times the current gross margin. It does not appear when the margin is zero or below.',
+      },
+      /** One Tally entry under a row. */
+      entry: {
+        opening: 'Opening balance',
+        noNumber: (type: string) => `${type}, No number in Tally`,
+        voucher: (type: string, number: string) => `${type} ${number}`,
+        bill: (bill: string) => `Bill ${bill}`,
+        due: (day: string) => `Due ${day}`,
+        /** A stock entry: the quantity without a sign. */
+        quantityIn: (n: number) => `${n} in`,
+        quantityOut: (n: number) => `${n} out`,
+      },
+      showMore: 'Show more',
+      entriesFailed: "We couldn't load these entries.",
+    },
   },
 
   noBusiness: {

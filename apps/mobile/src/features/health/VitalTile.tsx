@@ -1,8 +1,10 @@
 import type { Vital, VitalRating } from '@aiba/shared';
-import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { copy } from '../../copy';
-import { Card, Chip, Text, space, type ChipVariant, type ColorToken } from '../../ui';
+import { Card, Chip, Text, focusRing, space, type ChipVariant, type ColorToken } from '../../ui';
 import { figureText, vitalName, whyText } from './healthText';
 
 const text = copy.health;
@@ -22,8 +24,12 @@ export type VitalTileProps = {
   listLine?: string;
 };
 
-/** One vital on Today: name, rating chip, figure and the one-line reason, read out as one item. Not a button in PR-A. */
+/**
+ * One vital on Today: name, rating chip, figure and the one-line reason, read out as one item. A button that opens the
+ * vital's page, also when it is not rated (the page gives the reason).
+ */
 export function VitalTile({ vital, minWidth, listLine }: VitalTileProps) {
+  const [focused, setFocused] = useState(false);
   const name = vitalName(vital.key);
   const reason = whyText(vital.why);
   const figure = figureText(vital.figure);
@@ -32,10 +38,20 @@ export function VitalTile({ vital, minWidth, listLine }: VitalTileProps) {
   const spoken = [`${name}: ${rating ? text.ratings[rating] : reason}`, figure?.spoken, fromBooks, rating ? reason : null, listLine]
     .filter(Boolean)
     .join('. ');
+  // Android reads the exact rupee amount. On the web no label is set: the browser names the button by its visible words,
+  // so voice control matches them.
+  const label = Platform.OS === 'web' ? undefined : spoken;
 
   return (
-    <Card style={[styles.tile, { minWidth }]}>
-      <View accessible accessibilityLabel={spoken} style={styles.stack}>
+    <Card style={[styles.tile, { minWidth }, focused && focusRing]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={() => router.push(`/health/${vital.key}`)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={styles.stack}
+      >
         <Text variant="cardTitle">{name}</Text>
         {rating ? (
           <View style={styles.rating}>
@@ -63,7 +79,7 @@ export function VitalTile({ vital, minWidth, listLine }: VitalTileProps) {
             {listLine}
           </Text>
         ) : null}
-      </View>
+      </Pressable>
     </Card>
   );
 }

@@ -51,8 +51,21 @@ export {
   type Why,
 } from './health';
 export {
+  BUSINESS_TYPES,
+  FEEDBACK_ANSWERS,
+  toVitalDetail,
+  type BusinessType,
+  type FeedbackAnswer,
+  type Limit,
+  type LimitTest,
+  type SectorRange,
+  type VitalDetail,
+} from './healthDetail';
+export {
   ACTION_TYPES,
   toActions,
+  toEntries,
+  toWhy,
   weekDays,
   type Action,
   type ActionComparison,
@@ -63,4 +76,7 @@ export {
   type ActionStatus,
   type ActionType,
   type AnswerHow,
+  type Entry,
+  type WhyRow,
+  type WhyRows,
 } from './actions';

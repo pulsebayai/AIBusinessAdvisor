@@ -47,7 +47,7 @@
 import { toActions, type Actions } from '@aiba/shared';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Modal, Text, TextInput } from 'react-native';
 
 import { ActionsSection } from './ActionsSection';
 
@@ -158,6 +158,19 @@ const focused = () =>
   a11yEvent.mock.calls
     .filter((c) => c[1] === 'focus')
     .map((c) => (c[0] as { props?: { accessibilityLabel?: string } } | null)?.props?.accessibilityLabel ?? null);
+
+/** Cold-start warm-up, as in TodayScreen.test.tsx: RN's lazy modules load outside any test, on this hook's own budget. */
+beforeAll(async () => {
+  await render(
+    <Modal visible={false}>
+      <Text>warm-up</Text>
+      <TextInput />
+    </Modal>,
+  );
+  await act(async () => {
+    screen.unmount();
+  });
+}, 60_000);
 
 beforeEach(() => {
   push.mockReset();

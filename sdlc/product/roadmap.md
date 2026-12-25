@@ -1,5 +1,5 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-25 · Architecture lock: 06a · Schema lock: 06a
+Updated: 2026-12-25 · Architecture lock: 05b · Schema lock: 05b
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -12,8 +12,8 @@ Updated: 2026-12-25 · Architecture lock: 06a · Schema lock: 06a
 | 03c | opening-bills | Tally's opening bills copied and mapped as ordinary bills, the built-in Profit & Loss ledger classified, faster pull after small companies | Trust | 03a, 03b | src_tally, cdm.bill, cdm.bill_allocation, mapping job | yes | — | R1 | in-progress (merged and live on dev, PR #58; open: one green dev regression on mapping 03c.1, the layout of opening bills and of the Profit & Loss closing balance in a real Tally company) |
 | 04a | metrics-and-gates | Certified metric definitions (Ossie YAML), 35 metrics recalculated within about a minute of new data, data gates G1–G4, the 15 Dec audit fixes; no screen | Trust | 03a, 03b | metrics.*, metrics job | yes | — | R1 | shipped (PRs #26, #33, #34, 2026-12-25; figures show only for the sample company until an accountant certifies the definitions) |
 | 04b | data-connection | Data connection screen: per-area checks, gate results and how to fix them in Tally; consent screen | Trust | 04a | Data & team screen, consent | yes | — | R1 | in-progress (merged and live on dev, PRs #38, #52, #59; one green dev regression, run 51767150334, before #59; open: contact address in the build settings, TalkBack check, lawyer's review of the wording) |
-| 05a | health-score | Rating rules for cash, margin, collections and stock; score, daily record, electronics sector ranges; no screen | Health credibility | 04a | metrics.health_*, benchmark_range, health job | yes | — | R1 | in-progress (merged and live on dev, PRs #36, #43; open: one green dev regression; only the sample company is rated until an accountant certifies the rules) |
-| 05b | health-score | Today section, drill-down with own history and sector range, "feels right?" feedback, business type question | Health credibility | 05a | Today, drill-down screen, feedback | no | — | R1 | planned |
+| 05a | health-score | Rating rules for cash, margin, collections and stock; score, daily record, electronics sector ranges; no screen | Health credibility | 04a | metrics.health_*, benchmark_range, health job | yes | — | R1 | shipped (PRs #36, #43, 2026-12-25; green dev regression run 51760622286; only the sample company is rated until an accountant certifies the rules) |
+| 05b | health-score | Today section, drill-down with own history and sector range, "feels right?" feedback, business type question | Health credibility | 05a | Today, drill-down screen, feedback | no | — | R1 | in-progress (Today section merged and on dev, PR #54; vital page, feedback and business type with their migration in PR #61; open: one green dev regression, TalkBack check) |
 | 06a | action-rules | Card rules ADV-01, 07, 08, 09 and supplier bills, weekly plan, due days, "Why?", Tally entries, done and dismiss; no screen | Habit, Trust | 05a | metrics.action*, job | yes | — | R1 | in-progress |
 | 06b | action-screens | Today cards, day strip, "Why?", entries, done and dismiss with a reason, fix link on each vital | Habit, Trust | 06a, 05b | Today | no | — | R1 | planned |
 | 06c | insights-and-tasks | All insights (watch items, good news) and All tasks | Habit | 06a, 04b | All insights, All tasks | yes | — | R1 | planned |
@@ -24,7 +24,7 @@ Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, a
 
 ## Releases
 Every release passes the Release & regression policy (architecture.md). Records and evidence live in sdlc/releases/.
-- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–08 · Status: in-progress (01a, 01b, 02, 04a shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
+- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–08 · Status: in-progress (01a, 01b, 02, 04a, 05a shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
 - R2 — Engagement · Status: planned
 - R3 — Pilot expansion (X1–X4, cash forecast) · Status: planned
 
