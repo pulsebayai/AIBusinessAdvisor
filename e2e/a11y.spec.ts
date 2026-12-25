@@ -371,7 +371,7 @@ test.describe('Today', () => {
       await page.keyboard.press('Tab');
       const inside = await page.evaluate(() => {
         const label = document.activeElement?.getAttribute('aria-label');
-        return label === 'Sign out' || label === 'Close menu';
+        return ['Classic dashboard', 'Data connection', 'Sign out', 'Close menu'].includes(label ?? '');
       });
       expect(inside, `focus stays in the open menu (Tab ${i + 1})`).toBe(true);
     }
