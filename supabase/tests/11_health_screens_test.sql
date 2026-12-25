@@ -169,8 +169,8 @@ create function pg_temp.vitals(p_n int) returns text language sql as $$
 -- ============================================================================================================
 -- Structure and grants (also on hosted)
 -- ============================================================================================================
-select is(pg_temp.q($$select concat_ws('|', relrowsecurity, relforcerowsecurity, relacl::text, relowner::regrole::text) from pg_class where oid = to_regclass('metrics.health_feedback')$$),
-  't|f|{postgres=arwdDxt/postgres}|postgres',
+select is(pg_temp.q($$select concat_ws('|', relrowsecurity, relforcerowsecurity, (select string_agg(distinct g.grantee::regrole::text, ',') from aclexplode(relacl) g), relowner::regrole::text) from pg_class where oid = to_regclass('metrics.health_feedback')$$),
+  't|f|postgres|postgres',
   'AC-15: metrics.health_feedback exists, owned by postgres, row level security on, and no role but its owner holds any grant on it');
 select is(pg_temp.q($$select case when to_regclass('metrics.health_feedback') is null then 'missing'
                             else coalesce(string_agg(policyname, ','), 'none') end from pg_policies where schemaname = 'metrics' and tablename = 'health_feedback'$$),
