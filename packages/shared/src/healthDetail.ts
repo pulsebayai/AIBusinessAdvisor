@@ -7,7 +7,16 @@ import { MAIN, clean, figureOf, isNumber, isObject, toVital, type Vital, type Vi
 
 export type BusinessType = 'distributor' | 'retailer' | 'distributor_retailer';
 export type FeedbackAnswer = 'right' | 'too_harsh' | 'too_soft';
-export type LimitTest = 'short_of_bills' | 'close_to_bills' | 'margin_down' | 'overdue_share' | 'debtor_days_up' | 'unsold_share' | 'stock_days_up';
+export type LimitTest =
+  | 'no_cash'
+  | 'no_margin'
+  | 'short_of_bills'
+  | 'close_to_bills'
+  | 'margin_down'
+  | 'overdue_share'
+  | 'debtor_days_up'
+  | 'unsold_share'
+  | 'stock_days_up';
 
 /** One "What would change it" line: the rating it gives, its test, the limit and where the business stands. */
 export type Limit = {
@@ -84,14 +93,17 @@ function limitsOf(key: VitalKey, json: Record<string, unknown>, figures: Record<
   const cmp = main?.cmp ?? null;
   const share = (part: string, whole: string) => {
     const [a, b] = [num(part), num(whole)];
-    return a === null || b === null || b <= 0 ? null : (a / b) * 100;
+    // A total of 0 is 0%, as `metrics.rate_vitals` rates it (part × 0); a negative total is left out.
+    if (a === null || b === null || b < 0) return null;
+    return b === 0 ? 0 : (a / b) * 100;
   };
   const rise = cmp === null || cmp <= 0 ? null : (value / cmp - 1) * 100;
 
   switch (key) {
     case 'cash': {
+      const zero: Limit = { rating: 'act_now', test: 'no_cash', limit: 0, you: value };
       const [overdue, due7, unmatched] = [num('payables_overdue'), num('payables_due_7d'), num('payables_unmatched')];
-      if (overdue === null || due7 === null || unmatched === null) return [];
+      if (overdue === null || due7 === null || unmatched === null) return [zero];
       const lines: Limit[] = [
         { rating: 'act_now', test: 'short_of_bills', limit: clean(overdue + due7 - unmatched), you: value },
         {
@@ -102,12 +114,13 @@ function limitsOf(key: VitalKey, json: Record<string, unknown>, figures: Record<
           ratio: l.cash_watch_ratio,
         },
       ];
-      return lines.filter((x) => x.limit > 0);
+      return [zero, ...lines.filter((x) => x.limit > 0)];
     }
     case 'margin': {
+      const zero: Limit = { rating: 'act_now', test: 'no_margin', limit: 0, you: value };
       const basis = json.comparison_basis;
-      if (cmp === null || (basis !== 'last_year' && basis !== 'prev_3m')) return [];
-      return pair('margin_down', l.margin_act_points, l.margin_watch_points, clean(cmp - value));
+      if (cmp === null || (basis !== 'last_year' && basis !== 'prev_3m')) return [zero];
+      return [zero, ...pair('margin_down', l.margin_act_points, l.margin_watch_points, clean(cmp - value))];
     }
     case 'collections': {
       const overdue = share('overdue_receivables', 'receivables_ageing');

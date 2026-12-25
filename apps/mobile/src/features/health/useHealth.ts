@@ -49,8 +49,11 @@ export type KeptAnswer<T> = {
   /** The last load failed, or the shown answer was dropped at 10 minutes. */
   failed: boolean;
   retry(): void;
-  /** Loads again without hiding what is shown; resolves once that load settles or is overtaken. */
-  reload(): Promise<void>;
+  /**
+   * Loads again without hiding what is shown. Resolves only when the load it started has settled (or a newer load that
+   * overtook it): true for a good answer, false otherwise; false at once without a business, and on unmount.
+   */
+  reload(): Promise<boolean>;
 };
 
 /**
@@ -75,7 +78,20 @@ export function useKeptAnswer<T>(
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [prevBusinessId, setPrevBusinessId] = useState(businessId);
-  const waiting = useRef<(() => void)[]>([]);
+  /** The attempt last asked for (ahead of `attempt` until React renders), and who waits for which attempt. */
+  const asked = useRef(0);
+  const waiting = useRef<{ attempt: number; resolve: (good: boolean) => void }[]>([]);
+  const askable = useRef(businessId);
+  useEffect(() => {
+    askable.current = businessId;
+  }, [businessId]);
+
+  /** Settles every reload whose load is this attempt or an earlier one (a newer load overtakes the older). */
+  const settle = useCallback((upTo: number, good: boolean) => {
+    const done = waiting.current.filter((w) => w.attempt <= upTo);
+    waiting.current = waiting.current.filter((w) => w.attempt > upTo);
+    done.forEach((w) => w.resolve(good));
+  }, []);
 
   // Nothing to ask: forget the kept answer, so it is not drawn again when the business is askable once more.
   if (prevBusinessId !== businessId) {
@@ -85,22 +101,26 @@ export function useKeptAnswer<T>(
 
   // Loads; a failed load keeps what is shown (its own expiry still applies).
   useEffect(() => {
-    if (!businessId) return;
+    if (!businessId) {
+      settle(Infinity, false);
+      return;
+    }
     let current = true;
     const sentAt = Date.now();
-    const done = () => waiting.current.splice(0).forEach((resolve) => resolve());
     void load(businessId).then((next) => {
       if (!current) return; // a newer load, another business or an unmount
       const failed = 'failed' in next;
       setSettled({ businessId, refreshKey, attempt, failed });
       if (!('failed' in next)) setShown({ businessId, value: next.value, sentAt });
-      done();
+      settle(attempt, !failed && next.value !== null);
     });
     return () => {
       current = false;
-      done();
     };
-  }, [businessId, refreshKey, attempt, load]);
+  }, [businessId, refreshKey, attempt, load, settle]);
+
+  // Unmounted: nobody is left to answer a reload.
+  useEffect(() => () => settle(Infinity, false), [settle]);
 
   // Expiry of the shown answer: a timer, and a check when the app becomes active (native timers pause meanwhile).
   useEffect(() => {
@@ -121,13 +141,19 @@ export function useKeptAnswer<T>(
 
   const retry = useCallback(() => {
     setSettled(null); // a failed retry shows the error, not what failed before
-    setAttempt((n) => n + 1);
+    asked.current += 1;
+    setAttempt(asked.current);
   }, []);
   const reload = useCallback(
     () =>
-      new Promise<void>((resolve) => {
-        waiting.current.push(resolve);
-        setAttempt((n) => n + 1);
+      new Promise<boolean>((resolve) => {
+        if (!askable.current) {
+          resolve(false);
+          return;
+        }
+        asked.current += 1;
+        waiting.current.push({ attempt: asked.current, resolve });
+        setAttempt(asked.current);
       }),
     [],
   );

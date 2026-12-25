@@ -34,7 +34,8 @@ export type UseVital = {
   state: 'loading' | 'ready' | 'none' | 'error';
   detail: VitalDetail | null;
   retry(): void;
-  reload(): Promise<void>;
+  /** Resolves when its own load settles: true for a good answer (fix A). */
+  reload(): Promise<boolean>;
 };
 
 /** A malformed answer is a failure, never shown. */

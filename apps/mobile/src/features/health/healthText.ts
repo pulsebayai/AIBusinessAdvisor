@@ -138,29 +138,42 @@ const page = text.page;
 /** A number as written in a sentence: at most 2 places, no trailing zeros. */
 const plain = (x: number) => String(Math.round(x * 100) / 100).replace('-', MINUS);
 
+/** `x` to `places` decimals, with a real minus sign. */
+const fixed = (x: number, places: number) => x.toFixed(places).replace('-', MINUS);
+
 /**
- * Where the business stands, to `places` decimals; more (up to 2 extra) when rounding would show the limit itself,
- * so 30.3% is never written as the 30% limit it is above.
+ * Where the business stands against a limit, to `places` decimals, with its unit; one more decimal when rounding
+ * would show the limit itself (30.3% is never written as the 30% limit it is above). When even that still reads as
+ * the limit: "just over 25%" / "just under 25%", never "25.00%"; exactly on the limit it is the limit (fix E).
  */
-function near(you: number, limit: number, places: number): string {
+function near(you: number, limit: number, places: number, unit: string, limitShown: string): string {
+  if (you === limit) return `${limitShown}${unit}`;
+  const shown = fixed(you, places);
+  if (Number(you.toFixed(places)) !== limit) return `${shown}${unit}`;
+  if (Number(you.toFixed(places + 1)) !== limit) return `${fixed(you, places + 1)}${unit}`;
+  return you > limit ? page.justOver(`${limitShown}${unit}`) : page.justUnder(`${limitShown}${unit}`);
+}
+
+/**
+ * "up 8%", "down 10%", "no change"; `rise` = +1 when a positive `you` is a rise, −1 a fall (the margin's fall in
+ * points), so the word always follows the direction (fix J).
+ */
+function change(you: number, limit: number, places: number, unit: string, limitShown: string, rise: 1 | -1): string {
   const size = Math.abs(you);
-  let p = places;
-  while (p < places + 2 && size !== limit && Number(size.toFixed(p)) === limit) p += 1;
-  return size.toFixed(p);
+  if (Number(size.toFixed(places)) === 0) return page.noChange;
+  const shown = near(size, limit, places, unit, limitShown);
+  return you * rise > 0 ? page.up(shown) : page.down(shown);
 }
 
-/** "up 8%", "down 10%", "no change"; `unit` follows the number. `rise` = +1 when a positive `you` is a rise, −1 a fall. */
-function change(you: number, limit: number, places: number, unit: string, rise: 1 | -1): string {
-  const shown = near(you, limit, places);
-  if (Number(shown) === 0) return page.noChange;
-  return you * rise > 0 ? page.up(`${shown}${unit}`) : page.down(`${shown}${unit}`);
-}
-
-/** One "What would change it" line, e.g. "Watch: more than 25% overdue. You: 37%." */
+/** One "What would change it" line, e.g. "Watch: more than 25% overdue. You: 30%." */
 export function limitText(l: Limit): string {
   const rating = text.ratings[l.rating];
   const w = page.limits;
   switch (l.test) {
+    case 'no_cash':
+      return page.limit(rating, w.noCash, rupees(l.you));
+    case 'no_margin':
+      return page.limit(rating, w.noMargin, near(l.you, l.limit, 1, '%', plain(l.limit)));
     case 'short_of_bills': {
       const [limit, you] = twoRupees(l.limit, l.you);
       return page.limit(rating, w.shortOfBills(limit), you);
@@ -169,14 +182,18 @@ export function limitText(l: Limit): string {
       const [limit, you] = twoRupees(l.limit, l.you);
       return page.limit(rating, w.closeToBills(limit, plain(l.ratio ?? 0)), you);
     }
-    case 'margin_down':
-      return page.limit(rating, w.marginDown(oneDecimal(l.limit)), change(l.you, l.limit, 1, '', -1));
+    case 'margin_down': {
+      const points = oneDecimal(l.limit);
+      return page.limit(rating, w.marginDown(points), change(l.you, l.limit, 1, page.pointsUnit, points, -1));
+    }
     case 'overdue_share':
-      return page.limit(rating, w.overdueShare(plain(l.limit)), `${near(l.you, l.limit, 0)}%`);
+      return page.limit(rating, w.overdueShare(plain(l.limit)), near(l.you, l.limit, 0, '%', plain(l.limit)));
     case 'unsold_share':
-      return page.limit(rating, w.unsoldShare(plain(l.limit)), `${near(l.you, l.limit, 0)}%`);
+      return page.limit(rating, w.unsoldShare(plain(l.limit)), near(l.you, l.limit, 0, '%', plain(l.limit)));
+    case 'debtor_days_up':
+      return page.limit(rating, w.debtorDaysUp(plain(l.limit)), change(l.you, l.limit, 0, '%', plain(l.limit), 1));
     default:
-      return page.limit(rating, w.up(plain(l.limit)), change(l.you, l.limit, 0, '%', 1));
+      return page.limit(rating, w.stockDaysUp(plain(l.limit)), change(l.you, l.limit, 0, '%', plain(l.limit), 1));
   }
 }
 

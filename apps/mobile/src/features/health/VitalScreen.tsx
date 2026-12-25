@@ -122,7 +122,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-type RatingProps = { detail: VitalDetail; businessId: string; reload: () => Promise<void> };
+type RatingProps = { detail: VitalDetail; businessId: string; reload: () => Promise<boolean> };
 
 /** The page body for a vital; only the reason when it is not rated. */
 function Rating({ detail, businessId, reload }: RatingProps) {

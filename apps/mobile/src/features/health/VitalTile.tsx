@@ -1,7 +1,7 @@
 import type { Vital, VitalRating } from '@aiba/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { copy } from '../../copy';
 import { Card, Chip, Text, focusRing, space, type ChipVariant, type ColorToken } from '../../ui';
@@ -36,12 +36,16 @@ export function VitalTile({ vital, minWidth }: VitalTileProps) {
   const spoken = [`${name}: ${rating ? text.ratings[rating] : reason}`, figure?.spoken, fromBooks, rating ? reason : null]
     .filter(Boolean)
     .join('. ');
+  // Web: the name is the visible words in visible order, so voice control matches it (axe label-content-name-mismatch);
+  // Android keeps the exact rupee amount (fix I).
+  const visible = [name, rating ? text.ratings[rating] : null, figure?.shown, fromBooks, reason].filter(Boolean).join(' ');
+  const label = Platform.OS === 'web' ? visible : spoken;
 
   return (
     <Card style={[styles.tile, { minWidth }, focused && focusRing]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={spoken}
+        accessibilityLabel={label}
         onPress={() => router.push(`/health/${vital.key}`)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
