@@ -62,3 +62,10 @@ No database lock. Both can be built on top of 06a's branch before it merges.
   6. After Cancel or a failed dismiss, focus returns to that card's Dismiss button.
   7. Texts without a date: "Marked done. We will check Tally.", "Noted. We will check Tally.", "Hidden for a while. It can return if the problem remains."
 - Next: tester.
+
+#### tester · PR-C review changes 1 to 7, tests first · 2026-12-25
+- Read: plan-06b (reviewer · PR-C), spec-06b AC-5, 6, 8, 10, 17, 18; `useActions`, `ActionsSection`, `ActionCard`, `actionText`, `scrub`.
+- Produced: new tests in `lib/scrub.test.ts` (1), `features/actions/ActionsSection.test.tsx` (2, 3, 6, 7; choices C15 to C18), `features/today/TodayActions.test.tsx` (2 to 5, a business switch during a tap, an older poll answer after a tap's reload; choices T7 to T12). Migration name in three headers corrected to `20261226000301_action_rules.sql`; `figureReport.test.ts` imports first (jest.mock is hoisted, no change in meaning). Commit: see `git log` (prefix `test:`).
+- Changed assertion: TodayActions "busy (55P03) … the choice stays": `callsTo('actions')` 1 → 2 (a failed tap now reloads), plus "couldn't save" still shown.
+- Red: 28 new tests fail on the missing behaviour only. Green before code: "a poll answer arriving after a tap's reload is not shown" (T12, the existing request counter already drops it; kept as a guard).
+- Next: builder, the seven changes.

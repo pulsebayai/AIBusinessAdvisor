@@ -7,7 +7,7 @@ import { BUSINESS } from './users';
 /**
  * 06b PR-C: `actions`, `action_why` and `tap_action` fulfilled by page.route, beside Today's two calls and the health
  * section's two (helpers/health.ts), so the specs run the same locally and on hosted dev and write nothing. Rows are
- * the shape of 06a's functions (supabase/migrations/20261226000100_action_rules.sql) for made-up cards of the
+ * the shape of 06a's functions (supabase/migrations/20261226000301_action_rules.sql) for made-up cards of the
  * synthetic sample company; names end in "(test)". 06a's functions have their own pgTAP tests.
  * Clock: 18:30 IST Thu 24 Dec 2026 (helpers/health.ts NOW); this week is Mon 21 to Sat 26 Dec.
  */

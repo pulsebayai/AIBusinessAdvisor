@@ -1,6 +1,6 @@
 /**
  * 06b PR-C step 1 — the action cards' logic (AC-1, 3 to 6, 14, 15): rows of `metrics.actions` (06a, merged:
- * supabase/migrations/20261226000100_action_rules.sql) → what Today shows. Pure, no texts. `toWhy` is PR-D.
+ * supabase/migrations/20261226000301_action_rules.sql) → what Today shows. Pure, no texts. `toWhy` is PR-D.
  *
  * Contract (plan-06b "Interfaces", literal unless named in Choices):
  *   toActions(rows, today) → Actions | null; null when the answer is not a list or a row is malformed.

@@ -10,7 +10,7 @@
  *   card without names. Same loading and 10-minute rules as useHealth. `tap` calls rpc('tap_action', { p_action_id,
  *   p_tap, p_reason? }); nothing changes on screen until the server answers; after success, AIB61 or AIB62 it asks for
  *   the cards again; 55P03 is tried twice more, one second apart.
- * Rows are the shape of 06a's `metrics.actions` and `metrics.action_why` (supabase/migrations/20261226000100_action_rules.sql).
+ * Rows are the shape of 06a's `metrics.actions` and `metrics.action_why` (supabase/migrations/20261226000301_action_rules.sql).
  * Choices (tester, 2026-12-25), beside ActionsSection.test.tsx's:
  *  T1 the cards are asked for exactly when the health section is (header `fresh` or `stale`, not sales staff), after
  *     the two health calls.
@@ -21,6 +21,17 @@
  *     at once, with no retry; while a tap is being saved its card's buttons send nothing more.
  *  T5 D4: a vital with an open card has the line "On your list, due Thu" (weekday of the due day) on its tile.
  *  T6 the role comes from Today's header: only `owner` may tap.
+ * Settled after review (plan-06b "reviewer · PR-C", changes 2 to 5; tester, 2026-12-25):
+ *  T7 the names: `action_why` rows with an amount of 0 or less are left out (an improved item, a credit); an estimate
+ *     card lists the rest without amounts ("Largest: A, B").
+ *  T8 D4 for an overdue card: the tile says "On your list, overdue" (no weekday).
+ *  T9 after a saved tap (or AIB61/AIB62) whose reload fails, the cards are asked once more, within 1 s, and then not
+ *     again until the next poll; a tap that failed (any error, a rejection, 55P03 three times) also asks for the cards
+ *     once, and "We couldn't save that. Try again." stays after that answer.
+ *  T10 "Figure looks wrong" is reported only when the card was among the open cards on screen before the tap.
+ *  T11 another business frees the buttons at once (`saving` null, `failed` null in the same render); the old tap's
+ *     end then changes nothing: no message, no `saving`, no reload of either business.
+ *  T12 an answer to an earlier request for the cards that arrives after a tap's reload is not shown.
  */
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
 import { AppState } from 'react-native';
@@ -504,7 +515,8 @@ describe('AC-10: a failed tap', () => {
     expect(buttons(/^Done/)).toHaveLength(2);
     await tick(10_000);
     expect(callsTo('tap_action')).toHaveLength(3);
-    expect(callsTo('actions')).toHaveLength(1);
+    expect(callsTo('actions')).toHaveLength(2); // T9: a failed tap also asks for the cards once
+    expect(screen.getByText(COULDNT_SAVE)).toBeOnTheScreen();
   });
 
   it('busy once, then saved → done, with no error', async () => {
@@ -685,5 +697,262 @@ describe('useActions', () => {
     await rerender({ key: 2 });
     await tick(0);
     expect(callsTo('actions')).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------- review changes (plan-06b "reviewer · PR-C")
+
+type Deferred = { promise: Promise<Res>; resolve: (r: Res) => void };
+function deferred(): Deferred {
+  let resolve: (r: Res) => void = () => {};
+  const promise = new Promise<Res>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+/** Answers in turn; the last one repeats. */
+const inTurn = (...list: Answer[]): Answer => {
+  let n = 0;
+  return (args) => list[Math.min(n++, list.length - 1)](args);
+};
+
+const MARGIN = row('margin_fall', {
+  vital: 'margin', amount: 70000, kind: 'profit_month', confidence: 'medium', rating: 'watch', due_on: '2026-12-26', rank: 3,
+  figures: { gross_margin_pct_90d: f(9.2, 11, 'last_year'), net_sales_90d: f(14000000, 15000000, 'last_year'), rating_method: 1 },
+});
+
+describe('AC-5 (change 2): only names with an amount above 0 are listed (T7)', () => {
+  it('a bills card leaves out a name at 0 and one below 0', async () => {
+    whyAnswer = (args) =>
+      Promise.resolve(
+        ok(
+          args?.p_action_id === 'a-supplier_bills'
+            ? [
+                { subject_kind: 'party', subject_id: 'p1', name: 'Sharma Traders (test)', amount: 1820000, details: {} },
+                { subject_kind: 'party', subject_id: 'p2', name: 'Gupta Distributors (test)', amount: 0, details: {} },
+              ]
+            : [
+                { subject_kind: 'party', subject_id: 'p3', name: 'Mehta Retail (test)', amount: -50000, details: {} },
+                { subject_kind: 'party', subject_id: 'p4', name: 'Rao Electronics (test)', amount: -20000, details: {} },
+              ],
+        ),
+      );
+    await renderToday();
+    expect(screen.getByText('Largest: Sharma Traders (test) ₹18.2L')).toBeOnTheScreen();
+    expect(screen.queryAllByText(/Gupta|Mehta|Rao/)).toHaveLength(0);
+    expect(screen.getAllByText(/^Largest:/)).toHaveLength(1);
+  });
+
+  it('an estimate card: "Largest: A", without amounts, and an improved item is left out', async () => {
+    actionsAnswer = answer(ok([MARGIN]));
+    whyAnswer = () =>
+      Promise.resolve(
+        ok([
+          { subject_kind: 'item', subject_id: 'i1', name: 'LED TV 43in (test)', amount: 40000, details: {} },
+          { subject_kind: 'item', subject_id: 'i2', name: 'Soundbar 2.1 (test)', amount: -5000, details: {} },
+        ]),
+      );
+    await renderToday();
+    expect(screen.getByText('about ₹70,000 less profit a month')).toBeOnTheScreen();
+    expect(screen.getByText('Largest: LED TV 43in (test)')).toBeOnTheScreen();
+    expect(screen.queryAllByText(/Soundbar/)).toHaveLength(0);
+  });
+});
+
+describe('AC-6 (change 3): the tile of an overdue card (T8)', () => {
+  it('says "On your list, overdue"', async () => {
+    actionsAnswer = answer(ok([{ ...SUPPLIER, due_on: '2026-12-22', overdue: true, first_on: '2026-12-14' }, COLLECT]));
+    await renderToday();
+    const cash = within(screen.getByLabelText(/^Cash\b/));
+    expect(cash.getByText('On your list, overdue')).toBeOnTheScreen();
+    expect(cash.queryAllByText(/^On your list, due/)).toHaveLength(0);
+    expect(within(screen.getByLabelText(/^Collections\b/)).getByText('On your list, due Sat')).toBeOnTheScreen();
+  });
+});
+
+describe('AC-10 (change 4): reloading after a tap (T9)', () => {
+  it('saved, the reload fails → asked once more, and the card shows its line', async () => {
+    await renderToday();
+    tapAnswer = answer(ok('done'));
+    actionsAnswer = inTurn(answer(fail('XX000')), answer(ok([done(SUPPLIER), COLLECT])));
+    await press(/^Done/);
+    await tick(1_000);
+    expect(callsTo('actions')).toHaveLength(3);
+    expect(screen.getByText(MARKED_DONE)).toBeOnTheScreen();
+    expect(screen.queryByText(COULDNT_SAVE)).toBeNull();
+  });
+
+  it('saved, both reloads fail → no third try before the poll, and no "couldn\'t save"', async () => {
+    await renderToday();
+    tapAnswer = answer(ok('done'));
+    actionsAnswer = answer(fail('XX000'));
+    await press(/^Done/);
+    await tick(1_000);
+    expect(callsTo('actions')).toHaveLength(3);
+    await tick(60_000);
+    expect(callsTo('actions')).toHaveLength(3);
+    expect(callsTo('tap_action')).toHaveLength(1);
+    expect(screen.queryByText(COULDNT_SAVE)).toBeNull();
+  });
+
+  it('changed elsewhere (AIB62), the reload fails → asked once more', async () => {
+    tapAnswer = answer(fail('AIB62'));
+    await renderToday();
+    actionsAnswer = inTurn(answer(fail('XX000')), answer(ok([done(SUPPLIER), COLLECT])));
+    await press(/^Done/);
+    await tick(1_000);
+    expect(callsTo('actions')).toHaveLength(3);
+    expect(screen.getByText(MARKED_DONE)).toBeOnTheScreen();
+  });
+
+  it.each<[string, Answer]>([
+    ['a server error', answer(fail('XX000'))],
+    ['a rejection', reject],
+  ])('a failed tap (%s) asks for the cards once; its message stays after the answer', async (_name, t) => {
+    tapAnswer = t;
+    await renderToday();
+    await press(/^Done/);
+    await tick(5_000);
+    expect(callsTo('tap_action')).toHaveLength(1);
+    expect(callsTo('actions')).toHaveLength(2);
+    expect(screen.getByText(COULDNT_SAVE)).toBeOnTheScreen();
+    expect(screen.getByText('₹47.1L')).toBeOnTheScreen();
+  });
+});
+
+describe('D5 (change 4): "Figure looks wrong" is reported only for a card that was open (T10)', () => {
+  it('an answered card: saved, not reported', async () => {
+    actionsAnswer = answer(ok([SUPPLIER, dismissed(COLLECT, 'not_relevant', '2027-01-21')]));
+    tapAnswer = answer(ok('dismissed'));
+    const { result } = await renderHook(() => useActions(NEXA_ID, 1));
+    await tick(0);
+    await tick(0);
+    expect(result.current.actions?.answered.map((a) => a.id)).toEqual(['a-overdue_collections']);
+    await act(async () => {
+      await result.current.tap('a-overdue_collections', 'dismiss', 'figure_looks_wrong');
+    });
+    expect(taps()).toEqual([['a-overdue_collections', 'dismiss', 'figure_looks_wrong']]);
+    expect(reportFigureLooksWrong).not.toHaveBeenCalled();
+  });
+
+  it('an open card: saved and reported with its type', async () => {
+    tapAnswer = answer(ok('dismissed'));
+    const { result } = await renderHook(() => useActions(NEXA_ID, 1));
+    await tick(0);
+    await tick(0);
+    await act(async () => {
+      await result.current.tap('a-overdue_collections', 'dismiss', 'figure_looks_wrong');
+    });
+    expect(jest.mocked(reportFigureLooksWrong).mock.calls).toEqual([['overdue_collections']]);
+  });
+});
+
+describe('change 5: another business while a tap is being saved (T11)', () => {
+  const OTHER_CARD = { ...SUPPLIER, id: 'b-supplier_bills' };
+
+  it.each<[string, Res]>([
+    ['the old tap then fails', fail('XX000')],
+    ['the old tap then saves', ok('done')],
+  ])('the hook: buttons free at once; %s → nothing changes', async (_name, end) => {
+    const pending = deferred();
+    tapAnswer = () => pending.promise;
+    const { result, rerender } = await renderHook(({ id }: { id: string }) => useActions(id, 1), { initialProps: { id: NEXA_ID } });
+    await tick(0);
+    await tick(0);
+    await act(async () => {
+      void result.current.tap('a-supplier_bills', 'done');
+    });
+    expect(result.current.saving).toBe('a-supplier_bills');
+    actionsAnswer = answer(ok([OTHER_CARD]));
+    await rerender({ id: OTHER_ID });
+    expect(result.current.saving).toBeNull();
+    expect(result.current.failed).toBeNull();
+    await tick(0);
+    await tick(0);
+    expect(result.current.actions?.open.map((a) => a.id)).toEqual(['b-supplier_bills']);
+    const loads = callsTo('actions').length;
+    await act(async () => {
+      pending.resolve(end);
+    });
+    await tick(1_000);
+    expect(result.current.saving).toBeNull();
+    expect(result.current.failed).toBeNull();
+    expect(callsTo('actions')).toHaveLength(loads);
+    expect(result.current.actions?.open.map((a) => a.id)).toEqual(['b-supplier_bills']);
+  });
+
+  it('the hook: the new business can tap while the old tap is still out', async () => {
+    tapAnswer = never;
+    const { result, rerender } = await renderHook(({ id }: { id: string }) => useActions(id, 1), { initialProps: { id: NEXA_ID } });
+    await tick(0);
+    await tick(0);
+    await act(async () => {
+      void result.current.tap('a-supplier_bills', 'done');
+    });
+    actionsAnswer = answer(ok([OTHER_CARD]));
+    await rerender({ id: OTHER_ID });
+    await tick(0);
+    await tick(0);
+    await act(async () => {
+      void result.current.tap('b-supplier_bills', 'done');
+    });
+    expect(taps()).toEqual([
+      ['a-supplier_bills', 'done', null],
+      ['b-supplier_bills', 'done', null],
+    ]);
+    expect(result.current.saving).toBe('b-supplier_bills');
+  });
+
+  it('on Today: the new business\'s Done works, and the old tap\'s failure is not shown', async () => {
+    const pending = deferred();
+    store.get.mockResolvedValue(null);
+    await renderToday();
+    await tick(POLL - 3_000); // the tap goes out 3 s before the poll, well inside its 10 s limit
+    tapAnswer = () => pending.promise;
+    await press(/^Done/);
+    expect(taps()).toEqual([['a-supplier_bills', 'done', null]]);
+    headerAnswer = answer(ok([headerRow('fresh', { business_id: OTHER_ID, business_name: 'Other Traders (test)' })]));
+    checksAnswer = answer(ok([checksRow(OTHER_ID)]));
+    actionsAnswer = answer(ok([OTHER_CARD]));
+    await tick(3_000);
+    await screen.findByText('Other Traders (test)');
+    for (let i = 0; i < 4; i += 1) await tick(0);
+    expect(screen.getByText(SUPPLIER_TITLE)).toBeOnTheScreen();
+    const doneButton = screen.getAllByRole('button', { name: /^Done/ })[0];
+    expect(doneButton).toBeEnabled();
+    tapAnswer = never;
+    await press(/^Done/);
+    expect(taps()).toEqual([
+      ['a-supplier_bills', 'done', null],
+      ['b-supplier_bills', 'done', null],
+    ]);
+    const nexaLoads = () => callsTo('actions').filter(([, a]) => a.p_business_id === NEXA_ID).length;
+    const before = nexaLoads();
+    await act(async () => {
+      pending.resolve(fail('XX000'));
+    });
+    await tick(1_000);
+    expect(screen.queryByText(COULDNT_SAVE)).toBeNull();
+    expect(nexaLoads()).toBe(before);
+  });
+});
+
+describe('change 4/5: a poll answer arriving after a tap\'s reload is not shown (T12)', () => {
+  it('the older answer is dropped', async () => {
+    await renderToday();
+    const poll = deferred();
+    actionsAnswer = inTurn(() => poll.promise, answer(ok([done(SUPPLIER), COLLECT])));
+    await tick(POLL); // the poll's request for the cards is out
+    expect(callsTo('actions')).toHaveLength(2);
+    tapAnswer = answer(ok('done'));
+    await press(/^Done/);
+    expect(callsTo('actions')).toHaveLength(3);
+    expect(screen.getByText(MARKED_DONE)).toBeOnTheScreen();
+    await act(async () => {
+      poll.resolve(ok([SUPPLIER, COLLECT]));
+    });
+    await tick(0);
+    expect(screen.getByText(MARKED_DONE)).toBeOnTheScreen();
+    expect(screen.queryByText('₹47.1L')).toBeNull();
   });
 });

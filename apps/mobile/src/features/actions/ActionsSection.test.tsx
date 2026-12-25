@@ -34,10 +34,20 @@
  *  C14 each open card has one element whose spoken label starts with its title and holds every line shown on the card
  *     (amounts exact, "₹47,09,245"; due or overdue day; comparison; "Estimate"); buttons are named "Why?", "Done",
  *     "Dismiss", "Undo" (a longer label may follow the word).
+ * Settled after review (plan-06b "reviewer · PR-C", changes 2, 3, 6, 7; tester, 2026-12-25):
+ *  C15 an estimate card (margin, sales) lists its largest names without amounts: "Largest: A, B" (AC-5); bills and
+ *     stock keep C7. Names with an amount of 0 or less are dropped by `useActions` (TodayActions.test.tsx), not here.
+ *  C16 "On your list since {date}" only on an overdue card (AC-6), on screen and in the spoken label.
+ *  C17 after Cancel, or after a dismiss that failed (`failed.id` = that card, `why: 'failed'`), focus returns to that
+ *     card's Dismiss button: `AccessibilityInfo.sendAccessibilityEvent(<the button's host element>, 'focus')` on
+ *     native (Platform.OS in Jest is ios); the element is told by its spoken label, "Dismiss: {title}".
+ *  C18 an answer without a return day reads "Marked done. We will check Tally.", "Noted. We will check Tally.",
+ *     "Hidden for a while. It can return if the problem remains."
  */
 import { toActions, type Actions } from '@aiba/shared';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { AccessibilityInfo } from 'react-native';
 
 import { ActionsSection } from './ActionsSection';
 
@@ -142,8 +152,16 @@ const press = async (el: Parameters<typeof fireEvent.press>[0]) => {
 /** All visible text in tree order, for "comes before" checks. */
 const order = () => JSON.stringify(screen.toJSON());
 
+const a11yEvent = AccessibilityInfo.sendAccessibilityEvent as unknown as jest.Mock;
+/** Spoken labels of the elements focus was sent to, in order. */
+const focused = () =>
+  a11yEvent.mock.calls
+    .filter((c) => c[1] === 'focus')
+    .map((c) => (c[0] as { props?: { accessibilityLabel?: string } } | null)?.props?.accessibilityLabel ?? null);
+
 beforeEach(() => {
   push.mockReset();
+  a11yEvent.mockClear();
 });
 
 // ---------------------------------------------------------------- AC-1: each card
@@ -462,5 +480,100 @@ describe('AC-15: an unknown code gives a safe text, never a blank or the code', 
   it('no code of any kind is on screen', async () => {
     await show([SUPPLIER, hidden(COLLECT, 'G4_cost_coverage_low'), done(STOCK), dismissed(MARGIN, 'too_busy', null), closed(SALES, 'gone')]);
     none(/[a-z]+_[a-z_]+/);
+  });
+});
+
+// ---------------------------------------------------------------- review changes (plan-06b "reviewer · PR-C")
+
+describe('AC-5 (change 2): an estimate card names its largest without amounts (C15)', () => {
+  const ITEMS = {
+    'a-margin_fall': [{ name: 'LED TV 43in (test)', amount: 40000 }, { name: 'Soundbar 2.1 (test)', amount: 30000 }],
+    'a-sales_fall': [{ name: 'Mehta Retail (test)', amount: 18000 }],
+  };
+
+  it('margin fall: "Largest: A, B", no rupee in the line or in its spoken part', async () => {
+    await show([MARGIN], { largest: ITEMS });
+    expect(text('Largest: LED TV 43in (test), Soundbar 2.1 (test)')).toBeOnTheScreen();
+    none(/₹40,000|₹30,000/);
+    const label = screen.getByLabelText(new RegExp(`^${TITLE.margin_fall}`)).props.accessibilityLabel as string;
+    expect(label).toContain('Largest: LED TV 43in (test), Soundbar 2.1 (test)');
+    expect(label).not.toMatch(/40,000|30,000/);
+  });
+
+  it('sales fall with one name', async () => {
+    await show([SALES], { largest: ITEMS });
+    expect(text('Largest: Mehta Retail (test)')).toBeOnTheScreen();
+    none(/₹18,000/);
+  });
+
+  it('a bills card keeps the amounts beside the names (C7)', async () => {
+    await show([SUPPLIER, MARGIN], { largest: { ...LARGEST, ...ITEMS } });
+    expect(text('Largest: Sharma Traders (test) ₹18.2L, Gupta Distributors (test) ₹17.1L')).toBeOnTheScreen();
+    expect(text('Largest: LED TV 43in (test), Soundbar 2.1 (test)')).toBeOnTheScreen();
+  });
+});
+
+describe('AC-6 (change 3): "On your list since" only on an overdue card (C16)', () => {
+  it('a card from an earlier week that is not overdue has no "since", on screen or spoken', async () => {
+    await show([{ ...SUPPLIER, first_on: '2026-12-14', due_on: '2026-12-26', overdue: false }]);
+    expect(text('Due Sat 26 Dec')).toBeOnTheScreen();
+    none(/^On your list since/);
+    const label = screen.getByLabelText(new RegExp(`^${TITLE.supplier_bills}`)).props.accessibilityLabel as string;
+    expect(label).not.toContain('On your list since');
+  });
+
+  it('the overdue card from an earlier week keeps it', async () => {
+    await show([MARGIN]);
+    expect(text('On your list since Mon 14 Dec')).toBeOnTheScreen();
+  });
+});
+
+describe('AC-17 (change 6): focus returns to the card\'s Dismiss button (C17)', () => {
+  const DISMISS_COLLECT = `Dismiss: ${TITLE.overdue_collections}`;
+  const section = (p: { saving?: string | null; failed?: { id: string; why: 'failed' | 'too_late' } | null }, onTap: jest.Mock) => (
+    <ActionsSection
+      actions={actionsOf([SUPPLIER, COLLECT])}
+      largest={LARGEST}
+      today={TODAY}
+      canAct
+      onTap={onTap}
+      saving={p.saving ?? null}
+      failed={p.failed ?? null}
+    />
+  );
+
+  it('after Cancel', async () => {
+    const onTap = await show([SUPPLIER, COLLECT]);
+    await press(buttons(/^Dismiss/)[1]);
+    await press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onTap).not.toHaveBeenCalled();
+    expect(focused().at(-1)).toBe(DISMISS_COLLECT);
+  });
+
+  it('after a dismiss that failed', async () => {
+    const onTap = jest.fn();
+    const r = await render(section({}, onTap));
+    await press(buttons(/^Dismiss/)[1]);
+    await press(screen.getByRole('button', { name: 'Not relevant' }));
+    expect(onTap.mock.calls).toEqual([['a-overdue_collections', 'dismiss', 'not_relevant']]);
+    await act(async () => {
+      await r.rerender(section({ saving: 'a-overdue_collections' }, onTap));
+    });
+    await act(async () => {
+      await r.rerender(section({ failed: { id: 'a-overdue_collections', why: 'failed' } }, onTap));
+    });
+    expect(text("We couldn't save that. Try again.")).toBeOnTheScreen();
+    expect(focused().at(-1)).toBe(DISMISS_COLLECT);
+  });
+});
+
+describe('AC-8 (change 7): an answer without a return day (C18)', () => {
+  it.each<[string, Row, string]>([
+    ['done', done(SUPPLIER, { returns_on: null }), 'Marked done. We will check Tally.'],
+    ['already handled', dismissed(SUPPLIER, 'already_handled', null), 'Noted. We will check Tally.'],
+    ['not relevant', dismissed(SUPPLIER, 'not_relevant', null), 'Hidden for a while. It can return if the problem remains.'],
+  ])('%s', async (_name, r, line) => {
+    await show([r]);
+    expect(text(line)).toBeOnTheScreen();
   });
 });

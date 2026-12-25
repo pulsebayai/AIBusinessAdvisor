@@ -2,11 +2,12 @@
  * 06b D5, AC-18: `reportFigureLooksWrong(type)` (`./figureReport`) sends one Sentry message holding the card type only:
  * no business, action id, name or amount. A type it does not know is sent as `other`, so no free text can pass.
  */
-jest.mock('@sentry/react-native', () => ({ captureMessage: jest.fn() }), { virtual: true });
-
 import * as Sentry from '@sentry/react-native';
 
 import { reportFigureLooksWrong } from './figureReport';
+
+// Hoisted above the imports by babel-jest, as before; written here only to keep the imports first.
+jest.mock('@sentry/react-native', () => ({ captureMessage: jest.fn() }), { virtual: true });
 
 const sent = () => jest.mocked(Sentry.captureMessage).mock.calls;
 
