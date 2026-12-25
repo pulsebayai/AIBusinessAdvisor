@@ -10,6 +10,7 @@
 // Order: arguments → missing variables → URL/ref → DB URL. On any refusal: exit 1, one-line
 // reason on stderr (names only, never values or refs), nothing written to $GITHUB_OUTPUT.
 // Otherwise exit 0 and append target=, mode=, ref= to $GITHUB_OUTPUT.
+// 01c AC-7: staging + full and staging + deploy need the same names as dev; prod accepts smoke only.
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -50,8 +51,8 @@ export function check(argv, env) {
   if (!TARGETS.includes(target)) throw new Refusal('--target must be one of dev|staging|prod');
   if (!MODES.includes(mode)) throw new Refusal('--mode must be one of full|smoke|deploy');
   if (target === 'prod' && mode === 'full') throw new Refusal('prod accepts smoke only');
-  if (target === 'staging' && mode === 'full') throw new Refusal('staging full regression ships with 01c');
-  if (mode === 'deploy' && target !== 'dev') throw new Refusal('deploy mode targets dev only');
+  // 01c AC-7: staging takes full and deploy like dev; prod stays smoke only (no secrets there, ever).
+  if (mode === 'deploy' && target === 'prod') throw new Refusal('deploy mode targets dev or staging only');
 
   // A12 R1 / A14: full needs SENTRY_DSN; full and smoke need REGRESSION_ASSIGNEE (notify).
   const required =
