@@ -389,6 +389,34 @@ describe('AC-14 access removed → E7 + "Sign out" (C4)', () => {
   });
 });
 
+describe('Web channel: ☰ → Sign out everywhere', () => {
+  const FAILED =
+    "We couldn't sign you out everywhere. You're still signed in. Check your internet and try again.";
+  const press = async (signOutEverywhere: jest.Mock) => {
+    mockUseSession.mockReturnValue({ ...mockUseSession(), signOutEverywhere });
+    client.rpc.mockResolvedValue(ok([NEXA]));
+    await renderToday();
+    await screen.findByText('Nexa Electronics (sample)');
+    await fire(fireEvent.press(screen.getByRole('button', { name: 'Menu' })));
+    await fire(fireEvent.press(screen.getByRole('button', { name: 'Sign out everywhere' })));
+    expect(signOutEverywhere).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
+  };
+
+  it('success shows no error', async () => {
+    await press(jest.fn(async () => true));
+    expect(screen.queryByText(FAILED)).not.toBeOnTheScreen();
+  });
+
+  it('failure says the owner is still signed in, keeps Today, and can be tried again', async () => {
+    await press(jest.fn(async () => false));
+    expect(screen.getByText(FAILED)).toBeOnTheScreen();
+    expect(screen.getByText('Nexa Electronics (sample)')).toBeOnTheScreen();
+    await fire(fireEvent.press(screen.getByRole('button', { name: 'Menu' })));
+    expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeEnabled();
+  });
+});
+
 describe('AC-15 ☰ → Sign out', () => {
   it('opens the menu with "Sign out" + helper and signs out on tap', async () => {
     client.rpc.mockResolvedValue(ok([NEXA]));

@@ -15,14 +15,14 @@ export const MENU_PAGES: MenuPage[] = [
   },
 ];
 
-/** Today's menu: every page in list order, then Sign out. */
+/** Today's menu: every page in list order, then the account items (Sign out last). */
 export function menuItems(
   pages: MenuPage[],
   open: (href: Href) => void,
-  signOut: AppMenuItem,
+  ...account: AppMenuItem[]
 ): AppMenuItem[] {
   return [
     ...pages.map(({ label, helper, href }) => ({ label, helper, onPress: () => open(href) })),
-    signOut,
+    ...account,
   ];
 }

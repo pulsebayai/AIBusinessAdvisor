@@ -90,6 +90,7 @@ export const copy = {
 
   menu: {
     signOutHelper: "You'll need a new code to sign in again",
+    signOutEverywhereHelper: 'Use this if a phone or computer is lost. Other devices sign out within an hour',
   },
 
   /** 04b spec "Screens" and "Texts for each problem" (as amended by A1). */
@@ -277,6 +278,9 @@ export const copy = {
     /** E7 */
     noAccess:
       "You don't have access to this business any more. Sign out and sign in with another email.",
+    /** E11 (web channel) */
+    signOutEverywhereFailed:
+      "We couldn't sign you out everywhere. You're still signed in. Check your internet and try again.",
     /** E8 */
     sessionExpired: 'You were signed out for your security. Sign in again.',
   },
@@ -292,6 +296,7 @@ export const copy = {
     changeEmail: 'Change email',
     tryAgain: 'Try again',
     signOut: 'Sign out',
+    signOutEverywhere: 'Sign out everywhere',
     menu: 'Menu',
     /** 04b: back button of every page other than Today. */
     backToToday: 'Back to Today',

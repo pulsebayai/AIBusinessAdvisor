@@ -25,10 +25,11 @@ import { useTodayHeader } from './useTodayHeader';
  * Loading/E6/E7 keep the brand-only header (no business name, chip or freshness).
  */
 export function TodayScreen() {
-  const { signOut } = useSession();
+  const { signOut, signOutEverywhere } = useSession();
   const { state, header, checks, retry, couldntRefresh } = useTodayHeader();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [everywhereFailed, setEverywhereFailed] = useState(false);
   // A4: the header title (business name, or the brand on loading/E6/E7) gets focus on open.
   const titleRef = useRef<TextInstance>(null);
 
@@ -47,6 +48,16 @@ export function TodayScreen() {
     ready?.freshnessStatus === 'not_synced' ||
     checks?.reason === 'no_consent' ||
     checks?.reason === 'no_link';
+
+  const doSignOutEverywhere = async () => {
+    setSigningOut(true);
+    setEverywhereFailed(false);
+    setMenuOpen(false);
+    if (!(await signOutEverywhere())) {
+      setSigningOut(false);
+      setEverywhereFailed(true);
+    }
+  };
 
   const openPage = (href: Href) => {
     setMenuOpen(false);
@@ -73,6 +84,9 @@ export function TodayScreen() {
         onMenu={() => setMenuOpen(true)}
       />
       <View testID="today-body" style={styles.body}>
+        {everywhereFailed ? (
+          <InlineAlert variant="error" message={copy.errors.signOutEverywhereFailed} />
+        ) : null}
         {state === 'loading' ? (
           <View accessibilityState={{ busy: true }}>
             <Text variant="body" color="muted">
@@ -118,12 +132,22 @@ export function TodayScreen() {
       <AppMenu
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
-        items={menuItems(MENU_PAGES, openPage, {
-          label: copy.buttons.signOut,
-          helper: copy.menu.signOutHelper,
-          onPress: doSignOut,
-          disabled: signingOut,
-        })}
+        items={menuItems(
+          MENU_PAGES,
+          openPage,
+          {
+            label: copy.buttons.signOutEverywhere,
+            helper: copy.menu.signOutEverywhereHelper,
+            onPress: () => void doSignOutEverywhere(),
+            disabled: signingOut,
+          },
+          {
+            label: copy.buttons.signOut,
+            helper: copy.menu.signOutHelper,
+            onPress: doSignOut,
+            disabled: signingOut,
+          },
+        )}
       />
     </ScreenContainer>
   );
