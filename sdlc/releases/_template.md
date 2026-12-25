@@ -47,21 +47,11 @@ Still manual after 01b (intent): focus ring, TalkBack/VoiceOver, OTP autofill, w
 - [ ] Key screens match the design (ui-reference.md)
 - [ ] One real end-to-end path
 - [ ] No console/CSP errors (web build)
-- [ ] Web app, staging address: installs from Chrome on Android, the icon says "staging", sign-in and sign-out work, and the figures match the Android app
-- [ ] Web app: opening `/sign-in` and each screen's address directly works
 - [ ] 360 px width and 200 % text: no horizontal scroll, nothing clipped
 
 ## Prod smoke (after deploy; read-only, no data-writing tests)
 API health · auth redirect · RLS denial for anon · `src_*` not exposed · app build opens
 | Suite | Run | Passed | Failed |
 |---|---|---|---|
-
-Apps released (`release-app.yml`; both from the commit above)
-| App | Target | Run | Version / address | Checked by |
-|---|---|---|---|---|
-| Android | staging | | | |
-| Web app | staging | | | |
-| Android | prod (Play internal testing) | | | |
-| Web app | prod | | | |
 
 ## Known issues / waivers

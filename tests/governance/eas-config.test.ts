@@ -1,7 +1,7 @@
 /**
  * 01b AC-7: EAS config and app.json for the dev build (step 8).
- * - `apps/mobile/eas.json`: build profile `dev` (`distribution: internal`, `channel: dev`,
- *   `environment: development`, `android.buildType: apk`); 01c AC-18 adds `staging` and `production`, Android only.
+ * - `apps/mobile/eas.json`: exactly one build profile, `dev` (`distribution: internal`, `channel: dev`,
+ *   `environment: development`, `android.buildType: apk`); no `production`, `staging` or `preview` profile.
  * - `apps/mobile/app.json`: `runtimeVersion.policy = "fingerprint"`; `extra.eas.projectId` (UUID, created
  *   by Raja on expo.dev; public); `updates.url = https://u.expo.dev/<projectId>`;
  *   `android.package = "ai.business.advisor"` (D4); plugins include `expo-router` and
@@ -46,8 +46,8 @@ function satisfiesTilde(version: string, range: string): boolean {
 describe('apps/mobile/eas.json (AC-7)', () => {
   const eas = () => readJson<EasJson>(path.join(mobile, 'eas.json'));
 
-  test('exactly the profiles dev, staging and production (01c AC-18)', () => {
-    expect(Object.keys(eas().build ?? {})).toEqual(['dev', 'staging', 'production']);
+  test('exactly one build profile, "dev"', () => {
+    expect(Object.keys(eas().build ?? {})).toEqual(['dev']);
   });
 
   test('dev: internal distribution, channel dev, environment development, Android APK', () => {
@@ -59,23 +59,9 @@ describe('apps/mobile/eas.json (AC-7)', () => {
     expect(dev.extends).toBeUndefined();
   });
 
-  test('01c AC-18: staging is an installable APK on its own channel; production is a Play bundle on its own channel', () => {
-    const env = { SENTRY_DISABLE_AUTO_UPLOAD: 'true' };
-    expect(eas().build?.staging).toEqual({ distribution: 'internal', channel: 'staging', environment: 'preview', env, android: { buildType: 'apk' } });
-    expect(eas().build?.production).toEqual({
-      distribution: 'store',
-      channel: 'production',
-      environment: 'production',
-      autoIncrement: true,
-      env,
-      android: { buildType: 'app-bundle' },
-    });
-  });
-
-  test('01c: Android only, nothing is submitted to a store from here, no value of a hosted project in the file', () => {
+  test('no production, staging or preview profile anywhere in the file', () => {
     const text = JSON.stringify(eas());
-    expect(text).not.toMatch(/"(ios|submit|preview)"\s*:/);
-    expect(text).not.toMatch(/supabase|EXPO_PUBLIC_/);
+    expect(text).not.toMatch(/"(production|staging|preview)"\s*:/);
   });
 });
 

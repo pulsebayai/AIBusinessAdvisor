@@ -21,20 +21,11 @@
       "package": "ai.business.advisor"
     },
     "plugins": [
-      [
-        "expo-router",
-        {
-          "headers": {
-            "X-Frame-Options": "DENY",
-            "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer"
-          }
-        }
-      ],
+      "expo-router",
       "@sentry/react-native/expo"
     ],
     "web": {
-      "output": "static"
+      "output": "single"
     }
   }
 }
