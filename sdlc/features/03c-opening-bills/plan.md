@@ -143,3 +143,10 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Reviewer: no bug, security or privacy finding. Taken up: figures for p2 equal the twin's (AC-15(i)), `C1.v2` asserted in all 6 ledger areas, spec version notes. Deviation from the roles: the orchestrator generated the migration (step 11) and added these two assertions.
 - Locks: both were free; the coordinator knew of no other need today. This branch, `feat/03c-profit-and-loss-check`, belongs to `sdlc/features/03c-opening-bills/`.
 - Next: merge on a green run of the last commit, then dev (0 rows changed, 7 areas usable, figures unchanged).
+
+#### orchestrator · step 12, merge and dev check · 2026-12-26
+- PR #71 merged as 732c28a after a full green run on its last commit (7bd52ed). deploy-dev run 51920569772 green, drift passed.
+- Dev (read-only): the sample company was mapped again (cause `version`, `03c.2`, 879 ms), 0 rows inserted, updated or deleted, 7 areas usable. Its 369 stored figures are identical before and after (same hash).
+- Locks: none held any more.
+- Open: opening bills that do not add up in real companies. The cause is not confirmed; it waits for the result of the second read-only query. The bill check stays strict.
+- Full dev regression run 51922027845 on 732c28a is green, including the hosted checks. The sample company has no Profit & Loss ledger, so the changed rule itself is proved by the database tests only.
