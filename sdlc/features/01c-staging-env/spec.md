@@ -39,9 +39,9 @@ Exception to the release policy, approved by Raja on 2026-12-25 (decision card):
 ### Production database release from GitHub (Raja, 2026-12-26)
 Accepted by Raja after the trade-off was explained: whoever controls `main` and an approval in `prod-db` can now write to production. In return there is a log of every release and no prepared Mac.
 - **AC-24** `scripts/release/release-db.mjs --step plan|apply` refuses, before any database call: outside Actions, not on `main`, a commit id that is not 40 characters, a missing secret, a URL that is not a hosted session pooler address, a ref other than `SUPABASE_REF`, a dev ref. It then refuses a marked, foreign or unreadable project (AC-16's query), a production ahead of the commit, and a dry run that lists other files than the ones missing. The password, URL and ref appear in no log, summary or output.
-- **AC-25** `plan` applies nothing; it writes the project kind, the commit and the ordered list of missing migrations to the run summary, and hands on their count and a digest of the commit, the project's kind and history, and every migration file.
+- **AC-25** `plan` applies nothing; it writes the project kind, the commit and the ordered list of missing migrations to the run summary, and hands on their count and a digest of the project ref, the commit, the project's kind and history, and every migration file.
 - **AC-26** `apply` recalculates the digest and refuses if it is not the approved one; otherwise it pushes with `--skip-vault` and checks that every migration file is in the history. "Nothing was applied" is said only before the push.
-- **AC-27** `check` (no secrets) refuses a commit that is not on `main` or has no successful `regression.yml` run in which the hosted database and e2e jobs passed, and refuses if `prod-db` has no required reviewer or no branch limit.
+- **AC-27** `check` (no secrets) refuses a commit that is not on `main` or has no successful `regression.yml` run in which the hosted database and e2e jobs passed, and refuses if `prod-db` has no required reviewer or is not limited to exactly the branch `main`.
 - **AC-28** `release-db.yml`: started by hand only, one input (`commit`); `check` → `plan` → `apply`, the last two in `prod-db`, so each waits for an approval; the script comes from `main` and the commit supplies files only; actions pinned to full commit ids; no other workflow uses `prod-db`.
 
 ## Test strategy
@@ -55,7 +55,7 @@ Existing guards for dev stay byte-for-byte equal in behaviour. No new dependency
 preflight: staging + full and staging + deploy move from refused to allowed. workflows: full-mode jobs' environment is the target, and purge's target is the run's. Nothing else is relaxed.
 
 ## Proposed architecture changes (flag; the lock is with 05)
-Environments row prod: a second GitHub environment `prod-db` (secrets `SUPABASE_DB_URL`, `SUPABASE_REF`; required reviewer Raja; `release-db.yml` only), and the decision row "prod cannot be written from CI" (01b) superseded by Raja on 2026-12-26. Environments row staging: GitHub `staging`, EAS `preview`; decision rows D1–D3; Maestro to 01d.
+Applied 2026-12-26 with step 6c, under the lock: environments row prod (`prod-db`) and the decision row that supersedes "prod cannot be written from CI". Still to apply: environments row staging: GitHub `staging`, EAS `preview`; decision rows D1–D3; Maestro to 01d.
 
 ## Risks
 - Nexa is read by dev and production alike. It is made-up data, so nothing real crosses; the rule "real data only in production" is unchanged.

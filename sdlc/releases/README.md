@@ -53,13 +53,15 @@ Staging holds synthetic data only. Raja sets it up once; agents never run anythi
 6. Linking a synthetic test company to staging: `scripts/admin/link-business.sql`, with its six placeholders filled in a local copy that is never committed (it records the consent itself, so it runs on staging only). The Tally reader for dev and staging is `aiba_tally_reader` (`scripts/source/tally-reader.sql`, synthetic companies only).
 
 ## Production migration how-to (01c)
-Production migrations are applied only by Raja, from GitHub (Raja, 2026-12-26), after the release gate (Stage 5b). The connection string lives in the environment `prod-db` and nowhere else in GitHub; `prod`, which the read-only check uses, keeps no secrets. Create `prod-db` before the first run (deployment branch `main` only, required reviewer Raja, "Prevent self-review" off): GitHub creates a missing environment without protection, so the workflow checks for the reviewer and the branch limit first and refuses without them.
+Production migrations are applied only by Raja, from GitHub (Raja, 2026-12-26), after the release gate (Stage 5b). The connection string lives in the environment `prod-db` and nowhere else in GitHub; `prod`, which the read-only check uses, keeps no secrets. Create `prod-db` before the first run (Deployment branches: Selected branches, `main` only; required reviewer Raja, "Prevent self-review" off): GitHub creates a missing environment without protection, so the workflow checks for the reviewer and the branch limit first and refuses without them.
 1. Actions → `release-db.yml` ("Release database") → Run workflow on `main`, with the full id of the tested commit.
 2. `check` runs by itself: the commit must be on `main` and have a green full run of `regression.yml` on that exact commit.
 3. Approve `plan`. It proves the project (same ref as `SUPABASE_REF`, not dev, no staging marker, new and empty or an advisor database) and lists the changes in the run summary. It applies nothing.
 4. Read the list. Approve `apply` to apply exactly that list, or reject it. `apply` works the list out again and refuses if production or the files are not what was approved. With nothing to apply, `apply` is skipped.
 5. It must end with "Every migration file is in the production history". If the push fails, some migrations may have been applied: check the history before running again.
 6. Then run the prod smoke (above).
+
+A release and a prod smoke share one queue, where GitHub keeps one waiting run and cancels an older one. Start one only when the other has finished, and approve or reject promptly. An `apply` that was cancelled or timed out may have applied some migrations: check the history. Agents may not start a release or approve one (production gate class 7).
 
 "Full run" means the hosted database and e2e jobs passed; the workflow cannot tell a dev run from a staging run. From the first real business on, check that the staging run is the one cited (Stage 5b).
 

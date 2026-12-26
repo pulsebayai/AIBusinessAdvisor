@@ -99,5 +99,9 @@ None.
 - Raja chose GitHub over the terminal release that D3 planned. Written in the main session, tests first (64 of 65 failed before the script existed). `tests/scripts/helpers/run-with-exec.mjs` gained answers for `gh`, `supabase` and the history table; nothing existing changed.
 - Proof beyond the fakes: the plan and apply steps ran with the real Supabase CLI 3.7.0 and psql against an empty local Postgres, with the files of 732c28a: 32 changes listed, a wrong digest refused, 32 applied, then "nothing to apply".
 - Untested: GitHub's own approval step, the environment check against GitHub's real answer, and a hosted project. The check fails closed.
-- Open: the workflow cannot tell a dev run from a staging run. **Flag for architecture.md:** `prod-db` (see spec).
+- Open: the workflow cannot tell a dev run from a staging run. architecture.md updated under the lock (`prod-db`).
 - Known: two hook fixtures differ only in letter case, which a Mac checkout cannot hold (README, fallback).
+
+#### reviewer · step 6c · 2026-12-26
+- Verdict: no leak found; the approvals and the digest hold. Fixed: the branch limit must be exactly `main` (I2); an agent could have approved a waiting deployment through the API, now blocked in the production gate with fixtures (I1); architecture.md (I3); the ref is in the digest, the summary is redacted, a cancelled `apply` warns, no checkout keeps its token (N1, N2, N3, N4, N5, N6).
+- Left on purpose: re-runs stay allowed, because a re-run waits for a new approval; "admins may bypass" is not checked, because the only admin path is Raja's own click.
