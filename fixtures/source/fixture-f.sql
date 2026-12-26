@@ -7,7 +7,7 @@
 --
 -- Deletes F's rows, loads base F, then applies exactly one named variant (base = none). Variant names:
 --   base, a1, a2, a3, a4, a5, a3′, b, c, d1, d2, d3, e1, e2, e3, h, h′, v1, v2, v3, v4, v5, v6, v7, v8, v8x, v9, f, g
---   03c: o1-o6, o7a-o7e, o8, o9, o10, r1-r5, p1a, p1b, p1c, p2-p9, pt
+--   03c: o1-o6, o7a-o7e, o8, o9, o10, r1-r5, p1a, p1b, p1c, p2-p11, pt
 --   (a3′ and h′ use U+2032 PRIME, as in the spec; v8 = the passing side of the S7 boundary, v8x = the failing side).
 -- Any other name, or null, raises SQLSTATE 22023 before any row changes. Writes commit at the stub (dblink).
 -- `stub_admin.reset()` truncates every source table (F included) and never loads F, so F exists only between a
@@ -204,7 +204,14 @@
 -- | p7  | Rent (P7) (null; absent)                              | null (null, group_missing); C3                     | the 6 ledger areas |
 -- | p8  | two Profit & Loss A/c ledgers (f-led-11, f-led-12), groupless | both null (null, duplicate_name); C3       | the 6 ledger areas |
 -- | p9  | Profit & Loss A/c (Capital Account; same)             | capital (Capital Account, null), R10 not applied   | none          |
+-- | p10 | p1a with closing "Not Available (F)" (unreadable)     | capital; C1 unreadable_balance null/25,000/null    | other         |
+-- | p11 | p9 with closing "26000.00"                            | capital (Capital Account); C1 ledger_closing 26,000/25,000/1,000 | other |
 -- | pt  | Retained Profit (F) (Capital Account; same)           | capital (Capital Account, null): twin of p1a       | none          |
+-- (A3, 2026-12-26) p2 and p3 no longer fail: for the ledger R10 marks (reserved_group Profit & Loss A/c) a readable
+--   closing that differs gives one C1 issue, severity info, code profit_and_loss_closing (p2: 26,000/25,000/1,000;
+--   p3: 0/25,000/-25,000; detail as ledger_closing: opening 25,000, lines_sum 0, lines 0); all 7 areas as p1a.
+--   p10: the unreadable closing still fails C1 unreadable_balance (expected null, actual 25,000, difference null) in
+--   other only. p11: under a real Capital Account group (as p9) C1 stays strict: ledger_closing fail in other.
 -- ========================================================================================================================
 
 create or replace function stub_admin.load_f(p_variant text default 'base') returns void
@@ -222,7 +229,7 @@ begin
   if p_variant is null or p_variant not in ('base', 'a1', 'a2', 'a3', 'a4', 'a5', 'a3′', 'b', 'c', 'd1', 'd2', 'd3',
       'e1', 'e2', 'e3', 'h', 'h′', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v8x', 'v9', 'f', 'g',
       'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'o10', 'r1', 'r2', 'r3', 'r4', 'r5',
-      'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt') then
+      'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'pt') then
     raise exception using errcode = '22023',
       message = format('stub_admin.load_f: unknown variant %s', coalesce(quote_literal(p_variant), 'NULL'));
   end if;
@@ -498,7 +505,7 @@ begin
     when 'g' then
       update public.tally_masters set data = jsonb_set(data, '{CLOSINGBALANCE}', '"10 Nos"') where company_id = c_company and guid = 'f-itm-01';
     when 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'o10', 'r1', 'r2', 'r3', 'r4', 'r5',
-         'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt' then
+         'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'pt' then
       null;   -- 03c variants: applied by the blocks below (shared parts named once)
   end case;
 
@@ -594,8 +601,8 @@ begin
     update public.tally_voucher_ledger_entries set bill_allocations = null
      where voucher_id = '5e000006-0000-4000-8000-000000000003' and line_no = 2;
   end if;
-  -- (A1) p1a-p9, pt: one new ledger f-led-11 (p8: and f-led-12), opening and closing 25,000 unless named.
-  if p_variant in ('p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt') then
+  -- (A1) p1a-p11, pt: one new ledger f-led-11 (p8: and f-led-12), opening and closing 25,000 unless named.
+  if p_variant in ('p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'pt') then
     insert into public.tally_masters (id, company_id, user_id, master_type, guid, name, parent, alter_id, is_deleted,
         data, synced_at)
     select md5('F:m:' || x.guid)::uuid, c_company, c_user, 'ledger', x.guid, x.name, x.parent, 5000 + x.ord, false,
@@ -605,7 +612,7 @@ begin
          case p_variant when 'p4' then 'Profit and Loss A/c' when 'p5' then 'Profit & Loss A/c ' when 'p7' then 'Rent (P7)'
                         when 'pt' then 'Retained Profit (F)' else 'Profit & Loss A/c' end,
          case p_variant when 'p1b' then '' when 'p1c' then 'Primary' when 'p6' then 'Vanished Group (F)'
-                        when 'p9' then 'Capital Account' when 'pt' then 'Capital Account' end,
+                        when 'p9' then 'Capital Account' when 'p11' then 'Capital Account' when 'pt' then 'Capital Account' end,
          case p_variant
            when 'p1b' then '{"PARENT": "", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
            when 'p1c' then '{"PARENT": "Primary", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
@@ -613,6 +620,8 @@ begin
            when 'p3'  then '{"OPENINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
            when 'p6'  then '{"PARENT": "Vanished Group (F)", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
            when 'p9'  then '{"PARENT": "Capital Account", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
+           when 'p10' then '{"OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "Not Available (F)", "ISBILLWISEON": "No"}'
+           when 'p11' then '{"PARENT": "Capital Account", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "26000.00", "ISBILLWISEON": "No"}'
            when 'pt'  then '{"PARENT": "Capital Account", "OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}'
            else '{"OPENINGBALANCE": "25000.00", "CLOSINGBALANCE": "25000.00", "ISBILLWISEON": "No"}' end),
         (35, 'f-led-12', 'Profit & Loss A/c', null,

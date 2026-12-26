@@ -44,7 +44,8 @@ Loop per step: tester commits tests, logs the red (assertion, reason); builder m
 | 11, 14 (cdm) | `06_cdm_opening_test`, `06_cdm_shape_test`, `06_cdm_purge_test` | 3, 5 |
 | 15(a)–(i) | `06_cdm_opening_test` | 3, 5 |
 | 16 | `06_cdm_opening_test` | 3, 6 |
-| 15(j) | `06_cdm_opening_test` `p10` (only for the profit form) | 7 |
+| 15(j) | dropped by A3 (`p10` reused for 15(k)) | — |
+| 15(b), (c) A3, 15(k) `p10`, 15(l) `p11`, C1.v2, 12/10 at `03c.2` | `06_cdm_opening_test` (+ guards in `06_cdm_fixture_f_test`; version pins `06_cdm_shape_test`, `06_cdm_stock_test`) | 10, 11 |
 
 ## Risks
 1. Marker, on-account layout or sign differ from the spec (G-b): parties stay hidden; amendment then a follow-up. 2. `map_link` size: two build steps, each red first. 3. AC-13's 30 s is [Uncertain]: a miss → `Blocked - needs architect`, never a looser test. 4. 05 code assuming `voucher_id` set (step 4 grep). 5. Mapping ×20 ≤ 60 s with the extra temp table (`06_cdm_perf_test`).

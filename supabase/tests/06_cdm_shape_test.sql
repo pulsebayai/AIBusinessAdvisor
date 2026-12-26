@@ -204,8 +204,8 @@ select is(pg_temp.fn('app.cdm_mapping_version()'),
   ' -> text|i|invoker|sp ok|postgres|no PUBLIC|api authenticated|acl authenticated,cdm_mapper,metrics_job,postgres|rw false',
   'app.cdm_mapping_version(): immutable, invoker, search_path '''', owner postgres, EXECUTE authenticated + cdm_mapper + metrics_job (04a), no PUBLIC');
 select is(pg_temp.q($$select case when to_regclass('cdm.item') is null then (app.cdm_mapping_version() = '03a.1')::text
-                                  else (app.cdm_mapping_version() in ('03a.1', '03b.1', '03c.1'))::text end$$),
-  'true', 'mapping version: ''03a.1'' without M12 (with M12: 03a.1 until step 19, then 03b.1; 03c.1 with M-03c-2; pinned by 06_cdm_stock_test)');
+                                  else (app.cdm_mapping_version() in ('03a.1', '03b.1', '03c.2'))::text end$$),
+  'true', 'mapping version: ''03a.1'' without M12 (with M12: 03a.1 until step 19, then 03b.1; 03c.2 with M-03c-2 and 03c A3; pinned by 06_cdm_stock_test)');
 
 -- Check constraints and member-only reads (local: rows in this rolled-back transaction)
 select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
