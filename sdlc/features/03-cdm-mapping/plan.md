@@ -553,3 +553,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus:
 - Raja (project chat, 2026-12-25 03:57 UTC): merge without asking when CI is green.
 - Both locks handed to 04 before close-out: no 03 migration or architecture change is left.
 - Open before 03a and 03b are shipped: 16(d) TalkBack; 16(e) one `changed` lag sample after the 21:00 IST feed and a green nightly on 03b.1; Raja sees "Figures match Tally" on the phone.
+
+#### orchestrator · Step 16(e), step 20 nightly · 2026-12-26
+- Dev, read-only: the 21:00 IST feed of 25 Dec (15:30:20 UTC) was pulled as trusted and mapped at 15:36:01 UTC: cause `changed`, `03c.1`, 975 ms, lag 60 s (limit 120 s), 73 rows inserted, 37 updated, 0 deleted; all 7 areas usable.
+- Nightly regression 51877734286 on 5e3175b green in every job. Its hosted checks ran 29 of 29 tests with none skipped, so AC-1's lag case ran for the first time and passed. It judges `03c.1`, which replaced `03b.1` on 25 Dec.
+- Open before 03a and 03b are shipped: Raja sees "Figures match Tally" on the phone, and TalkBack (16(d)).
