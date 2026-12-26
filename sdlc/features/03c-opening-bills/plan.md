@@ -132,3 +132,8 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Grep: no other pin of `03c.1` as the current version or of C1.v1 as a produced value (`06_cdm_job_test` inserts C1.v1 as synthetic input; hosted `cdm-report.test.ts` uses `03c.1` as sample data; other version switches are `~ '^03[bc]\.'`).
 - Assumptions: info `detail` = ledger_closing's (`opening`, `lines_sum`, `lines`), pinned as text; `area_check` C1 for other has `passed` true and `failed_count` 0 with only an info issue; only area `other` is checked for C1.v2 (spec says every area). Commit trailer Opus 5.5 (session attribution), not the 5.6 the orchestrator named.
 - Next: builder step 11 (migration `20261226000701` + down), then rerun these four files.
+
+#### orchestrator · step 11 · 2026-12-26
+- Produced: `20261226000701_cdm_profit_and_loss_check.sql` and its down file. The orchestrator generated both from 03c.1's text with a script (6 changed lines), instead of dispatching the builder. The tests are the tester's and were red first.
+- State: up, down and up again on the local stack give the same function text as before; the 4 affected files 593/593; `db lint` 0.
+- Next: reviewer, PR with the full suite in CI, merge only after Raja's OK (a rule approved in R10(c) and two test expectations change).
