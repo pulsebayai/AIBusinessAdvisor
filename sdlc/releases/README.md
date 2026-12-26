@@ -27,6 +27,7 @@ GitHub Environments, each restricted to deployment branch `main`, use the same n
 |---|---|---|---|
 | `dev` | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `E2E_NATIVE_EMAIL` | `SUPABASE_DB_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_ACCESS_TOKEN`, `EXPO_TOKEN`, `SENTRY_AUTH_TOKEN`, `SENTRY_API_READ_TOKEN` | `deploy-dev.yml`, `regression.yml` (full + smoke) |
 | `staging` (01c) | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `E2E_NATIVE_EMAIL` | `SUPABASE_DB_URL` (session pooler), `SUPABASE_SECRET_KEY`, `SUPABASE_ACCESS_TOKEN` (`EXPO_TOKEN` with the app builds, PR 2) | `deploy-staging.yml`, `regression.yml` (full + smoke) |
+| `prod-db` (required reviewer: Raja) | none | `SUPABASE_DB_URL` (production's session pooler, port 5432), `SUPABASE_REF` (a secret here, because the Actions log is public and prints variables) | `release-db.yml` only |
 | `prod` (required reviewer: Raja) | `SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | none, ever | `regression.yml` smoke only |
 
 Repository variables: `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL`, `REGRESSION_ASSIGNEE` (and `DEPLOY_DEV_DRY_RUN` only for the first deploy: repository variable or env `dev` variable; read by `migrate` only). `SENTRY_DSN` must be a repository **variable**, not a secret: workflows read it as `vars.SENTRY_DSN`, and a secret of that name is invisible there (A12; `full` preflight refuses an empty DSN). `REGRESSION_ASSIGNEE` (Raja's GitHub login) must be a repository **variable**, not a secret and not an environment variable: `notify` binds to no environment and reads `vars.REGRESSION_ASSIGNEE`. `full` and `smoke` preflight refuse an empty value; if `notify` still cannot assign, it opens the issue unassigned and fails (A14). Branch protection on `main` requires `ci-gate`. `preflight` refuses a target whose variables are missing and lists the missing names.
@@ -52,16 +53,20 @@ Staging holds synthetic data only. Raja sets it up once; agents never run anythi
 6. Linking a synthetic test company to staging: `scripts/admin/link-business.sql`, with its six placeholders filled in a local copy that is never committed (it records the consent itself, so it runs on staging only). The Tally reader for dev and staging is `aiba_tally_reader` (`scripts/source/tally-reader.sql`, synthetic companies only).
 
 ## Production migration how-to (01c)
-Production migrations are applied only by Raja, from a terminal, after the release gate (Stage 5b). GitHub's `prod` environment keeps no secrets, so no workflow can write to production.
-1. On a clean checkout of `main` that is up to date with `origin/main`, with `npm ci` done and `psql` installed (macOS: `brew install libpq`): `node scripts/release/migrate.mjs --target prod`.
-2. It refuses, before asking for anything, in CI, without a terminal, with uncommitted changes, or when `HEAD` is not on `origin/main` after a fetch.
-3. It asks for the production session pooler connection string in a hidden prompt (never an argument or environment variable) and for the production project ref; it refuses a URL that is not hosted, the dev ref, or a ref other than the one typed.
-4. It refuses a database that carries the staging marker (and, with `--target staging`, one that does not), and any project that is neither new and empty nor an existing advisor database (for example the Tally sync DB).
-5. It shows the dry run (`supabase db push --dry-run --skip-vault`), applies only after you type exactly `apply to prod`, then checks that every migration file is in the production history. Output never shows the connection string or password. "Nothing was applied" is printed only for refusals and cancellations before the push; if the push fails, some migrations may have been applied: check the history before running again.
+Production migrations are applied only by Raja, from GitHub (Raja, 2026-12-26), after the release gate (Stage 5b). The connection string lives in the environment `prod-db` and nowhere else in GitHub; `prod`, which the read-only check uses, keeps no secrets. Create `prod-db` before the first run (deployment branch `main` only, required reviewer Raja, "Prevent self-review" off): GitHub creates a missing environment without protection, so the workflow checks for the reviewer and the branch limit first and refuses without them.
+1. Actions → `release-db.yml` ("Release database") → Run workflow on `main`, with the full id of the tested commit.
+2. `check` runs by itself: the commit must be on `main` and have a green full run of `regression.yml` on that exact commit.
+3. Approve `plan`. It proves the project (same ref as `SUPABASE_REF`, not dev, no staging marker, new and empty or an advisor database) and lists the changes in the run summary. It applies nothing.
+4. Read the list. Approve `apply` to apply exactly that list, or reject it. `apply` works the list out again and refuses if production or the files are not what was approved. With nothing to apply, `apply` is skipped.
+5. It must end with "Every migration file is in the production history". If the push fails, some migrations may have been applied: check the history before running again.
 6. Then run the prod smoke (above).
 
+"Full run" means the hosted database and e2e jobs passed; the workflow cannot tell a dev run from a staging run. From the first real business on, check that the staging run is the one cited (Stage 5b).
+
+Fallback without GitHub, from Raja's terminal: `node scripts/release/migrate.mjs --target prod`, on a clean checkout of `main` with `npm ci` done and `psql` installed. It asks for the connection string in a hidden prompt, makes the same project checks, shows the dry run and applies only after `apply to prod` is typed. On a Mac, first run `git update-index --skip-worktree fixtures/hooks/c7-workflow-run-regression-target-prod-F.json`: two fixture names differ only in letter case, so a Mac's disk keeps one of them and the script would refuse the checkout as changed.
+
 First setup with the sample company only. Raja approved it on 2026-12-25 as a one-time exception to the staging gate: production may hold Nexa's made-up data before staging exists, and no real business may be added until staging exists and its full run has passed. Order matters: the release refuses a project that already has accounts.
-1. Release the database (steps 1 to 5). Then set Data API → Exposed schemas to `metrics` only.
+1. Release the database (steps 1 to 5 above). Then set Data API → Exposed schemas to `metrics` only.
 2. Authentication → Users → Add user: your own email, confirmed automatically.
 3. On the Tally sync DB, run `scripts/source/tally-reader-prod.sql` with the sample company's id in both `__COMPANY_IDS__` and `__SAMPLE_COMPANY_ID__`, then set the new login's password in a query you do not save.
 4. In the production SQL editor, store the connection in Vault as `tally_source_dsn` (user `aiba_tally_reader_prod`), then run `scripts/admin/setup-production-sample.sql`. The first copy starts within 5 minutes.
