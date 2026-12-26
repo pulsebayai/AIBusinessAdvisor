@@ -14,7 +14,7 @@ None.
 - [x] 3. Workflows (AC-12, AC-13). Proof: `workflows.test.ts`.
 - [x] 4. Release script (AC-14 to AC-17). Proof: `release-migrate.test.ts`.
 - [x] 5. README, full suite, review, PR.
-- [ ] 6. PR 2: Android app builds (`staging`, `production` profiles, `check-eas-env` per target, `app` job in deploy-staging). Merge after the EAS quota resets.
+- [x] 6. PR 2: app releases (AC-18 to AC-21): `apps/mobile/eas.json`, `scripts/hosted/check-eas-env.mjs`, `.github/workflows/release-app.yml` (new), README, template; tests `tests/governance/{eas-config,release-app}.test.ts`, `tests/scripts/{check-eas-env,publish-web}.test.ts`. Includes the web thread's branch (PR 49). Merge after the EAS quota resets (2027-01-01).
 - [x] 6b. Nexa first in production (AC-22, AC-23): `scripts/source/tally-reader{,-prod}.sql`, `scripts/admin/setup-production-sample.sql` (new), `scripts/db/source-stub.mjs`, `fixtures/source/stub-data.sql`, README.
 - [ ] 7. After Raja creates staging: first deploy, full run green, evidence stored.
 
@@ -38,6 +38,9 @@ None.
 | 13 | `tests/governance/workflows.test.ts` (`01c AC-13`) |
 | 14–17 | `tests/scripts/release-migrate.test.ts` |
 | 22, 23 | `supabase/tests/08_release_scripts_test.sql` (AC-22, AC-23 blocks) |
+| 18 | `tests/governance/eas-config.test.ts` |
+| 19 | `tests/scripts/check-eas-env.test.ts` (`01c AC-19`) |
+| 20, 21 | `tests/governance/release-app.test.ts`; the caller test in `tests/scripts/publish-web.test.ts` |
 
 - Raja, 2026-12-25: Android first, iPhone later. No iOS work in 01c; `_template.md` marks the iOS checks as deferred for R1. **Flag for architecture.md** (lock with 05): policy 3(c) reads "real device, Android; iOS from the first iPhone release".
 
@@ -88,6 +91,12 @@ None.
 
 #### orchestrator · step 6b (AC-22, AC-23) · 2026-12-25
 - Written in the main session, tests first: 14 of the new checks failed before the scripts existed, all pass after.
-- Step 6 (app releases, AC-18 to AC-21) is built and tested but held back until 2027-01-01: its `eas.json` and `app.json` changes start an Android build, and Expo's free builds are used up until then. This branch's history holds it; the tree here does not.
+- Step 6 (app releases, AC-18 to AC-21) is built and tested but held back until 2027-01-01: its `eas.json` and `app.json` changes start an Android build, and Expo's free builds are used up until then. It comes in the January pull request.
 - Raja, 2026-12-25: production lives in the existing Supabase organisation that holds other products and is connected to Claude. Those products' projects are refused by `project-kind.sql` as soon as they hold any table, account or file store. **Flag for architecture.md.**
 - Untested: none of this has run on a hosted project.
+
+#### orchestrator · step 6 (AC-18 to AC-21) · 2026-12-25
+- Written in the main session, tests first (21 failed, then passed). One workflow of its own instead of an `app` job in `deploy-staging.yml`: it also serves production and the web app, and `deploy-staging.yml` keeps its tested shape.
+- Raja: the web app is a second channel; Expo's free address for the pilot; production in the existing Supabase organisation. Nothing is published before Raja starts the workflow.
+- Untested: `eas env:pull` + `eas build` for the new profiles and both publishes have never run for real; first proof is staging (step 7).
+- Flag for architecture.md: D4, D5 and the EAS environment names in the environments table.
