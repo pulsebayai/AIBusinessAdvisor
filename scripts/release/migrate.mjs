@@ -63,7 +63,7 @@ function decode(s) {
 }
 
 /** The password between the userinfo's first ':' and its '@', raw (as typed) and percent-decoded. */
-function passwords(url) {
+export function passwords(url) {
   const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)@/i.exec(url);
   if (!m) return [];
   const userinfo = m[1];
@@ -74,7 +74,7 @@ function passwords(url) {
 }
 
 /** Removes the URL, its password (raw and decoded) and any other URL from text. */
-function makeRedactor(url) {
+export function makeRedactor(url) {
   const secrets = [...new Set([url, ...passwords(url)].filter((s) => s && s.length > 0))].sort((a, b) => b.length - a.length);
   return (text) => {
     let t = String(text ?? '');
@@ -90,7 +90,7 @@ function localVersions() {
     .sort();
 }
 
-function readDevRefs() {
+export function readDevRefs() {
   const refs = JSON.parse(readFileSync(REFS_FILE, 'utf8'));
   if (!Array.isArray(refs.dev)) throw new Refusal('.claude/hooks/refs.json has no "dev" array; failing closed');
   return new Set(refs.dev);

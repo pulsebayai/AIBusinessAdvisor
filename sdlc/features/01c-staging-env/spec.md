@@ -4,7 +4,7 @@ Intent: ./intent.md · Status: approved (Raja, 2026-12-25, default recommendatio
 ## Design
 **D1 Staging marker.** The staging ref may not enter this public repo, so no allow-list can name it. Instead a staging database carries a marker: the empty schema `aiba_env_staging`, created once by `scripts/admin/mark-staging.sql`, which refuses a project that already has schema `app` or `src_tally`. Every staging job that writes checks the marker first. The production release refuses a marked database. A wrong `SUPABASE_DB_URL` in the `staging` environment therefore stops before any write.
 **D2 Two readers.** `aiba_tally_reader` (dev, staging: Nexa only) and `aiba_tally_reader_prod` (real companies), each with its own policies. Each script refuses a company the other one lists.
-**D3 Production migrations are run by Raja**, from a terminal, by a script that prompts for the connection string. GitHub's `prod` environment keeps no secrets.
+**D3 Production migrations are run by Raja**, from a terminal, by a script that prompts for the connection string. GitHub's `prod` environment keeps no secrets. **Changed 2026-12-26 (Raja: "yes i want it from github"):** they are released by `release-db.yml` with the connection string in a new environment, `prod-db`; `prod` still keeps none. The terminal script stays as the fallback.
 **D4 Two PRs.** `apps/mobile/app.json` and `eas.json` feed the native fingerprint, and the free EAS build quota was used up in December. App builds go in a second PR so this one cannot turn dev deploys red.
 
 ## Acceptance criteria
@@ -36,6 +36,14 @@ Exception to the release policy, approved by Raja on 2026-12-25 (decision card):
 - **AC-22** `tally-reader-prod.sql` accepts one company that is also on dev's list, only when it is named a second time as the sample and is on dev's list already; every other dev company is still refused. `tally-reader.sql` can be run again for a company already on its own list, and still refuses any other company of the production list.
 - **AC-23** `setup-production-sample.sql` creates the first business of a production database, marked as sample, with owner, link and the consent version `sample-setup-1`. It refuses as soon as any business exists, so it can never mark or stand beside a real company.
 
+### Production database release from GitHub (Raja, 2026-12-26)
+Accepted by Raja after the trade-off was explained: whoever controls `main` and an approval in `prod-db` can now write to production. In return there is a log of every release and no prepared Mac.
+- **AC-24** `scripts/release/release-db.mjs --step plan|apply` refuses, before any database call: outside Actions, not on `main`, a commit id that is not 40 characters, a missing secret, a URL that is not a hosted session pooler address, a ref other than `SUPABASE_REF`, a dev ref. It then refuses a marked, foreign or unreadable project (AC-16's query), a production ahead of the commit, and a dry run that lists other files than the ones missing. The password, URL and ref appear in no log, summary or output.
+- **AC-25** `plan` applies nothing; it writes the project kind, the commit and the ordered list of missing migrations to the run summary, and hands on their count and a digest of the project ref, the commit, the project's kind and history, and every migration file.
+- **AC-26** `apply` recalculates the digest and refuses if it is not the approved one; otherwise it pushes with `--skip-vault` and checks that every migration file is in the history. "Nothing was applied" is said only before the push.
+- **AC-27** `check` (no secrets) refuses a commit that is not on `main` or has no successful `regression.yml` run in which the hosted database and e2e jobs passed, and refuses if `prod-db` has no required reviewer or is not limited to exactly the branch `main`.
+- **AC-28** `release-db.yml`: started by hand only, one input (`commit`); `check` → `plan` → `apply`, the last two in `prod-db`, so each waits for an approval; the script comes from `main` and the commit supplies files only; actions pinned to full commit ids; no other workflow uses `prod-db`.
+
 ## Test strategy
 - pgTAP `08_release_scripts_test.sql` (local only; hosted skips all): the four scripts are read verbatim from `stub_admin.reader_script`. Reader scripts run in rolled-back remote transactions of the stub admin (readers exercised with `set role`, never a login); `mark-staging.sql` and `project-kind.sql` run on the stub (refused with its Tally tables, accepted once emptied in a rolled-back transaction) and on the advisor DB (refused, `advisor`); `link-business.sql` runs on the advisor DB inside the test transaction. The AC-3 "changes nothing" probe runs the production script verbatim and cleans up with its down script.
 - Jest: guards through their exported functions and CLIs (synthetic refs, run-time passwords); `staging-marker` and `migrate` through `tests/scripts/helpers/run-with-exec.mjs` (fake `exec`/`io` whose child output carries the URL and password); workflows by parsing YAML and evaluating `if:`/expressions per scenario.
@@ -47,7 +55,7 @@ Existing guards for dev stay byte-for-byte equal in behaviour. No new dependency
 preflight: staging + full and staging + deploy move from refused to allowed. workflows: full-mode jobs' environment is the target, and purge's target is the run's. Nothing else is relaxed.
 
 ## Proposed architecture changes (flag; the lock is with 05)
-Environments row staging: GitHub `staging`, EAS `preview`; decision rows D1–D3; Maestro to 01d.
+Applied 2026-12-26 with step 6c, under the lock: environments row prod (`prod-db`) and the decision row that supersedes "prod cannot be written from CI". Still to apply: environments row staging: GitHub `staging`, EAS `preview`; decision rows D1–D3; Maestro to 01d.
 
 ## Risks
 - Nexa is read by dev and production alike. It is made-up data, so nothing real crosses; the rule "real data only in production" is unchanged.

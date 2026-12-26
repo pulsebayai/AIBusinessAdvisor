@@ -1,5 +1,5 @@
 # Architecture: AI Business Advisor
-Status: approved · Updated: 2026-12-26 (03c Profit & Loss check, architecture lock)
+Status: approved · Updated: 2026-12-26 (01c production release from GitHub, architecture lock)
 
 ## Stack
 - **Mobile app:** Expo (React Native) + TypeScript, Expo Router. Reason: Android + iOS, native push with action buttons (FR-141), which iOS web push does not offer.
@@ -43,7 +43,7 @@ Supabase Auth: email OTP (custom SMTP) for the skeleton; phone OTP before pilot 
 |---|---|---|---|---|---|
 | dev | advisor-core-dev | synthetic Nexa sample org only | EAS channel dev (profile `dev`, Android package `ai.business.advisor`) | `dev` (vars + secrets; deploy and full regression) | `development` |
 | staging | advisor-core-staging | synthetic only | EAS channel staging (internal testers) | `staging` (01c) | `preview` (01c) |
-| prod | advisor-core-prod | real pilot businesses | store builds / EAS channel production | `prod` (vars only, no secrets, ever; smoke only; required reviewer Raja) | `production` (release) |
+| prod | advisor-core-prod | real pilot businesses | store builds / EAS channel production | `prod` (vars only, no secrets, ever; smoke only; required reviewer Raja); `prod-db` (secrets `SUPABASE_DB_URL`, `SUPABASE_REF`; `release-db.yml` only; branch `main`, required reviewer Raja) | `production` (release) |
 Real Tally data lives only in prod (and in the Tally sync DB). Merge to main → dev (`deploy-dev.yml`, migrations before the app, expand/contract). Staging and prod only via Stage 5b. GitHub Environments allow deployment branch `main` only; hosted credentials use the same names in each (`SUPABASE_REF`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, …; values never in the repo).
 
 ## Release & regression policy (every release)
@@ -129,3 +129,4 @@ Release sign-off: Raja · Evidence retention: 1 year · Regulated data never in 
 | 2026-12-25 | 05b: the business type only chooses the sector range shown; the owner can change it on the vital page and no rating reads it | Set-up already stores a type, so the owner is not asked at sign-in | 05b |
 | 2026-12-25 | 06c: insights are judged at each read by versioned, certified rules; good news only for a Healthy vital and with the health method's own limit; an item never repeats a card that applies | One set of limits, no contradiction, no new figure. Cost: a past page cannot be rebuilt; about twice the read time of `actions` | 06c |
 | 2026-12-26 | 03c A3: a difference on Tally's built-in `Profit & Loss A/c` closing balance is noted (info), it no longer fails area `other` (`C1.v2`); an unreadable balance still fails, every other ledger stays strict. Supersedes the last sentence of the 2026-12-25 row on that ledger | Real companies fill it in more than one way, and no figure reads it, so failing hid profit and margin without protecting any figure. Cost: a wrong opening profit in Tally is only visible as a note | 03c |
+| 2026-12-26 | 01c: production migrations are released from GitHub by `release-db.yml`, with the connection string only in the environment `prod-db`: a tested commit is named, Raja approves a read-only list of changes, then approves applying exactly that list. Supersedes "prod cannot be written from CI" (01b, 2026-12-20); `prod` still holds no secrets | Raja: easier, logged, no prepared Mac. Cost: whoever controls `main` and an approval in `prod-db` can write to production | 01c |

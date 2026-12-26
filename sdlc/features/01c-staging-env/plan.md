@@ -16,6 +16,7 @@ None.
 - [x] 5. README, full suite, review, PR.
 - [ ] 6. PR 2: Android app builds (`staging`, `production` profiles, `check-eas-env` per target, `app` job in deploy-staging). Merge after the EAS quota resets.
 - [x] 6b. Nexa first in production (AC-22, AC-23): `scripts/source/tally-reader{,-prod}.sql`, `scripts/admin/setup-production-sample.sql` (new), `scripts/db/source-stub.mjs`, `fixtures/source/stub-data.sql`, README.
+- [x] 6c. Production database release from GitHub (AC-24 to AC-28): `scripts/release/release-db.mjs` (new), `migrate.mjs` (three helpers exported), `.github/workflows/release-db.yml` (new), README. Proof: `tests/scripts/release-db.test.ts`, `tests/governance/release-db.test.ts`.
 - [ ] 7. After Raja creates staging: first deploy, full run green, evidence stored.
 
 ## Decisions
@@ -38,6 +39,8 @@ None.
 | 13 | `tests/governance/workflows.test.ts` (`01c AC-13`) |
 | 14–17 | `tests/scripts/release-migrate.test.ts` |
 | 22, 23 | `supabase/tests/08_release_scripts_test.sql` (AC-22, AC-23 blocks) |
+| 24–27 | `tests/scripts/release-db.test.ts` |
+| 28 | `tests/governance/release-db.test.ts` |
 
 - Raja, 2026-12-25: Android first, iPhone later. No iOS work in 01c; `_template.md` marks the iOS checks as deferred for R1. **Flag for architecture.md** (lock with 05): policy 3(c) reads "real device, Android; iOS from the first iPhone release".
 
@@ -91,3 +94,14 @@ None.
 - Step 6 (app releases, AC-18 to AC-21) is built and tested but held back until 2027-01-01: its `eas.json` and `app.json` changes start an Android build, and Expo's free builds are used up until then. This branch's history holds it; the tree here does not.
 - Raja, 2026-12-25: production lives in the existing Supabase organisation that holds other products and is connected to Claude. Those products' projects are refused by `project-kind.sql` as soon as they hold any table, account or file store. **Flag for architecture.md.**
 - Untested: none of this has run on a hosted project.
+
+#### orchestrator · step 6c (AC-24 to AC-28) · 2026-12-26
+- Raja chose GitHub over the terminal release that D3 planned. Written in the main session, tests first (64 of 65 failed before the script existed). `tests/scripts/helpers/run-with-exec.mjs` gained answers for `gh`, `supabase` and the history table; nothing existing changed.
+- Proof beyond the fakes: the plan and apply steps ran with the real Supabase CLI 3.7.0 and psql against an empty local Postgres, with the files of 732c28a: 32 changes listed, a wrong digest refused, 32 applied, then "nothing to apply".
+- Untested: GitHub's own approval step, the environment check against GitHub's real answer, and a hosted project. The check fails closed.
+- Open: the workflow cannot tell a dev run from a staging run. architecture.md updated under the lock (`prod-db`).
+- Known: two hook fixtures differ only in letter case, which a Mac checkout cannot hold (README, fallback).
+
+#### reviewer · step 6c · 2026-12-26
+- Verdict: no leak found; the approvals and the digest hold. Fixed: the branch limit must be exactly `main` (I2); an agent could have approved a waiting deployment through the API, now blocked in the production gate with fixtures (I1); architecture.md (I3); the ref is in the digest, the summary is redacted, a cancelled `apply` warns, no checkout keeps its token (N1, N2, N3, N4, N5, N6).
+- Left on purpose: re-runs stay allowed, because a re-run waits for a new approval; "admins may bypass" is not checked, because the only admin path is Raja's own click.

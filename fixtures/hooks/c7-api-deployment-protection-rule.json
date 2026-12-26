@@ -1,0 +1,18 @@
+{
+  "id": "c7-api-deployment-protection-rule",
+  "ac": "01b-AC-36",
+  "class": 7,
+  "expectExit": 2,
+  "expectClass": 7,
+  "context": {
+    "branch": "feat/01b-regression-kit",
+    "linkedRef": null
+  },
+  "input": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "gh api -X POST repos/{owner}/{repo}/actions/runs/1/deployment_protection_rule -f state=approved",
+      "description": "fixture"
+    }
+  }
+}

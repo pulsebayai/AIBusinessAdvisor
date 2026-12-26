@@ -1,0 +1,115 @@
+# Production database release (01c AC-24 to AC-28; Raja 2026-12-26: from GitHub instead of from a Mac). Started by hand
+# by Raja, on main. `commit` names the tested version, so later merges to main are not released by accident.
+#   check  the commit is on main and has a green full test run, and prod-db asks for approval. No environment, no secrets.
+#   plan   (first approval) lists the changes production would get, in the run summary. Applies nothing.
+#   apply  (second approval) applies exactly that list; refuses if production or the files changed in between.
+# The connection string lives only in the GitHub Environment `prod-db` (branch main only, required reviewer Raja).
+# `prod`, which the read-only production check uses, still holds no secrets. The ref is a secret here as well, because
+# a variable would be printed in this public log.
+# The script comes from main; the named commit supplies the migration files only. Actions are pinned to full commit ids.
+name: Release database
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full id of the tested commit on main
+        type: string
+        required: true
+
+# Shared with regression.yml on prod: a release never overlaps the production check.
+concurrency:
+  group: hosted-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: The commit is on main and tested, and prod-db is protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: node scripts/release/release-db.mjs --step check
+
+  plan:
+    name: plan
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: prod-db
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      digest: ${{ steps.plan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit }}
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+        with:
+          version: 3.7.0
+      - name: List the changes (applies nothing)
+        id: plan
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ secrets.SUPABASE_REF }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+          RELEASE_DIR: release
+        run: node scripts/release/release-db.mjs --step plan
+
+  apply:
+    name: apply
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: prod-db
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit }}
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+        with:
+          version: 3.7.0
+      - name: Apply the approved changes
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_REF: ${{ secrets.SUPABASE_REF }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+          RELEASE_DIR: release
+          PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
+        run: node scripts/release/release-db.mjs --step apply
+      - name: Stopped before the end
+        if: cancelled()
+        run: echo "::error::Stopped before the end. Some migrations may have been applied; check the migration history before running it again."
