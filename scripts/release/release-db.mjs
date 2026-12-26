@@ -6,7 +6,7 @@
 // Runs only in GitHub Actions on main. Env: RELEASE_COMMIT (all steps); SUPABASE_DB_URL, SUPABASE_REF and
 // RELEASE_DIR (a checkout of that commit: only its supabase/ files are used) for plan and apply; PLAN_DIGEST for apply.
 //   check  the commit is on main and has a green full test run on a hosted environment (regression.yml), and the
-//          GitHub environment prod-db asks for an approval and is limited to a branch. No secrets.
+//          GitHub environment prod-db asks for an approval and is limited to main. No secrets.
 //   plan   shows which migrations production would get, and hands on their digest. Reads only.
 //   apply  works the plan out again and goes on only if its digest is the approved one; then pushes and checks that
 //          every migration file is in production's history.
@@ -50,7 +50,13 @@ function checkCommit({ env, commit, exec }) {
   if (!settings.protection_rules?.some((r) => r.type === 'required_reviewers' && r.reviewers?.length)) {
     throw new Refusal('the GitHub environment prod-db has no required reviewer');
   }
-  if (!settings.deployment_branch_policy) throw new Refusal('the GitHub environment prod-db is not limited to the branch main');
+  const limited = settings.deployment_branch_policy?.custom_branch_policies === true;
+  const branches = limited
+    ? get(`${repo}/environments/prod-db/deployment-branch-policies`, 'the branch rules of the GitHub environment prod-db cannot be read').branch_policies
+    : [];
+  if (branches?.length !== 1 || branches[0].name !== 'main' || (branches[0].type ?? 'branch') !== 'branch') {
+    throw new Refusal('the GitHub environment prod-db must be limited to the branch main only (Deployment branches: Selected branches, main)');
+  }
   const actions = `${repo}/actions`;
   const { workflow_runs: runs } = get(`${actions}/workflows/regression.yml/runs?head_sha=${commit}&status=success&per_page=100`);
   const full = runs.find((r) => {
@@ -86,7 +92,7 @@ function query(exec, url, sql) {
 }
 
 /** Proves the project, then works out what it does not have yet. Reads only. */
-function makePlan({ url, commit, dir, exec, show }) {
+function makePlan({ url, ref, commit, dir, exec, show }) {
   const marker = markerQuery(url, exec);
   if (marker === 't') throw new Refusal('this database carries the staging marker; it is not production');
   if (marker !== 'f') throw new Refusal('could not read whether this is staging (the marker); check the connection string and its password');
@@ -115,7 +121,7 @@ function makePlan({ url, commit, dir, exec, show }) {
   const listed = `${dry.stdout}\n${dry.stderr}`.match(/\b\d{8,}_[\w-]+\.sql\b/g) ?? [];
   if ([...new Set(listed)].sort().join() !== pending.join()) throw new Refusal('the dry run lists other files than the ones production is missing');
 
-  const digest = createHash('sha256').update(JSON.stringify([commit, kind, applied]));
+  const digest = createHash('sha256').update(JSON.stringify([ref, commit, kind, applied]));
   for (const f of files) digest.update(`\0${f}\0`).update(readFileSync(path.join(migrations, f)));
   return { kind, versions, pending, digest: digest.digest('hex') };
 }
@@ -132,7 +138,7 @@ export async function run({ argv = [], env = {}, io, exec } = {}) {
   let redact = (t) => String(t ?? '');
   let pushing = false;
   const say = (text) => io.print(redact(text));
-  const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, `${redact(text)}\n`);
   const show = (res) => {
     const out = [res?.stdout, res?.stderr].filter(Boolean).join('\n').trim();
     if (out) say(out);
@@ -152,7 +158,7 @@ export async function run({ argv = [], env = {}, io, exec } = {}) {
 
     if (step === 'check') {
       const runUrl = checkCommit({ env, commit, exec });
-      summary(`Commit \`${commit}\` is on main. Its full test run is green: ${runUrl}`);
+      summary(`Commit \`${commit}\` is on main. A full test run on it is green (dev or staging; open it to see which): ${runUrl}`);
       say('release-db: the commit is on main and its full test run is green.');
       return 0;
     }
@@ -165,7 +171,7 @@ export async function run({ argv = [], env = {}, io, exec } = {}) {
     const url = readTarget(env);
     const dir = env.RELEASE_DIR ?? '';
     if (!dir) throw new Refusal('RELEASE_DIR is missing');
-    const plan = makePlan({ url, commit, dir, exec, show });
+    const plan = makePlan({ url, ref: classifyPgUrl(url).ref, commit, dir, exec, show });
 
     if (step === 'plan') {
       const text = describe(plan, commit);

@@ -422,7 +422,7 @@ function checkEas(args) {
 const GH_WORKFLOWS = new Set(['ci.yml', 'regression.yml', 'deploy-dev.yml']);
 const GH_FIELD_FLAGS = ['-f', '-F', '--field', '--raw-field'];
 const GH_VALUE_FLAGS = new Set(['-R', '--repo', '-r', '--ref', '-X', '--method', '--input', '-H', '--header', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview', ...GH_FIELD_FLAGS]);
-const GH_PROTECTED_API = ['/dispatches', '/actions/secrets', '/actions/variables', '/environments'];
+const GH_PROTECTED_API = ['/dispatches', '/actions/secrets', '/actions/variables', '/environments', '/pending_deployments', '/deployment_protection_rule'];
 
 /** Split gh args into positionals and flag (name, value) pairs; handles `--f=v`, `-fv`, `-f v`. */
 function parseGh(args) {
@@ -480,8 +480,12 @@ function checkGh(args) {
     const method = methods.length ? methods[methods.length - 1] : writesBody ? 'POST' : 'GET';
     if (method === 'GET' || method === 'HEAD') return;
     const target = pos.slice(1).join(' ');
+    // Approving a waiting deployment (release-db.yml) is Raja's alone; an unreadable query fails closed.
+    if (pos[1] === 'graphql' && (has(['--input']) || flags.some(([, v]) => /(approve|reject)Deployments|=@/i.test(String(v))))) {
+      throw new Block(7, 'gh api graphql: a deployment approval, or a query that cannot be read (Raja only)');
+    }
     if (GH_PROTECTED_API.some((p) => target.includes(p))) {
-      throw new Block(7, `gh api ${method} to a dispatch/secrets/variables/environments path (Raja only)`);
+      throw new Block(7, `gh api ${method} to a dispatch/secrets/variables/environments/deployment-approval path (Raja only)`);
     }
   }
 }
