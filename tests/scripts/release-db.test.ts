@@ -89,7 +89,7 @@ describe.each(['plan', 'apply'])('AC-24: step %s refuses the wrong place or proj
   const go = (o: Opts) => release({ step, ...o, env: { PLAN_DIGEST: 'd'.repeat(64), ...(o.env ?? {}) } });
 
   test('outside GitHub Actions, or not on main: no database call', () => {
-    for (const env of [{ GITHUB_ACTIONS: '' }, { GITHUB_REF: 'refs/heads/feat/x' }]) {
+    for (const env of <Record<string, string>[]>[{ GITHUB_ACTIONS: '' }, { GITHUB_REF: 'refs/heads/feat/x' }]) {
       const r = go({ env });
       expectRefused(r);
       expect(r.calls).toEqual([]);
@@ -204,6 +204,11 @@ describe('AC-26: the apply step applies exactly what was approved', () => {
     expectRefused(release({ step: 'apply', env: { PLAN_DIGEST: d } }), /approved/);
   });
 
+  test('the same files and history on another project: refused', () => {
+    const d = digest();
+    expectRefused(release({ step: 'apply', url: urlFor(OTHER), env: { PLAN_DIGEST: d, SUPABASE_REF: OTHER } }), /approved/);
+  });
+
   test('a failed push never says that nothing was applied', () => {
     const r = release({ step: 'apply', env: { PLAN_DIGEST: digest() }, world: { pushStatus: 1 } });
     expect(r.result).toBe(1);
@@ -224,7 +229,7 @@ describe('AC-27: the check step needs a commit on main with a green full test ru
   const FULL = { 'db (pgTAP on the target)': 'success', 'e2e (hosted, the target)': 'success', 'smoke (read-only, no secrets)': 'success' };
   const REVIEWED = { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }, { type: 'branch_policy' }], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
   const check = (world: Record<string, unknown> = {}, env: Record<string, string> = {}) =>
-    release({ step: 'check', env: { SUPABASE_DB_URL: '', SUPABASE_REF: '', GITHUB_REPOSITORY: 'o/r', ...env }, world: { runs: [{ id: 7, jobs: FULL }], environment: REVIEWED, ...world } });
+    release({ step: 'check', env: { SUPABASE_DB_URL: '', SUPABASE_REF: '', GITHUB_REPOSITORY: 'o/r', ...env }, world: { runs: [{ id: 7, jobs: FULL }], environment: REVIEWED, branches: [{ name: 'main', type: 'branch' }], ...world } });
 
   test('passes, names the run, touches no database', () => {
     const r = check();
@@ -250,10 +255,23 @@ describe('AC-27: the check step needs a commit on main with a green full test ru
     ['has no required reviewer', { ...REVIEWED, protection_rules: [{ type: 'branch_policy' }] }],
     ['has an empty reviewer list', { ...REVIEWED, protection_rules: [{ type: 'required_reviewers', reviewers: [] }] }],
     ['allows every branch', { ...REVIEWED, deployment_branch_policy: null }],
+    ['allows every protected branch', { ...REVIEWED, deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } }],
   ])('the environment prod-db %s: refused', (_n, environment) => expectRefused(check({ environment }), /prod-db/));
 
+  test.each([
+    ['a pattern', [{ name: '*', type: 'branch' }]],
+    ['main and another branch', [{ name: 'main', type: 'branch' }, { name: 'feat/*', type: 'branch' }]],
+    ['a tag named main', [{ name: 'main', type: 'tag' }]],
+    ['no branch', []],
+    ['an unreadable answer', undefined],
+  ])('prod-db limited to %s: refused', (_n, branches) => expectRefused(check({ branches }), /prod-db/));
+
+  test('the summary says that a dev run also counts, so the reader checks which one it was', () => {
+    expect(check().summary).toMatch(/dev or staging/);
+  });
+
   test('not on main, or a short id: refused before any command', () => {
-    for (const env of [{ GITHUB_REF: 'refs/heads/x' }, { RELEASE_COMMIT: 'abc1234' }, { RELEASE_COMMIT: `${COMMIT} --x` }]) {
+    for (const env of <Record<string, string>[]>[{ GITHUB_REF: 'refs/heads/x' }, { RELEASE_COMMIT: 'abc1234' }, { RELEASE_COMMIT: `${COMMIT} --x` }]) {
       const r = check({}, env);
       expectRefused(r);
       expect(r.calls).toEqual([]);

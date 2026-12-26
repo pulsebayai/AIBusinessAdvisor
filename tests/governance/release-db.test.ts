@@ -80,6 +80,17 @@ test('least privilege, no overlap with the production check, no inputs in a shel
   expect(allSteps().filter((s) => /\$\{\{/.test(s.run ?? ''))).toEqual([]);
 });
 
+test('no checkout leaves its token behind', () => {
+  const outs = allSteps().filter((s) => /^actions\/checkout@/.test(s.uses ?? ''));
+  expect(outs.map((s) => s.with?.['persist-credentials'])).toEqual(outs.map(() => false));
+});
+
+test('a cancelled or timed-out apply warns that changes may have been applied', () => {
+  const last = steps('apply').at(-1);
+  expect(last?.if).toBe('cancelled()');
+  expect(last?.run).toMatch(/some migrations may have been applied/i);
+});
+
 test('no other workflow uses prod-db or this script', () => {
   const others = readdirSync(WF).filter((f) => /\.ya?ml$/.test(f) && f !== 'release-db.yml');
   expect(others.filter((f) => /prod-db|release-db\.mjs/.test(readFileSync(path.join(WF, f), 'utf8')))).toEqual([]);
