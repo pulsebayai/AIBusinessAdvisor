@@ -42,13 +42,26 @@ describe('A20: installable web app', () => {
     for (const i of icons) expect(pngSize(path.join(pub, i.src))).toBe(i.sizes);
   });
 
-  test('index.html links the manifest and the iPhone icon, and keeps the Expo root and placeholders', () => {
-    const html = readFileSync(path.join(pub, 'index.html'), 'utf8');
+  // 08 W4: the page comes from app/+html.tsx (static output); a public/index.html would win over it.
+  test('the web page links the manifest and the iPhone icon, and keeps the app and Expo’s own tags', () => {
+    expect(existsSync(path.join(pub, 'index.html'))).toBe(false);
+    const html = readFileSync(path.join(mobile, 'app', '+html.tsx'), 'utf8');
     expect(html).toContain('<link rel="manifest" href="/manifest.json" />');
     expect(html).toContain('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />');
-    expect(html).toContain('<div id="root"></div>');
-    expect(html).toContain('%WEB_TITLE%');
+    expect(html).toContain('<title>AI Business Advisor</title>');
+    for (const part of ['{children}', '{headNodes}', '{bodyNodes}']) expect(html).toContain(part);
     expect(existsSync(path.join(pub, 'icons', 'apple-touch-icon.png'))).toBe(true);
+  });
+
+  test('08 W4: the web app refuses to be shown inside another site (response header, static output)', () => {
+    const { expo } = JSON.parse(readFileSync(path.join(mobile, 'app.json'), 'utf8')) as {
+      expo: { web: { output: string }; plugins: (string | [string, { headers?: Record<string, string> }])[] };
+    };
+    expect(expo.web.output).toBe('static'); // `single` writes no headers
+    const router = expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-router');
+    expect(router?.[1]).toMatchObject({
+      headers: { 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' },
+    });
   });
 
   test('nothing is kept for offline use: no service worker and no Cache Storage', () => {
