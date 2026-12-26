@@ -37,7 +37,7 @@
 -- that read no stub run; every other case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(82);
+select plan(84);
 
 create temp table t (k text primary key, v text) on commit drop;
 
@@ -485,6 +485,11 @@ begin
     elsif v = 'p1a' then
       perform pg_temp.put('calc:p1a', pg_temp.calc());
       perform pg_temp.put('fv:p1a', pg_temp.fv('other', 'C'));
+    elsif v = 'p2' then
+      perform pg_temp.put('calc:p2', pg_temp.calc());
+      perform pg_temp.put('fv1:p2', pg_temp.q($q$select string_agg(area || ':' || formula_version, ' ' order by area)
+                              from cdm.area_check where run_id = pg_temp.last_map_run() and link_id = 'd6c30000-0000-4000-8000-000000000006'
+                               and check_code = 'C1'$q$));
     elsif v = 'pt' then
       perform pg_temp.put('calc:pt', pg_temp.calc());
     end if;
@@ -779,6 +784,12 @@ select case when pg_temp.hosted() then skip('hosted: never runs the metrics', 1)
 select case when pg_temp.hosted() then skip('hosted: never runs the metrics', 1)
   else ok(split_part(pg_temp.get('calc:p1a'), E'\n', 1) ~ '^[1-9][0-9]*$',
           'AC-15(i) non-vacuity: calc_values returned rows for p1a (' || split_part(pg_temp.get('calc:p1a'), E'\n', 1) || ')') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the metrics', 1)
+  else is(pg_temp.get('calc:p2'), pg_temp.get('calc:pt'),
+          'AC-15(i), A3: metrics.calc_values for p2 (closing differs, area other now usable) equals the twin pt answer for answer') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.get('fv1:p2'), 'bills:C1.v2 cash_bank:C1.v2 other:C1.v2 party_balances:C1.v2 purchases:C1.v2 sales:C1.v2',
+          'A3: C1 is C1.v2 in all 6 ledger areas') end;
 
 -- ============================================================================================================
 -- T: AC-11 tenancy and purge
