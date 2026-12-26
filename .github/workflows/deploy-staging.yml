@@ -3,7 +3,7 @@
 # No inputs; the target is always staging. Every job that uses the DB URL proves it first: db-guard.mjs (the
 # URL's ref = SUPABASE_REF and is not a dev ref, password masked), then staging-marker.mjs (the database carries
 # the staging marker, scripts/admin/mark-staging.sql). A wrong SUPABASE_DB_URL (e.g. production, unmarked) stops
-# here, before any write. The staging apps are released by release-app.yml. Same Supabase CLI pin as deploy-dev.
+# here, before any write. App builds for staging come in PR 2 (plan step 6). Same Supabase CLI pin as deploy-dev.
 # A9: no job-level `if:` reads vars/secrets/env.
 name: Deploy staging
 

@@ -17,7 +17,7 @@
     "test:e2e": "playwright test",
     "test:smoke": "playwright test --project=smoke",
     "test:hosted": "jest -c jest.hosted.config.js --ci",
-    "build": "EXPO_PUBLIC_SUPABASE_URL=${EXPO_PUBLIC_SUPABASE_URL:-http://127.0.0.1:54321} EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-build-check-only} npm run build --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
     "build:web": "npm run build:web -w apps/mobile && node scripts/web/web-csp.mjs apps/mobile/dist",
     "gen:types": "supabase gen types typescript --local --schema metrics > packages/shared/src/database.types.ts",
     "regression:summary": "node scripts/regression-summary.mjs",
