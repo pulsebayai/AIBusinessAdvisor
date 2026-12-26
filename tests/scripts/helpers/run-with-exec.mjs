@@ -5,7 +5,10 @@
 // scenario: { fn: 'check' | 'run', env, argv, isTTY, answers: { url, ref, confirm }, world, out }
 // world (the fake machine): dirty, fetchStatus, onMain, marker ('t' | 'f' | 'error' | <other text>),
 //   kind ('fresh' | 'advisor' | 'other' | 'error' | <other text>; default: fresh), dryRunStatus, pushStatus, missing (a version left out of the target's history), versions, url, password,
-//   throwOn (a command word whose exec throws).
+//   throwOn (a command word whose exec throws); for release/release-db.mjs: historyTable (false: the history table
+//   does not exist yet), applied (versions in the history before a push; default: versions), dryRunOut (the dry run's
+//   text; default: one synthetic file), runs (regression runs on the commit: [{ id, jobs: { <name>: <conclusion> } }];
+//   'error' makes gh fail).
 // exec(cmd, args): git (status/diff/fetch/merge-base/branch --contains/other), psql (marker query when the args
 //   mention aiba_env_staging, history when they mention schema_migrations, project kind when they hold the text of
 //   scripts/release/project-kind.sql), `npx --no-install supabase` (db push
@@ -23,6 +26,7 @@ const prints = [];
 const asks = [];
 const calls = [];
 let stray = '';
+let pushed = false;
 const leak = `${w.url ?? ''} password=${w.password ?? ''}`;
 const ok = (stdout = '', stderr = '') => ({ status: 0, stdout, stderr });
 const fail = (status, stderr = '') => ({ status, stdout: '', stderr });
@@ -38,6 +42,16 @@ function respond(cmd, a) {
     if (a.includes('--contains')) return ok(w.onMain === false ? '  origin/feat/other\n' : '  origin/main\n');
     return ok('0123456789abcdef0123456789abcdef01234567\n');
   }
+  if (cmd === 'gh') {
+    if (w.runs === 'error') return fail(1, 'gh: HTTP 500');
+    const id = /actions\/runs\/(\d+)\/jobs/.exec(line)?.[1];
+    const runs = w.runs ?? [];
+    if (id) {
+      const jobs = Object.entries(runs.find((r) => String(r.id) === id)?.jobs ?? {}).map(([name, conclusion]) => ({ name, conclusion }));
+      return ok(JSON.stringify({ jobs }));
+    }
+    return ok(JSON.stringify({ workflow_runs: runs.map((r) => ({ id: r.id, html_url: `https://github.com/o/r/actions/runs/${r.id}` })) }));
+  }
   if (cmd === 'psql') {
     if (/aiba_env_staging/.test(line)) {
       if (w.marker === 'error') return fail(2, `psql: error: connection to ${leak} failed`);
@@ -47,15 +61,18 @@ function respond(cmd, a) {
       if (w.kind === 'error') return fail(2, `psql: error: connection to ${leak} failed`);
       return ok(`${w.kind ?? 'fresh'}\n`);
     }
+    if (/to_regclass\('supabase_migrations/.test(line)) return ok(w.historyTable === false && !pushed ? 'f\n' : 't\n');
+    if (/schema_migrations/.test(line) && w.applied && !pushed) return ok(`${w.applied.join('\n')}\n`);
     if (/schema_migrations/.test(line)) return ok(`${(w.versions ?? []).filter((v) => v !== w.missing).join('\n')}\n`);
     return ok();
   }
-  if (cmd === 'npx' && a[0] === '--no-install' && a[1] === 'supabase') {
+  if ((cmd === 'npx' && a[0] === '--no-install' && a[1] === 'supabase') || cmd === 'supabase') {
     if (a.includes('push')) {
       const dry = a.includes('--dry-run');
+      if (!dry) pushed = true;
       const status = dry ? (w.dryRunStatus ?? 0) : (w.pushStatus ?? 0);
       const out = dry
-        ? `Connecting to remote database ${leak}\nWould push these migrations:\n • 20991231000000_synthetic.sql\n`
+        ? `Connecting to remote database ${leak}\n${w.dryRunOut ?? 'Would push these migrations:\n • 20991231000000_synthetic.sql\n'}`
         : `Connecting to remote database ${leak}\nApplying migration 20991231000000_synthetic.sql...\n`;
       return { status, stdout: out, stderr: status ? `failed to connect to ${leak}` : `Connecting to ${leak}` };
     }
