@@ -222,15 +222,16 @@ describe('AC-26: the apply step applies exactly what was approved', () => {
 
 describe('AC-27: the check step needs a commit on main with a green full test run', () => {
   const FULL = { 'db (pgTAP on the target)': 'success', 'e2e (hosted, the target)': 'success', 'smoke (read-only, no secrets)': 'success' };
+  const REVIEWED = { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }, { type: 'branch_policy' }], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
   const check = (world: Record<string, unknown> = {}, env: Record<string, string> = {}) =>
-    release({ step: 'check', env: { SUPABASE_DB_URL: '', SUPABASE_REF: '', GITHUB_REPOSITORY: 'o/r', ...env }, world: { runs: [{ id: 7, jobs: FULL }], ...world } });
+    release({ step: 'check', env: { SUPABASE_DB_URL: '', SUPABASE_REF: '', GITHUB_REPOSITORY: 'o/r', ...env }, world: { runs: [{ id: 7, jobs: FULL }], environment: REVIEWED, ...world } });
 
   test('passes, names the run, touches no database', () => {
     const r = check();
     expect(r.result).toBe(0);
     expect(r.summary).toContain('/actions/runs/7');
     expect(r.calls.filter((c) => c.cmd === 'psql' || c.cmd === 'supabase')).toEqual([]);
-    const asked = r.calls.find((c) => c.cmd === 'gh')?.args.join(' ') ?? '';
+    const asked = r.calls.find((c) => c.cmd === 'gh' && /\/runs\?/.test(c.args[1]))?.args.join(' ') ?? '';
     expect(asked).toContain(`head_sha=${COMMIT}`);
     expect(asked).toContain('regression.yml');
     expect(asked).toContain('status=success');
@@ -242,6 +243,14 @@ describe('AC-27: the check step needs a commit on main with a green full test ru
     ['GitHub does not answer', { runs: 'error' }],
     ['the commit is not on main', { onMain: false }],
   ])('%s: refused', (_n, world) => expectRefused(check(world)));
+
+  // GitHub creates a missing environment, without any protection, the first time a job names it.
+  test.each([
+    ['does not exist', undefined],
+    ['has no required reviewer', { ...REVIEWED, protection_rules: [{ type: 'branch_policy' }] }],
+    ['has an empty reviewer list', { ...REVIEWED, protection_rules: [{ type: 'required_reviewers', reviewers: [] }] }],
+    ['allows every branch', { ...REVIEWED, deployment_branch_policy: null }],
+  ])('the environment prod-db %s: refused', (_n, environment) => expectRefused(check({ environment }), /prod-db/));
 
   test('not on main, or a short id: refused before any command', () => {
     for (const env of [{ GITHUB_REF: 'refs/heads/x' }, { RELEASE_COMMIT: 'abc1234' }, { RELEASE_COMMIT: `${COMMIT} --x` }]) {

@@ -8,7 +8,7 @@
 //   throwOn (a command word whose exec throws); for release/release-db.mjs: historyTable (false: the history table
 //   does not exist yet), applied (versions in the history before a push; default: versions), dryRunOut (the dry run's
 //   text; default: one synthetic file), runs (regression runs on the commit: [{ id, jobs: { <name>: <conclusion> } }];
-//   'error' makes gh fail).
+//   'error' makes gh fail), environment (what GitHub says of the environment prod-db; default: 404).
 // exec(cmd, args): git (status/diff/fetch/merge-base/branch --contains/other), psql (marker query when the args
 //   mention aiba_env_staging, history when they mention schema_migrations, project kind when they hold the text of
 //   scripts/release/project-kind.sql), `npx --no-install supabase` (db push
@@ -44,6 +44,7 @@ function respond(cmd, a) {
   }
   if (cmd === 'gh') {
     if (w.runs === 'error') return fail(1, 'gh: HTTP 500');
+    if (/\/environments\/prod-db/.test(line)) return w.environment ? ok(JSON.stringify(w.environment)) : fail(1, 'gh: Not Found (HTTP 404)');
     const id = /actions\/runs\/(\d+)\/jobs/.exec(line)?.[1];
     const runs = w.runs ?? [];
     if (id) {
