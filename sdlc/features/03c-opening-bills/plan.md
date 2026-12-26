@@ -149,3 +149,4 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Dev (read-only): the sample company was mapped again (cause `version`, `03c.2`, 879 ms), 0 rows inserted, updated or deleted, 7 areas usable. Its 369 stored figures are identical before and after (same hash).
 - Locks: none held any more.
 - Open: opening bills that do not add up in real companies. The cause is not confirmed; it waits for the result of the second read-only query. The bill check stays strict.
+- Full dev regression run 51922027845 on 732c28a is green, including the hosted checks. The sample company has no Profit & Loss ledger, so the changed rule itself is proved by the database tests only.
