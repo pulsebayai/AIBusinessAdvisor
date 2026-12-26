@@ -653,11 +653,12 @@ create function pg_temp.has_issue(p_code text, p_item text) returns text languag
                              from cdm.check_issue where run_id = pg_temp.last_map_run() and link_id = 'd6600000-0000-4000-8000-000000000006'
                               and severity = 'fail'$q$, p_code, p_item)) $$;
 
--- 03c (spec §Test strategy 3): exact per schema state: '03b.1' without bill_allocation_opening_check, '03c.1' with it.
+-- 03c (spec §Test strategy 3): exact per schema state: '03b.1' without bill_allocation_opening_check, '03c.2' with it
+-- (03c A3 changes no table: its migration ships with M-03c-2's constraint already present, so 03c.1 is never final).
 select is(pg_temp.q($$select app.cdm_mapping_version()$$),
   case when exists (select 1 from pg_constraint where conrelid = to_regclass('cdm.bill_allocation')
-                      and conname = 'bill_allocation_opening_check') then '03c.1' else '03b.1' end,
-  'M12: app.cdm_mapping_version() = ''03b.1'' (''03c.1'' once M-03c-2 adds bill_allocation_opening_check)');
+                      and conname = 'bill_allocation_opening_check') then '03c.2' else '03b.1' end,
+  'M12: app.cdm_mapping_version() = ''03b.1'' (''03c.2'' once M-03c-2 adds bill_allocation_opening_check and 03c A3 bumps it)');
 
 select case when pg_temp.hosted() then skip('hosted: no tenancy rows are written', 1)
   else is(pg_temp.x($$insert into app.membership (business_id, user_id, role)

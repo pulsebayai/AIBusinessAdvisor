@@ -1,7 +1,7 @@
 -- 03 cdm-mapping: Fixture F (spec §Test strategy 2, AC-7) and, from step 4 on, the cdm mapping of it.
 --
 -- Block 1 (plan step 1, fixture guards; flagged: green on 02 code): Fixture F is loaded through the real 02 pull.
---   03c (03c plan step 1, flagged: green on 03b code): the 03c variants o1-o10, o7a-o7e, r1-r5, p1a-p1c, p2-p9 and pt
+--   03c (03c plan step 1, flagged: green on 03b code): the 03c variants o1-o10, o7a-o7e, r1-r5, p1a-p1c, p2-p11 and pt
 --   (fixture-f.sql header, "03c opening bills") join the same loop before the final base row, with literal counts,
 --   the differing keys and one planted value each; they must stay green once M-03c-1 lands the opening bills.
 --   For base and every variant: `stub_admin.load_f(variant)` at the stub, then `src_tally.run_pull('test',
@@ -60,7 +60,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): block 1 never touches the stub, so every case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(330);
+select plan(336);
 
 -- Results of block 1 (filled by DO blocks, asserted afterwards) and the base copy snapshot.
 create temp table f_base (k text primary key, c text) on commit drop;
@@ -509,6 +509,14 @@ insert into f_case values
      $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
         coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
         where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Retained Profit (F)|Capital Account|"Capital Account"|"25000.00"'),
+  (60, 'p10', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|null|absent|"Not Available (F)"'),
+  (61, 'p11', '1|51|25|48|10|1', 'master:f-led-11',
+     $$select string_agg(concat_ws('|', name, coalesce(parent, 'null'), coalesce((data -> 'PARENT')::text, 'absent'),
+        coalesce((data -> 'CLOSINGBALANCE')::text, 'absent')), ',' order by guid) from src_tally.master
+        where source_company_id = '5c000000-0000-4000-8000-000000000006' and guid in ('f-led-11', 'f-led-12')$$, 'Profit & Loss A/c|Capital Account|"Capital Account"|"26000.00"'),
   (59, 'o10', '1|50|25|48|10|1', 'master:f-led-07',
      $$select pg_temp.fm('f-led-07', 'OPENINGBALANCE') || ' ' || pg_temp.fm('f-led-07', 'CLOSINGBALANCE')$$, '"-2000.00" "-5000.00"'),
   (99, 'base', '1|50|25|48|10|1', 'none',

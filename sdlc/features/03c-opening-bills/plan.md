@@ -29,7 +29,7 @@ Loop per step: tester commits tests, logs the red (assertion, reason); builder m
 - [x] 4. **M-03c-1** (builder; after G-a) — `data_keys`, `source_sql`, `pull_company` (R8) + down. Verifier first greps merged 05 for `voucher_id` assumptions on `cdm.bill_allocation` (finding → `Blocked - needs architect`). Proof: all `05_replica_*`, `06_cdm_fixture_f_test`; down and up by hand. — *built as design (`design/`, 131eb7e), waiting for the lock.*
 - [x] 5. **M-03c-2 part 1: shape, purge, classification** (builder; after 4) — the constraint statements, `purge_link`, R10 `c` CTE in `map_link`; version stays `03b.1`. Green: AC-11, AC-14 cdm shape, AC-15(a)–(i). Proof: `06_cdm_opening_test` (those blocks), `06_cdm_shape_test`, `06_cdm_purge_test`, `06_cdm_fixture_f_test`. — *built as design (`design/`, 131eb7e), waiting for the lock.*
 - [x] 6. **M-03c-2 part 2: opening bills, B2–B4 v2, version** (builder; after 5) — R2–R7, `formula_version` per check, `app.cdm_mapping_version()` → `'03c.1'`, down. Until the bump lands in this same step, B2 v1 keeps parties with openings failing (no half state merges). Green: AC-3–10, 12. Proof: `06_cdm_opening_test`, `06_cdm_{fixture_f,stock,job,purge,perf}_test`, `07_cdm_concurrency_test`, `07_metrics_values_test`, `npx jest tests/hosted/lib`; down and up by hand. — *built as design (`design/`, 131eb7e), waiting for the lock.*
-- [ ] 7. **P&L C1 form** (after G-b; architect → tester → builder) — `opening + its own entries`: nothing to build, record. `+ profit`: architect writes the final C1 text into the spec (amendment), tester adds `p10` (AC-15(j)), builder adds `C1.v2` in M-03c-2. `something else` / `no closing balance saved`: strict stays, `Blocked - needs architect` for a follow-up. Missing at step 8: Fallback (Gates).
+- [x] 7. **P&L C1 form** (settled by A3: steps 10 to 12 in the session log) (after G-b; architect → tester → builder) — `opening + its own entries`: nothing to build, record. `+ profit`: architect writes the final C1 text into the spec (amendment), tester adds `p10` (AC-15(j)), builder adds `C1.v2` in M-03c-2. `something else` / `no closing balance saved`: strict stays, `Blocked - needs architect` for a follow-up. Missing at step 8: Fallback (Gates).
 - [x] 8. **Full proof, review, PR** — verifier: all six on the last commit, `db lint` 0, `gen:types` diff empty, migrations equal the spec text (diff), Proof table filled; reviewer (read-only, REVIEW.md). Open the PR with the AC → test → result table; merge on green (standing approval).
 - [ ] 9. **Close-out** — deploy-dev green, drift empty; within 2 min Nexa remapped (cause `version`, `03c.1`), all 7 areas usable, version run `rows_inserted = rows_updated = rows_deleted = 0` (read-only dev connector, counts only); one green nightly with `cdm.hosted.ts` judging `03c.1`. Then a docs PR on main (Raja's OK): roadmap row 03c shipped, architecture.md (spec §Proposed architecture changes 1–5, decision-log row, close 03's `pull_company` follow-up), locks released or moved. Intent metric 5 (a real company) is outside done.
 
@@ -44,7 +44,8 @@ Loop per step: tester commits tests, logs the red (assertion, reason); builder m
 | 11, 14 (cdm) | `06_cdm_opening_test`, `06_cdm_shape_test`, `06_cdm_purge_test` | 3, 5 |
 | 15(a)–(i) | `06_cdm_opening_test` | 3, 5 |
 | 16 | `06_cdm_opening_test` | 3, 6 |
-| 15(j) | `06_cdm_opening_test` `p10` (only for the profit form) | 7 |
+| 15(j) | dropped by A3 (`p10` reused for 15(k)) | — |
+| 15(b), (c) A3, 15(k) `p10`, 15(l) `p11`, C1.v2, 12/10 at `03c.2` | `06_cdm_opening_test` (+ guards in `06_cdm_fixture_f_test`; version pins `06_cdm_shape_test`, `06_cdm_stock_test`) | 10, 11 |
 
 ## Risks
 1. Marker, on-account layout or sign differ from the spec (G-b): parties stay hidden; amendment then a follow-up. 2. `map_link` size: two build steps, each red first. 3. AC-13's 30 s is [Uncertain]: a miss → `Blocked - needs architect`, never a looser test. 4. 05 code assuming `voucher_id` set (step 4 grep). 5. Mapping ×20 ≤ 60 s with the extra temp table (`06_cdm_perf_test`).
@@ -55,7 +56,7 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 
 ## Decisions
 - **P1 One PR** (planner): the two migrations are small, M-03c-2's version bump needs M-03c-1's key only to show results, and one review covers one behaviour. Two PRs add a CI and deploy cycle for no safety gain.
-- **P2 Profit & Loss C1:** G-b still open at PR time, so the fallback applies: strict C1 ships; AC-15(j) not applicable. A follow-up (`03c.2`) if the result needs it.
+- **P2 Profit & Loss C1:** G-b still open at PR time, so the fallback applies: strict C1 ships; AC-15(j) not applicable. A follow-up (`03c.2`) if the result needs it. Settled on 2026-12-26 by A3.
 - **P3 G-b result:** pending (fill in: marker, on-account listed, signs, P&L closing; counts and field names only).
 
 ## Deviations from plan
@@ -116,3 +117,29 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Dev (read-only): the sample company was mapped again 18 s after the migrations (cause `version`, `03c.1`, 858 ms), 0 rows inserted, updated or deleted, 7 areas usable. Its 377 figures are identical before and after (same hash).
 - Locks: 06a merged and deployed its migrations after 03c.
 - Open: one green dev regression that judges `03c.1`; step 7, which needs the layout of a real Tally company. Until then the check on the Profit & Loss ledger stays strict.
+
+#### orchestrator · A3 (Profit & Loss A/c check) · 2026-12-26
+- Read: the result of `sync_check.sql` (kept in the project files, counts only).
+- Produced: spec amendment A3. Steps: 10. tester edits AC-15(b), (c), adds (k), (l) and the version pins, red first; 11. builder writes the migration and its down file; 12. reviewer, PR, merge after Raja's OK, dev check (0 rows changed, 7 areas usable).
+- Files that change: `supabase/migrations/20261226000701_cdm_profit_and_loss_check.sql`, `supabase/rollbacks/20261226000701_cdm_profit_and_loss_check.down.sql`, `supabase/tests/06_cdm_{opening,shape,stock,fixture_f}_test.sql`, `fixtures/source/fixture-f.sql`, `sdlc/product/architecture.md`, this folder.
+- Next: tester, step 10.
+
+#### tester · step 10 A3 tests red first · 2026-12-26
+- Read: CLAUDE.md and imports, spec A3 (and R10, AC-15), this plan (step 10-12 entry), `06_cdm_opening_test.sql` (header, helpers, M loop, AC-10/12, AC-15), fixture F P&L block, `map_link` C1 text in `20261226000202`.
+- Produced: b34a9cd (`test: 03c A3 …`): fixture F `p10` (p1a, CLOSINGBALANCE `"Not Available (F)"`) and `p11` (p9, closing `"26000.00"`), header oracle rows + A3 note, base F unchanged; `06_cdm_fixture_f_test` guard rows (plan 330 → 336); `06_cdm_opening_test` plan 80 → 82: new helper `pg_temp.c1()` (every C1 issue of any severity with detail, then the other-area C1 `passed failed_count`), AC-15(b) p2 / (c) p3 now no fail, all 7 usable, `pl` row, exactly one C1 issue `info profit_and_loss_closing` (26,000/25,000/1,000 and 0/25,000/-25,000, detail `{"lines": 0, "opening": 25000.0000, "lines_sum": 0}`), `C1 other true 0`; (k) p10 C1 `unreadable_balance` fail in other only (expected NULL, actual 25,000, difference NULL, detail closing_readable false); (l) p11 C1 `ledger_closing` fail in other only; `fv:p1a` C1.v2; AC-12/AC-10 `03c.2`, set-back to `03c.1`. `06_cdm_shape_test:207` set `('03a.1','03b.1','03c.2')`; `06_cdm_stock_test:656` `'03c.2'` with the opening constraint. Spec Test strategy note and AC → test row.
+- State (local stack, 03c.1 migrations, stub reloaded with `scripts/db/source-stub.mjs`): fixture_f 336/336 PASS. opening 74/82, red as expected: #1 (version 03c.1), #14 and #15 (published 03c.1 = current, so no version remap: same cause), #61 p2 and #62 p3 (C1 ledger_closing fail, other=f, no info issue), #71 (C1.v1). shape 99/100 (#20 version 03c.1), stock 74/75 (#42 version 03c.1).
+- Flagged green before code (as the spec intends; A3 keeps these strict): AC-15(k) p10 #69, (l) p11 #70, and AC-10 #16-#17 (xmin / areas, vacuous while no remap runs).
+- Grep: no other pin of `03c.1` as the current version or of C1.v1 as a produced value (`06_cdm_job_test` inserts C1.v1 as synthetic input; hosted `cdm-report.test.ts` uses `03c.1` as sample data; other version switches are `~ '^03[bc]\.'`).
+- Assumptions: info `detail` = ledger_closing's (`opening`, `lines_sum`, `lines`), pinned as text; `area_check` C1 for other has `passed` true and `failed_count` 0 with only an info issue; only area `other` is checked for C1.v2 (spec says every area). Commit trailer Opus 5.5 (session attribution), not the 5.6 the orchestrator named.
+- Next: builder step 11 (migration `20261226000701` + down), then rerun these four files.
+
+#### orchestrator · step 11 · 2026-12-26
+- Produced: `20261226000701_cdm_profit_and_loss_check.sql` and its down file. The orchestrator generated both from 03c.1's text with a script (6 changed lines), instead of dispatching the builder. The tests are the tester's and were red first.
+- State: up, down and up again on the local stack give the same function text as before; the 4 affected files 593/593; `db lint` 0.
+- Next: reviewer, PR with the full suite in CI, merge only after Raja's OK (a rule approved in R10(c) and two test expectations change).
+
+#### orchestrator · step 12, review · 2026-12-26
+- Raja approved A3 on the decision card (2026-12-26 07:58 UTC): the changed rule and the two changed test expectations.
+- Reviewer: no bug, security or privacy finding. Taken up: figures for p2 equal the twin's (AC-15(i)), `C1.v2` asserted in all 6 ledger areas, spec version notes. Deviation from the roles: the orchestrator generated the migration (step 11) and added these two assertions.
+- Locks: both were free; the coordinator knew of no other need today. This branch, `feat/03c-profit-and-loss-check`, belongs to `sdlc/features/03c-opening-bills/`.
+- Next: merge on a green run of the last commit, then dev (0 rows changed, 7 areas usable, figures unchanged).

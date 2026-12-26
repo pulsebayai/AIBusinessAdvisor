@@ -1,25 +1,27 @@
 -- 03c opening-bills, plan steps 2 and 3: the copy of opening bills (AC-1, AC-2, AC-14 replica part), their mapping
--- and checks B2-B4 v2 (AC-3 to AC-8), Nexa-like base F and stub A unchanged under 03c.1 (AC-10), tenancy and purge
+-- and checks B2-B4 v2 (AC-3 to AC-8), Nexa-like base F and stub A unchanged under 03c.2 (AC-10), tenancy and purge
 -- (AC-11), the version (AC-12), the cdm shape (AC-14 cdm part) and Tally's built-in Profit & Loss A/c (A1, AC-15(a)-(i);
--- (j) waits for G-b and is not here) and a bill number used again (A2, AC-16: o10, base F's F-103, o2). AC-9 is in 07_metrics_values_test (Company M variant opening_bills); AC-13 in
--- 05_replica_perf_pull_cache_test.
+-- A3, 2026-12-26: (b), (c) now an info issue profit_and_loss_closing and no fail, (k) p10, (l) p11, C1.v2; (j) dropped)
+-- and a bill number used again (A2, AC-16: o10, base F's F-103, o2). AC-9 is in 07_metrics_values_test (Company M
+-- variant opening_bills); AC-13 in 05_replica_perf_pull_cache_test.
 -- Oracle: fixtures/source/fixture-f.sql header, section "03c opening bills" (hand-worked, 2026-12-25). Every expected
 -- value below is a literal from it, never computed by cdm.* functions or SQL over cdm or the copy (the "open at a
 -- date" sums and id formulas read cdm rows and compare them with literals).
 -- Blocks:
 --   S  setup: run lock (session level), stub reset, business b6c3…06 → link d6c3…06 → stub F, business b6c3…01 →
 --      link d6c3…01 → stub A (both consented; stub A is AC-11's "business B"), base F and A pulled and mapped.
---   V  AC-12 + AC-10: app.cdm_mapping_version() = '03c.1'; both links' published version set back to '03b.1' (as the
---      03c migration leaves them): every area of F reads not_yet_mapped; one run_mapping remaps both (cause version,
---      03c.1) writing nothing (rows 0/0/0, xmin of every record row unchanged); F all 7 usable; A's answers as before
+--   V  AC-12 + AC-10: app.cdm_mapping_version() = '03c.2' (A3); both links' published version set back to '03c.1' (as
+--      the A3 migration leaves them): every area of F reads not_yet_mapped; one run_mapping remaps both (cause version,
+--      03c.2) writing nothing (rows 0/0/0, xmin of every record row unchanged); F all 7 usable; A's answers as before
 --      the remap, its bills still failing B2 opening_bills_missing (no opening list in stub A).
 --   R  AC-1, AC-2 (variant o1 and o5): the landed list (array of 3 / lone object → array, keys cut, extra key gone),
 --      trusted, every other master's landed data as base; a copy without the key (as landed under 02's source_sql)
 --      is re-fetched for exactly that ledger on the next pull, no voucher, trusted. AC-14 replica part: src_tally
 --      still has exactly the 8 functions with their owner, rights, proconfig and EXECUTE lists (literal snapshot).
---   M  every 03c variant (o1-o10, o7a-o7e, r1-r5; v1 and h′ for AC-5(c)/(d); p1a-p9, pt) from a clean load: area
+--   M  every 03c variant (o1-o10, o7a-o7e, r1-r5; v1 and h′ for AC-5(c)/(d); p1a-p11, pt) from a clean load: area
 --      results, the complete fail list, new bills, opening and synthetic allocations, notes, formula versions,
---      the new ledgers (A1) and calc_values for p1a and its twin pt.
+--      the new ledgers (A1), every C1 issue of any severity and the other-area C1 check (A3), and calc_values for p1a
+--      and its twin pt.
 --   T  AC-11: stub A's rows unchanged (xmin) while F is mapped; o9 (2 opening + 1 synthetic rows) purged by a consent
 --      revoke at the next pull (0 rows left, no FK error), and by unlink + maintain(); purge_link raises AIB22 on a
 --      live link; anon and authenticated hold nothing on cdm. AC-14 cdm part: the two constraints by definition, 70
@@ -28,12 +30,14 @@
 -- version '03b.1', B2-B4 still .v1, BILLALLOCATIONS.LIST not landed, `Profit & Loss A/c` group_missing.
 -- Flagged (green on 03b code): AC-14 replica and cdm-function snapshots, AC-11 tenancy/AIB22/no-grant, AC-15(i)
 -- twin, the fail lists of variants whose 03b answer equals 03c's (see plan.md session log, tester 03c).
+-- A3 (step 10), red on 03c.1 code (expected reasons): version '03c.1' (AC-12, AC-10 runs), C1.v1 on p1a, p2 and p3
+-- still failing C1 ledger_closing in other (no info issue). Green before the A3 code (flagged): AC-15(k) p10, (l) p11.
 -- Conventions: stub reset first and last through `tally_source_admin_dsn_ci`; tenancy rows in this rolled-back
 -- transaction; history filtered by trigger `test`. Hosted dev (`app.test_target = 'hosted'`): the structure checks
 -- that read no stub run; every other case skips with the reason.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(80);
+select plan(84);
 
 create temp table t (k text primary key, v text) on commit drop;
 
@@ -171,6 +175,19 @@ create function pg_temp.fv(p_area text, p_prefix text) returns text language sql
                               from cdm.area_check where run_id = pg_temp.last_map_run() and link_id = 'd6c30000-0000-4000-8000-000000000006'
                                and area = %L and check_code like %L$q$, p_area, p_prefix || '%')) $$;
 
+-- A3: every C1 issue (any severity) of the latest run for F, as 'area check severity issue subject_kind subject
+-- subject_name expected actual difference detail', then the other-area C1 area_check as 'C1 other passed failed_count'.
+create function pg_temp.c1() returns text language sql as $$
+  select pg_temp.q($q$select coalesce((select string_agg(concat_ws(' ', i.area, i.check_code, i.severity, i.issue_code, i.subject_kind,
+      coalesce(i.subject_record_id, 'NULL'), coalesce(i.subject_name, 'NULL'), coalesce(i.expected::text, 'NULL'),
+      coalesce(i.actual::text, 'NULL'), coalesce(i.difference::text, 'NULL'), i.detail::text),
+      E'\n' order by i.area, i.subject_record_id collate "C", i.severity, i.issue_code)
+    from cdm.check_issue i where i.run_id = pg_temp.last_map_run() and i.link_id = 'd6c30000-0000-4000-8000-000000000006'
+     and i.check_code = 'C1'), 'none') || E'\n'
+    || coalesce((select concat_ws(' ', c.check_code, c.area, c.passed::text, c.failed_count) from cdm.area_check c
+                  where c.run_id = pg_temp.last_map_run() and c.link_id = 'd6c30000-0000-4000-8000-000000000006'
+                    and c.area = 'other' and c.check_code = 'C1'), 'no C1 other')$q$) $$;
+
 -- F's added ledgers (A1): name | class | reserved | group | class_issue | opening | closing.
 create function pg_temp.pl() returns text language sql as $$
   select pg_temp.q($q$select coalesce(string_agg(concat_ws(' | ', name, coalesce(account_class, 'NULL'), coalesce(reserved_group, 'NULL'),
@@ -225,7 +242,7 @@ end $$;
 -- Structure (also on hosted)
 -- ============================================================================================================
 -- AC-12
-select is(pg_temp.q($$select app.cdm_mapping_version()$$), '03c.1', 'AC-12: app.cdm_mapping_version() = ''03c.1''');
+select is(pg_temp.q($$select app.cdm_mapping_version()$$), '03c.2', 'AC-12 (A3): app.cdm_mapping_version() = ''03c.2''');
 -- AC-14 (cdm): the two constraints, by definition (spec §Migration plan M-03c-2)
 select is(pg_temp.q($$select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'cdm.bill_allocation'::regclass
                        and conname = 'bill_allocation_kind_check'$$),
@@ -292,14 +309,14 @@ select case when pg_temp.hosted() then skip('hosted: never runs the pull or the 
           'setup: base F and stub A pulled (trusted) and mapped (cause new_link)') end;
 
 -- ============================================================================================================
--- V: AC-12 and AC-10 (a published copy of the previous version is remapped as 03c.1 and nothing changes)
+-- V: AC-12 and AC-10 (a published copy of the previous version, 03c.1, is remapped as 03c.2 and nothing changes)
 -- ============================================================================================================
 do $$ begin
   if not pg_temp.hosted() then
     perform pg_temp.put('f_sig', pg_temp.sig('d6c30000-0000-4000-8000-000000000006'));
     perform pg_temp.put('a_sig', pg_temp.sig('d6c30000-0000-4000-8000-000000000001'));
     perform pg_temp.put('a_ar', pg_temp.ar('d6c30000-0000-4000-8000-000000000001'));
-    perform pg_temp.put('v_set', pg_temp.x($q$update app.mapping_state set published_version = '03b.1'
+    perform pg_temp.put('v_set', pg_temp.x($q$update app.mapping_state set published_version = '03c.1'
                                               where link_id in ('d6c30000-0000-4000-8000-000000000006', 'd6c30000-0000-4000-8000-000000000001')$q$));
     perform pg_temp.put('v_status', pg_temp.q($q$select string_agg(distinct a.status || '/' || a.reason, ',') || ' ' || count(*)
                                                   from app.area_status('b6c30000-0000-4000-8000-000000000006') a$q$));
@@ -315,8 +332,8 @@ select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is(pg_temp.get('v_set') || ' ' || pg_temp.get('v_status'), 'ok no_data/not_yet_mapped 7',
           'AC-12: with the published version older than app.cdm_mapping_version(), every area of F reads not_yet_mapped') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
-  else is(pg_temp.get('v_map') || ' ' || pg_temp.get('v_runs'), 'ok|ok|mapped:version|mapped:version version 03c.1 0 0 0,version 03c.1 0 0 0',
-          'AC-10/AC-12: one run remaps F and A (cause version, 03c.1) with 0 rows inserted, updated or deleted') end;
+  else is(pg_temp.get('v_map') || ' ' || pg_temp.get('v_runs'), 'ok|ok|mapped:version|mapped:version version 03c.2 0 0 0,version 03c.2 0 0 0',
+          'AC-10/AC-12 (A3): one run remaps F and A (cause version, 03c.2) with 0 rows inserted, updated or deleted') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is((pg_temp.sig('d6c30000-0000-4000-8000-000000000006') = pg_temp.get('f_sig'))::text || ' '
           || (pg_temp.sig('d6c30000-0000-4000-8000-000000000001') = pg_temp.get('a_sig'))::text || ' '
@@ -413,7 +430,7 @@ begin
   if pg_temp.hosted() then return; end if;
   foreach v in array array['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7a', 'o7b', 'o7c', 'o7d', 'o7e', 'o8', 'o9', 'o10',
                            'r1', 'r2', 'r3', 'r4', 'r5', 'v1', 'h′',
-                           'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'pt'] loop
+                           'p1a', 'p1b', 'p1c', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'pt'] loop
     perform pg_temp.put('map:' || v, pg_temp.load_f(v) || '|' || pg_temp.pull() || ' ' || pg_temp.map());
     perform pg_temp.put('ar:' || v, pg_temp.ar('d6c30000-0000-4000-8000-000000000006'));
     perform pg_temp.put('fails:' || v, pg_temp.fails());
@@ -421,6 +438,7 @@ begin
     perform pg_temp.put('allocs:' || v, pg_temp.new_allocs());
     if v like 'p%' then
       perform pg_temp.put('pl:' || v, pg_temp.pl());
+      perform pg_temp.put('c1:' || v, pg_temp.c1());
     end if;
     if v = 'o1' then
       perform pg_temp.put('open:o1', concat_ws(' ', pg_temp.open_at('f-led-07:B:OB-1', '2026-11-29'), pg_temp.open_at('f-led-07:B:OB-1', '2026-12-14'),
@@ -467,6 +485,11 @@ begin
     elsif v = 'p1a' then
       perform pg_temp.put('calc:p1a', pg_temp.calc());
       perform pg_temp.put('fv:p1a', pg_temp.fv('other', 'C'));
+    elsif v = 'p2' then
+      perform pg_temp.put('calc:p2', pg_temp.calc());
+      perform pg_temp.put('fv1:p2', pg_temp.q($q$select string_agg(area || ':' || formula_version, ' ' order by area)
+                              from cdm.area_check where run_id = pg_temp.last_map_run() and link_id = 'd6c30000-0000-4000-8000-000000000006'
+                               and check_code = 'C1'$q$));
     elsif v = 'pt' then
       perform pg_temp.put('calc:pt', pg_temp.calc());
     end if;
@@ -688,15 +711,20 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
      'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.all_t() || E'\nnone\n'
      || 'Profit & Loss A/c | capital | Profit & Loss A/c | Primary | NULL | 25000.0000 | 25000.0000',
      'AC-15(a) p1c: parent Primary → capital, group_name Primary as given'),
-    (4, pg_temp.get('map:p2') || ' ' || pg_temp.get('ar:p2') || E'\n' || pg_temp.get('fails:p2'),
-     'loaded|ok|trusted ok|ok|mapped:changed|- 7 bills=t cash_bank=t other=f party_balances=t purchases=t sales=t stock=t' || E'\n'
-     || 'other C1 ledger_closing ledger f-led-11 Profit & Loss A/c 26000.0000 25000.0000 1000.0000',
-     'AC-15(b) p2: closing ≠ opening + its own lines → exactly one fail issue, C1 ledger_closing in other; the other 5 ledger areas usable'),
-    (5, pg_temp.get('map:p3') || ' ' || pg_temp.get('ar:p3') || E'\n' || pg_temp.get('fails:p3') || E'\n' || pg_temp.get('pl:p3'),
-     'loaded|ok|trusted ok|ok|mapped:changed|- 7 bills=t cash_bank=t other=f party_balances=t purchases=t sales=t stock=t' || E'\n'
-     || 'other C1 ledger_closing ledger f-led-11 Profit & Loss A/c 0.0000 25000.0000 -25000.0000' || E'\n'
-     || 'Profit & Loss A/c | capital | Profit & Loss A/c | NULL | NULL | 25000.0000 | 0.0000',
-     'AC-15(c) p3: CLOSINGBALANCE absent → tally_closing_balance 0; opening + own lines 25,000 ≠ 0 → C1 ledger_closing in other only'),
+    (4, pg_temp.get('map:p2') || ' ' || pg_temp.get('ar:p2') || E'\n' || pg_temp.get('fails:p2') || E'\n' || pg_temp.get('pl:p2')
+        || E'\n' || pg_temp.get('c1:p2'),
+     'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.all_t() || E'\nnone\n'
+     || 'Profit & Loss A/c | capital | Profit & Loss A/c | NULL | NULL | 25000.0000 | 26000.0000' || E'\n'
+     || 'other C1 info profit_and_loss_closing ledger f-led-11 Profit & Loss A/c 26000.0000 25000.0000 1000.0000 {"lines": 0, "opening": 25000.0000, "lines_sum": 0}' || E'\n'
+     || 'C1 other true 0',
+     'AC-15(b) p2 (A3): closing ≠ opening + its own lines → no fail issue, all 7 areas as p1a; exactly one C1 issue: info profit_and_loss_closing in other (26,000/25,000/1,000, detail as ledger_closing); C1 other passes'),
+    (5, pg_temp.get('map:p3') || ' ' || pg_temp.get('ar:p3') || E'\n' || pg_temp.get('fails:p3') || E'\n' || pg_temp.get('pl:p3')
+        || E'\n' || pg_temp.get('c1:p3'),
+     'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.all_t() || E'\nnone\n'
+     || 'Profit & Loss A/c | capital | Profit & Loss A/c | NULL | NULL | 25000.0000 | 0.0000' || E'\n'
+     || 'other C1 info profit_and_loss_closing ledger f-led-11 Profit & Loss A/c 0.0000 25000.0000 -25000.0000 {"lines": 0, "opening": 25000.0000, "lines_sum": 0}' || E'\n'
+     || 'C1 other true 0',
+     'AC-15(c) p3 (A3): CLOSINGBALANCE absent → tally_closing_balance 0 ≠ 25,000 → no fail issue, all 7 areas as p1a; exactly one C1 issue: info profit_and_loss_closing in other (0/25,000/-25,000); C1 other passes'),
     (6, pg_temp.get('map:p4') || ' ' || pg_temp.get('ar:p4') || E'\n' || pg_temp.get('fails:p4') || E'\n' || pg_temp.get('pl:p4'),
      'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.six_f() || E'\n' || pg_temp.c3('f-led-11', 'Profit and Loss A/c', 'group_missing') || E'\n'
      || 'Profit and Loss A/c | NULL | NULL | NULL | group_missing | 25000.0000 | 25000.0000',
@@ -723,12 +751,28 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
     (11, pg_temp.get('map:p9') || ' ' || pg_temp.get('ar:p9') || E'\n' || pg_temp.get('fails:p9') || E'\n' || pg_temp.get('pl:p9'),
      'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.all_t() || E'\nnone\n'
      || 'Profit & Loss A/c | capital | Capital Account | Capital Account | NULL | 25000.0000 | 25000.0000',
-     'AC-15(h) p9: Profit & Loss A/c under an existing Capital Account group is classified by its group (reserved_group Capital Account), R10 not applied')
+     'AC-15(h) p9: Profit & Loss A/c under an existing Capital Account group is classified by its group (reserved_group Capital Account), R10 not applied'),
+    (12, pg_temp.get('map:p10') || ' ' || pg_temp.get('ar:p10') || E'\n' || pg_temp.get('fails:p10') || E'\n' || pg_temp.get('pl:p10')
+         || E'\n' || pg_temp.get('c1:p10'),
+     'loaded|ok|trusted ok|ok|mapped:changed|- 7 bills=t cash_bank=t other=f party_balances=t purchases=t sales=t stock=t' || E'\n'
+     || 'other C1 unreadable_balance ledger f-led-11 Profit & Loss A/c NULL 25000.0000 NULL' || E'\n'
+     || 'Profit & Loss A/c | capital | Profit & Loss A/c | NULL | NULL | 25000.0000 | NULL' || E'\n'
+     || 'other C1 fail unreadable_balance ledger f-led-11 Profit & Loss A/c NULL 25000.0000 NULL {"closing_readable": false, "opening_readable": true}' || E'\n'
+     || 'C1 other false 1',
+     'AC-15(k) p10 (A3): an unreadable closing on the built-in Profit & Loss A/c still fails C1 unreadable_balance (expected null, actual 25,000, difference null) in other only; no info issue'),
+    (13, pg_temp.get('map:p11') || ' ' || pg_temp.get('ar:p11') || E'\n' || pg_temp.get('fails:p11') || E'\n' || pg_temp.get('pl:p11')
+         || E'\n' || pg_temp.get('c1:p11'),
+     'loaded|ok|trusted ok|ok|mapped:changed|- 7 bills=t cash_bank=t other=f party_balances=t purchases=t sales=t stock=t' || E'\n'
+     || 'other C1 ledger_closing ledger f-led-11 Profit & Loss A/c 26000.0000 25000.0000 1000.0000' || E'\n'
+     || 'Profit & Loss A/c | capital | Capital Account | Capital Account | NULL | 25000.0000 | 26000.0000' || E'\n'
+     || 'other C1 fail ledger_closing ledger f-led-11 Profit & Loss A/c 26000.0000 25000.0000 1000.0000 {"lines": 0, "opening": 25000.0000, "lines_sum": 0}' || E'\n'
+     || 'C1 other false 1',
+     'AC-15(l) p11 (A3): Profit & Loss A/c under a real Capital Account group with a closing that differs stays strict: C1 ledger_closing fail in other only; no info issue')
   ) s(o, got, want, what)
  order by s.o;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
-  else is(pg_temp.get('fv:p1a'), 'C1:C1.v1 C2:C2.v1 C3:C3.v1 C4:C4.v1 C5:C5.v1 C6:C6.v1 C7:C7.v1 C8:C8.v1 C9:C9.v1',
-          'AC-15 / R10(c) (strict until G-b): area other keeps every C check at .v1 on p1a (no C1.v2)') end;
+  else is(pg_temp.get('fv:p1a'), 'C1:C1.v2 C2:C2.v1 C3:C3.v1 C4:C4.v1 C5:C5.v1 C6:C6.v1 C7:C7.v1 C8:C8.v1 C9:C9.v1',
+          'AC-15 / R10(c) (A3): area other carries C1.v2 on p1a; every other C check stays .v1') end;
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(pg_temp.get('map:pt') || ' ' || pg_temp.get('ar:pt') || E'\n' || pg_temp.get('fails:pt') || E'\n' || pg_temp.get('pl:pt'),
           'loaded|ok|trusted ok|ok|mapped:changed|- ' || pg_temp.all_t() || E'\nnone\n'
@@ -740,6 +784,12 @@ select case when pg_temp.hosted() then skip('hosted: never runs the metrics', 1)
 select case when pg_temp.hosted() then skip('hosted: never runs the metrics', 1)
   else ok(split_part(pg_temp.get('calc:p1a'), E'\n', 1) ~ '^[1-9][0-9]*$',
           'AC-15(i) non-vacuity: calc_values returned rows for p1a (' || split_part(pg_temp.get('calc:p1a'), E'\n', 1) || ')') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the metrics', 1)
+  else is(pg_temp.get('calc:p2'), pg_temp.get('calc:pt'),
+          'AC-15(i), A3: metrics.calc_values for p2 (closing differs, area other now usable) equals the twin pt answer for answer') end;
+select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
+  else is(pg_temp.get('fv1:p2'), 'bills:C1.v2 cash_bank:C1.v2 other:C1.v2 party_balances:C1.v2 purchases:C1.v2 sales:C1.v2',
+          'A3: C1 is C1.v2 in all 6 ledger areas') end;
 
 -- ============================================================================================================
 -- T: AC-11 tenancy and purge
