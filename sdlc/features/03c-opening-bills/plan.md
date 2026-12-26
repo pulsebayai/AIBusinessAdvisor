@@ -116,3 +116,9 @@ Six commands + `ci-gate` green on the last code commit; every AC row passes; ste
 - Dev (read-only): the sample company was mapped again 18 s after the migrations (cause `version`, `03c.1`, 858 ms), 0 rows inserted, updated or deleted, 7 areas usable. Its 377 figures are identical before and after (same hash).
 - Locks: 06a merged and deployed its migrations after 03c.
 - Open: one green dev regression that judges `03c.1`; step 7, which needs the layout of a real Tally company. Until then the check on the Profit & Loss ledger stays strict.
+
+#### orchestrator · A3 (Profit & Loss A/c check) · 2026-12-26
+- Read: the result of `sync_check.sql` (kept in the project files, counts only).
+- Produced: spec amendment A3. Steps: 10. tester edits AC-15(b), (c), adds (k), (l) and the version pins, red first; 11. builder writes the migration and its down file; 12. reviewer, PR, merge after Raja's OK, dev check (0 rows changed, 7 areas usable).
+- Files that change: `supabase/migrations/20261226000701_cdm_profit_and_loss_check.sql`, `supabase/rollbacks/20261226000701_cdm_profit_and_loss_check.down.sql`, `supabase/tests/06_cdm_{opening,shape,stock,fixture_f}_test.sql`, `fixtures/source/fixture-f.sql`, `sdlc/product/architecture.md`, this folder.
+- Next: tester, step 10.
