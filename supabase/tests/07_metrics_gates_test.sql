@@ -1,6 +1,6 @@
 -- 04a metrics-and-gates, plan step 8 (M2b: calc_gates): spec AC-8 (and AC-9's gate side), §Gates (amendment A1),
 -- §Clarifications A2; plan §Interfaces (gate reasons, first match wins; measures).
--- Oracle: company_m_gate (M at 2026-05-31) and company_m_variant_gate (all 4 gates for each of the 26 variants:
+-- Oracle: company_m_gate (M at 2026-05-31) and company_m_variant_gate (all 4 gates for each of the 27 variants (03c adds opening_bills):
 -- a company on each side of every threshold, the three failing areas, not-applicable cases), from
 -- supabase/tests/fixtures/metrics/company-m{,.answers,.variants}.psql (fixtures/metrics/*.sql are symlinks).
 -- Compared exactly: exactly one row per gate G1-G4; state and reason equal; measures equal as jsonb (every key present,
@@ -12,14 +12,14 @@
 -- Hosted dev (`app.test_target = 'hosted'`): every case loads Company M, so all skip; structure is checked in
 -- 07_metrics_values_test.sql.
 begin;
-select plan(29);
+select plan(30);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
 
 select pg_temp.hosted() as hosted \gset
 \if :hosted
-select skip('hosted: Company M is written rows (rolled back); calc_gates runs only locally', 29);
+select skip('hosted: Company M is written rows (rolled back); calc_gates runs only locally', 30);
 \else
 set local client_min_messages = warning;
 \ir fixtures/metrics/company-m.psql
@@ -94,7 +94,7 @@ select is((select string_agg(area || ':' || status || '/' || reason, ' ' order b
   'A2: calc_gates judges usability at mapped_as_of, so a sync time older than 48 h at now() changes no gate (no *_not_usable)');
 
 -- ============================================================================================================
--- Every variant (26): each side of every threshold, failing areas, not-applicable cases
+-- Every variant (27; 03c added opening_bills): each side of every threshold, failing areas, not-applicable cases
 -- ============================================================================================================
 select is(pg_temp.in_variant(v.name, format('select pg_temp.gate_cmp(%L, %L)', 'v:' || v.name, v.name)), '',
   format('AC-8 calc_gates on variant %s: %s', v.name,

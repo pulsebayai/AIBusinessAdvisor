@@ -228,13 +228,15 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # Public values only (the same four the hosted e2e build gets); preflight has checked the first two.
+      # Public values only (the four the hosted e2e build gets, and the contact address); preflight has checked the first two.
       - name: Build the web app
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           EXPO_PUBLIC_APP_ENV: dev
           EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          # 04b: shown on the consent page. Empty: nobody can agree. The Android build reads the same name from EAS.
+          EXPO_PUBLIC_SUPPORT_CONTACT: ${{ vars.SUPPORT_CONTACT }}
         run: npm run build:web
       - name: Bundle holds no server-side key
         run: node scripts/check-bundle-secrets.mjs apps/mobile/dist

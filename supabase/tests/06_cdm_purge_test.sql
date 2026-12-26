@@ -174,7 +174,7 @@ create function pg_temp.t_issue(p_link uuid) returns text language sql as $$
 
 -- The first 8 parts of rows() for a freshly mapped F (P4: 61 area_check rows in 03a, 70 in 03b).
 create function pg_temp.f_mapped() returns text language sql stable as $$
-  select '10|24|32|6|15|1|7|' || case when app.cdm_mapping_version() like '03b.%' then '70' else '61' end $$;
+  select '10|24|32|6|15|1|7|' || case when app.cdm_mapping_version() ~ '^03[bc]\.' then '70' else '61' end $$;
 create function pg_temp.first8(p text) returns text language sql immutable as $$
   select array_to_string((string_to_array(p, '|'))[1:8], '|') $$;
 

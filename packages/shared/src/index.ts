@@ -50,3 +50,45 @@ export {
   type VitalRating,
   type Why,
 } from './health';
+export {
+  BUSINESS_TYPES,
+  FEEDBACK_ANSWERS,
+  toVitalDetail,
+  type BusinessType,
+  type FeedbackAnswer,
+  type Limit,
+  type LimitTest,
+  type SectorRange,
+  type VitalDetail,
+} from './healthDetail';
+export {
+  ACTION_TYPES,
+  toActions,
+  toEntries,
+  toWhy,
+  weekDays,
+  type Action,
+  type ActionComparison,
+  type ActionKind,
+  type ActionReason,
+  type ActionRow,
+  type Actions,
+  type ActionStatus,
+  type ActionType,
+  type AnswerHow,
+  type Entry,
+  type WhyRow,
+  type WhyRows,
+} from './actions';
+export { toTasks, type Task, type TaskGroup, type TaskGroupKey, type Tasks } from './tasks';
+export {
+  INSIGHT_CODES,
+  toInsights,
+  type Insight,
+  type InsightBasis,
+  type InsightCode,
+  type InsightKind,
+  type InsightRow,
+  type Insights,
+  type InsightVital,
+} from './insights';

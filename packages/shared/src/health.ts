@@ -116,7 +116,8 @@ function bandOf(score: number, actNow: boolean): HealthBand {
   return 'needs_attention';
 }
 
-const MAIN: Record<VitalKey, { code: string; kind: 'rupees' | 'percent' | 'days' }> = {
+/** Each vital's main figure (its metric code) and how it is shown. */
+export const MAIN: Record<VitalKey, { code: string; kind: 'rupees' | 'percent' | 'days' }> = {
   cash: { code: 'cash_bank_balance', kind: 'rupees' },
   margin: { code: 'gross_margin_pct_90d', kind: 'percent' },
   collections: { code: 'debtor_days', kind: 'days' },
@@ -129,10 +130,10 @@ const REASONS = new Map<string, NotRatedCode>([
   ['untracked_suppliers', 'untracked_suppliers'],
 ]);
 
-const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** Drops floating-point noise from a difference, so 10.5 − 10 is exactly 0.5. */
-const clean = (x: number) => Math.round(x * 1e9) / 1e9;
+export const clean = (x: number) => Math.round(x * 1e9) / 1e9;
 
 /** Why a vital is not rated, from its status and reason. */
 function notRatedWhy(status: string, reason: string | null): NotRatedCode {
@@ -154,9 +155,9 @@ function notRatedWhy(status: string, reason: string | null): NotRatedCode {
   }
 }
 
-type Fig = { value: number | null; cmp: number | null };
+export type Fig = { value: number | null; cmp: number | null };
 
-function figureOf(figures: Record<string, unknown>, code: string): Fig | null {
+export function figureOf(figures: Record<string, unknown>, code: string): Fig | null {
   const f = figures[code];
   if (!isObject(f)) return null;
   return { value: isNumber(f.value) ? f.value : null, cmp: isNumber(f.cmp) ? f.cmp : null };
@@ -229,10 +230,10 @@ function ratedWhy(key: VitalKey, test: string | null, figures: Record<string, un
   }
 }
 
-type Parsed = { vital: Vital; certification: unknown; asOf: string | null };
+export type Parsed = { vital: Vital; certification: unknown; asOf: string | null };
 
-/** One vital row; null when malformed. */
-function toVital(key: VitalKey, row: Record<string, unknown>): Parsed | null {
+/** One vital row (of `health_vitals`, or `health_detail`'s same keys); null when malformed or not method 1. */
+export function toVital(key: VitalKey, row: Record<string, unknown>): Parsed | null {
   const status = row.status;
   if (typeof status !== 'string' || row.method_version !== HEALTH_METHOD.version) return null;
   if (status !== 'rated') {

@@ -176,10 +176,18 @@ select is(pg_temp.q($$select string_agg(f, '; ' order by f collate "C") from (se
                           join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n), c.confrelid::regclass, c.confdeltype) f
                      from pg_constraint c join pg_class t on t.oid = c.conrelid
                     where t.relnamespace = 'metrics'::regnamespace and c.contype = 'f') s$$),
+  'metrics.action(business_id)>app.business:c; metrics.action(link_id)>app.mapping_state:c; '   -- 06a's ten
+  'metrics.action(method_version)>metrics.action_method:a; metrics.action_certification(version)>metrics.action_method:a; '
+  'metrics.action_driver(action_id)>metrics.action:c; metrics.action_event(action_id)>metrics.action:c; '
+  'metrics.action_event(actor)>auth.users:n; metrics.action_plan_state(link_id)>app.mapping_state:c; '
+  'metrics.action_record(action_id)>metrics.action:c; metrics.action_record(method_version)>metrics.action_method:a; '
   'metrics.data_gate_status(business_id)>app.business:c; metrics.data_gate_status(run_id)>metrics.metric_run:c; '
   'metrics.health_certification(version)>metrics.health_method:a; '   -- 05a's four
+  'metrics.health_feedback(business_id)>app.business:c; metrics.health_feedback(link_id)>app.mapping_state:c; '   -- 05b's four
+  'metrics.health_feedback(method_version)>metrics.health_method:a; metrics.health_feedback(user_id)>auth.users:c; '
   'metrics.health_snapshot(business_id)>app.business:c; metrics.health_snapshot(link_id)>app.mapping_state:c; '
   'metrics.health_snapshot(method_version)>metrics.health_method:a; '
+  'metrics.insight_certification(version)>metrics.insight_method:a; '   -- 06c's one
   'metrics.metric_certification(code,version)>metrics.metric_definition:a; '
   'metrics.metric_run(business_id)>app.business:c; metrics.metric_run(link_id)>app.mapping_state:c; '
   'metrics.metric_snapshot(business_id)>app.business:c; metrics.metric_snapshot(code,version)>metrics.metric_definition:a; '

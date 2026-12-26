@@ -28,7 +28,7 @@ Scope: the health section on Today, a page for each vital, "Does this rating fee
 - **AC-14 Business type** Only the owner can change it. No rating changes. The range changes at once.
 - **AC-15 Isolation** Owner and accountant, own business only. Others get nothing from the read, and `42501` from the two writes. API roles have no privilege on the table. Consent withdrawal removes the answers.
 - **AC-16 Refresh** The section refreshes with Today: every 5 minutes and on return to the app. Kept figures are dropped 10 minutes after the last good answer.
-- **AC-17 Accessibility** Rating never by colour alone; tiles are buttons with a full spoken label; focus goes to the page title; no sideways scroll at 320 px and 200% text; axe finds nothing serious.
+- **AC-17 Accessibility** Rating never by colour alone; tiles are buttons with a full spoken label (on the web the label is the tile's visible words in order, so voice control matches); the three answers are one tab stop with arrow keys between them; focus goes to the page title; no sideways scroll at 320 px and 200% text; axe finds nothing serious.
 - **AC-18 Speed** `health_detail` < 50 ms server-side p95 at Nexa ×20.
 - **AC-19 Private** No figure or rating in logs, addresses or error reports. The page address holds only the vital's name.
 
@@ -68,14 +68,14 @@ When 4b's Data connection page exists, these texts link to it.
 ## Vital page (`/health/cash`, `margin`, `collections`, `stock`)
 Header with back to Today and the freshness line, then:
 1. **Rating:** chip, figure, reason, "15 of 25 points", and "Figures to 24 Dec 2026, from your Tally books".
-2. **What would change it:** the limits as one line each, with where the business stands. For example, "Watch: more than 25% overdue. You: 37%."
+2. **What would change it:** the limits as one line each, with where the business stands. For example, "Watch: more than 25% overdue. You: 37%." Cash and margin start with their zero line: "Act now: zero or below. You: ₹47.7L." · "Act now: 0% or below. You: 9.2%." (margin also without a comparison). Other wording: "Act now: less than ₹53.7L, the supplier bills overdue or due in 7 days after unmatched payments. You: ₹47.7L." · "Act now: debtor days up more than 30%. You: up 8%." · "stock days up more than 40%". A figure that still reads as its limit at one more decimal is "just over 25%" or "just under 25%"; a share with a total of 0 reads 0%.
 3. **Your history:** the same bars as the Classic dashboard, each with its value.
-4. **Sector range:** "Distributors: 38 to 53 days", source, period, "Likely", the note, and "For information. It does not change your rating." Below it: "Compared with distributors. Change" (owner only).
+4. **Sector range:** "Distributors: 38 to 53 days", source, period, "Likely", the note, and "For information. It does not change your rating." Below it: "Compared with distributors. Change" (owner only); after a change, "Changed." (announced politely).
 5. **"Does this rating feel right?"** Yes · Too harsh · Too soft. After an answer: "Thanks. You can change your answer."
 6. "Full rule", closed: the text the accountant reviews.
 
 Cash adds: "Not counted: unused overdraft, salaries, taxes and money you expect from customers."
-**States:** loading "Loading this rating" · error "We couldn't load this rating. Try again." · not rated: the reason only · no access: back to Today. A failed answer keeps the choice open: "We couldn't save that. Try again."
+**States:** loading "Loading this rating" · error "We couldn't load this rating. Try again." · not rated: the reason only · no access: back to Today. A failed answer keeps the choice open: "We couldn't save that. Try again." A saved type whose page did not load again: "Saved. We couldn't load the page again. Try again." After "This rating has just changed", the answers wait for the new rating; if it does not load: "We couldn't load this rating. Try again."
 
 ## Data model and interfaces
 Exact SQL: [design/m3-health_screens.sql](design/m3-health_screens.sql), rollback beside it. One table and three functions; no existing object changes.

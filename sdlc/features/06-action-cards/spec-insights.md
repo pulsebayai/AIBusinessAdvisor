@@ -1,0 +1,75 @@
+# Spec (PR-F database): All insights rules (06c)
+Exact SQL: `20261226000601_insight_rules.sql` (+ `supabase/rollbacks/…601_insight_rules.down.sql`), generated `…602_insight_seed.sql` (+ down). Rules text: `packages/metrics/r1-insights.yaml`. Scratch-tested on Postgres 16 (2026-12-25): 46 judge cases, fixture end to end, access, rollback leaves the schema identical; review fix R1 (below): 16 more cases N1–N16, and 12_insights 188/188, access 22/22, perf 5/5 still pass. Not tested: Postgres 17, Nexa ×20.
+
+## Semantics (all tests exact: multiplied out, no division, no rounding; "more than", so exactly on a limit never shows)
+| Code | Inputs (`metric_answer`; rating `vital_answer`; card `action_answer`) | Shows when (v = value, c = comparison) | `figures.shown` |
+|---|---|---|---|
+| `supplier_share` | `top_supplier_share_pct` | v > 60, or c not null and v − c > 10 | `share_pct`, `cmp_pct`, `change_points` |
+| `customer_share` | `top3_customer_share_pct` | same | same |
+| `buying_ahead` | `net_purchases_90d` (p), `net_sales_90d` (s), `stock_days` (sd); health limit `stock_days_watch_pct` (H) | p_c, s_c, sd_c > 0; p and s on the same basis; (p−p_c)·s_c·100 − (s−s_c)·p_c·100 > 10·p_c·s_c; sd·100 > sd_c·(100+H) (= rate_vitals' stock_days_up) | `purchases_change_pct`, `sales_change_pct`, `stock_days_change_pct` |
+| `expenses_up` | `expenses_mtd` | day of its as-of date ≥ 10; c > 0; v·100 > c·120 | `change_pct` |
+| `unsold_stock` | `stock_unsold_90d`; stock vital; card rule `unsold_stock` | v > 0 and card rule `quiet` | `{}` (amount = the figure) |
+| `sales_up` | `net_sales_90d` | c > 0; v·100 > c·110 | `change_pct` |
+| `margin_up` | `gross_margin_pct_90d`; margin vital Healthy; health `margin_watch_points` | v − c > limit | `margin_pct`, `change_points` |
+| `collections_faster` | `debtor_days`; collections vital Healthy; health `debtor_days_watch_pct` | v > 0, c > 0, v·100 < c·(100 − limit) (= 05b's "faster") | `down_pct` |
+| `stock_faster` | `stock_days`; stock vital Healthy; health `stock_days_watch_pct` | same | `down_pct` |
+
+**Decision order per item:** (1) an input `no_value`, or `off` because its gate does not apply (`G1_no_credit_sales`, `G3_no_stock_items`, `G4_no_stock_items`, `G4_no_recent_sales`) → `quiet`; (2) vital `not_applicable`, vital `not_enough_data` with a reason that means nothing to judge (`G1_no_credit_sales`, `G3_no_stock_items`, `G4_no_stock_items`, `G4_no_recent_sales`, `no_value`, `no_comparison`), a good-news vital rated but not Healthy, or the card rule `fires` (whatever the stored action's state: open, held, done, dismissed) → `quiet`; (3) anything hidden → `unknown`, including a vital `not_enough_data` for any other reason (a failing data check such as `G4_cost_coverage_low`, `G3_negative_stock`, `G1_bills_not_usable`, or one not run yet, `G<n>_not_checked`; a null reason fails closed as `not_enough_data`); (4) the test. Before all of it: insight method uncertified, revoked, or provisional on a non-sample business → every row `unknown`/`not_certified`, no figures.
+**Hidden reasons, first wins:** `not_certified` (insight method) · `figure_not_certified` · `rating_not_certified` (current health method not usable for this business; also when an item only borrows its limit) · `rating_limit_missing` (health_limits names a limit the current health method lacks or ≤ 0) · `card_not_certified` · the figure's own reason (`no_data`, then `being_checked`, `pending`, `off` ranks; area or gate reason text, else the status) · the vital's reason (`being_checked`, `no_data`, `pending`, or `not_enough_data` outside the nothing-to-judge list; its reason text, else the status) · the card's reason. Ties by reason text.
+**Settled points.** *Comparison 0, null, negative:* a change in per cent (buying_ahead, expenses_up, sales_up, collections_faster, stock_faster) needs c > 0, else it does not fire (quiet, not hidden: nothing is being checked; never infinite or sign-flipped). A change in points (shares, margin) needs only c not null. The rules text says the same. Without a comparison the level test of a share still runs (as 05a). *Percentages:* computed in SQL (`shown`), rounded to 1 decimal half away from zero; the app prints them as given (may drop ".0") and never recomputes; a value just over a limit may print as the limit ("60.0%"). *10th:* day-of-month of `expenses_mtd`'s as-of date (Tally date, not today), limit `expenses_from_day` (1–28 by check); before it the item is quiet. *unsold_stock:* follows the card *rule*, not the stored action: while the rule fires the card owns it (held → "On your list"; done/dismissed → the owner answered, repeating it would undo the dismissal). *buying_ahead:* the stock-days half is exactly the health stock Watch test, so it shows only with a stock rating of Watch or worse. *Health method change:* limits and ratings are read from the current `health_method` at each read; tiles and insights change together; `figures.health_method` records the version; the insight version does not change (its text names the limit, not the number). *Metric certified, rating not:* `unknown`/`rating_not_certified` for margin_up, collections_faster, stock_faster, buying_ahead and unsold_stock; the other four judge normally.
+
+**Review fix R1 (2026-12-25): which "not enough data" is quiet.** `vital_answer` (20261225000600, not redefined since) gives `not_enough_data` when the worst non-ok input is `off` or `no_value` (reason = the gate reason `G<n>_<gate reason>`, or `no_value`), for cash when the supplier checks fail (`supplier_bills_unknown`, `untracked_suppliers`, `supplier_due_dates`; no insight reads cash), and when `rate_vitals` returns no rating with all inputs ok (`no_comparison`; only margin can, when its comparison is missing). `G1_no_credit_sales` becomes `not_applicable`. Gate reasons possible (calc_gates, 04a): G1 `bills_not_usable`, `untracked_customers`, `too_few_due_dates`; G3 `stock_not_usable`, `negative_stock`; G4 `cost_coverage_low`; any gate `not_checked`; and the does-not-apply ones `G1_no_credit_sales`, `G3_no_stock_items`, `G4_no_stock_items`, `G4_no_recent_sales`. Quiet = the does-not-apply ones + `no_value` + `no_comparison` (the same list rule (1) uses for figures, plus the two that mean "no value / no comparison"); everything else is hidden. Ranks unchanged: the vital's reason stays at its place after the figures' reasons and before the card's, ties by text. 06a's `action_answer` gives the unsold stock card `unknown` for any non-rated stock vital, so before this fix a failing check showed neither card nor watch item and no "being checked" line.
+
+| Case | Input change (base as below) | Expected |
+|---|---|---|
+| N1 | G4 failing, unsold readable: `stock_unsold_90d` 3,30,000 ok; `stock_days` off `G4_cost_coverage_low`; stock vital `not_enough_data` `G4_cost_coverage_low`; card unknown `G4_cost_coverage_low` → unsold_stock | unknown `G4_cost_coverage_low` (was quiet) |
+| N2 / N3 | same gate → stock_faster (stock_days off) / margin_up (margin off, margin vital `not_enough_data` same reason) | unknown `G4_cost_coverage_low` / same (both were quiet) |
+| N4 | `stock_unsold_90d` and `stock_days` off `G3_negative_stock`, vital and card the same → unsold_stock | unknown `G3_negative_stock` |
+| N5 | unsold readable, stock vital `not_enough_data` `G4_not_checked`, card unknown → unsold_stock | unknown `G4_not_checked` |
+| N6 / N7 | stock vital `not_enough_data` `G4_no_recent_sales` (stock_days off the same), unsold 3,30,000 readable, card unknown → unsold_stock / stock_faster | quiet / quiet |
+| N8 / N9 | stock vital `not_enough_data` `G3_no_stock_items` / `no_value` (stock_days `no_value`), card unknown → unsold_stock | quiet / quiet |
+| N10 | margin 20.8, no comparison, vital `not_enough_data` `no_comparison` (= test M10) | quiet |
+| N11 | debtor days 40 vs 60, collections vital `not_enough_data` `G1_bills_not_usable` → collections_faster | unknown `G1_bills_not_usable` (was quiet) |
+| N12 | stock days 39 vs 50, stock vital `not_enough_data` with no reason → stock_faster | unknown `not_enough_data` (fails closed) |
+| N13 | unsold readable, vital `not_enough_data` `zz_gate`, card unknown `aa_card` | unknown `zz_gate` (rating before card, whatever the text) |
+| N14 | `stock_unsold_90d` being_checked `stale`, vital `not_enough_data` `G4_cost_coverage_low`, card unknown `stale` | unknown `stale` (figure before rating) |
+| N15 | unsold readable, vital `not_enough_data` `G4_cost_coverage_low`, card `fires` | quiet (decision (2): the card applies) |
+| N16 | sales 11,00,001 vs 10L; margin off and margin vital `not_enough_data` `G4_cost_coverage_low` → sales_up | shows `change_pct 10.0` (sales_up reads no vital) |
+Known edge (kept, not changed): a business with stock but no sales in 90 days has stock vital `not_enough_data` `G4_no_recent_sales`, so unsold_stock stays quiet although its whole stock is unsold; 06a's card is `unknown` then. Settle with Raja if a dormant business matters in the pilot.
+
+**Review notes R2–R4.** R2: the rules text summary now says "A change in per cent also needs a comparison above zero; a change in points needs only a comparison" and when a rating that cannot be made hides an item or keeps it quiet (no digits added; the summary still states only 3). The text's sha changes, so the builder regenerates `insights.lock.json` (`--lock` from an empty lock: v1 is not published, the branch is local) and the seed; scratch check: insight-definitions.test.ts 121/121 with them. R3: `sales_up.why` keeps "10%": `insight-definitions.test.ts` (textNumberProblems) requires that text to state exactly [10], pinned as the sales fall card's `sales_fall_pct` of r1-actions.yaml; "the card's limit" alone would fail it, and changing that test is the tester's call. R4: `insights` keeps no separate membership guard: the membership test has no column of the rows, so the planner makes it a one-time filter and `insight_answer` is never run for anyone else (EXPLAIN ANALYZE, Postgres 16: "One-Time Filter: $0", "never executed").
+
+## Interfaces
+- `judge_insights(p_def, p_health {version, usable, limits}, p_vit {vital: {status, reason, rating}}, p_fig {code: {status, reason, value, cmp, basis, version, as_of}}, p_cards {rule: {state, reason}})` → `(rank, code, kind, state, hidden_reason, figures)`; immutable invoker, `search_path = ''`, no grant.
+- `insight_answer(business)` → `(rank, code, kind, state, hidden_reason, figures, method_version, provisional, as_of_date, source_as_of)`; stable definer, `jit = off`; no grant (no job uses it).
+- `insights(business)`: same columns, `quiet` rows left out, ordered by `rank` (1–5 watch, 6–9 good); rows only for owner/accountant with `consent_open`; EXECUTE `authenticated` only. `figures` (shows rows only) = `{<code>: {value, cmp, basis, version}, shown: {…}, health_method?: n}`; no names, no ids. `as_of_date` = latest, `source_as_of` = earliest of the readable inputs.
+- Tables `insight_method` (checks: 6 limits > 0, `expenses_from_day` 1–28, 4 `health_limits` strings) and `insight_certification`: RLS on, one policy `metrics_job_all`, no API-role privilege, SELECT for `metrics_job`.
+- Generator `build-insights.mjs` as `build-actions.mjs`: keys exactly as the YAML (9 items, each `kind`, `figures`, `limit`, `rule`, `why`; kinds and figure lists equal the table above); `health_limits` values must be limit names in `r1-health.yaml`; definition = `method` minus version/ref/date; the v1 sha is in `insights.lock.json`.
+
+## Non-functional
+Speed: fixture 34 ms/call (`actions` 15 ms): `metric_answer` runs 4 times (direct, in `vital_answer`, in `action_answer` twice). AC-10 at ×20 decides; fallback (needs a spec amendment): judge the card with `judge_actions` on figures already read. Privacy: nothing stored; no names. Accessibility: n/a.
+
+## Test cases (hand-worked; base: all inputs `ok`, basis prev_3m, as-of 2027-01-15, vitals Healthy, card quiet; health v1 limits)
+| Case | Input change | Expected |
+|---|---|---|
+| S1/S2 | supplier 60 (c 55) / 60.0001 | quiet / shows `{share_pct 60.0, cmp_pct 55.0, change_points 5.0}` |
+| S3/S4 | supplier 55 vs 45 / 55.0001 vs 45 | quiet / shows (`change_points 10.0`) |
+| S5 | supplier 72.9512 vs 58.04 | shows `{73.0, 58.0, 14.9}` |
+| S6–S9 | 59, no comparison / `no_value` / `being_checked` reason `area_failed` / `not_certified` | quiet / quiet / unknown `area_failed` / unknown `figure_not_certified` |
+| C1 | top 3 = 61 vs 63 | shows, `change_points −2.0` (text must not say "up") |
+| B1/B2 | p 11.6L, s 10.6L (both c 10L), sd 62.5 vs 50 / p 11.61L | quiet (gap exactly 10) / shows `{16.1, 6.0, 25.0}` |
+| B3–B6 | B2 with sd 60 (+20% exactly) / Nexa 16%, 7%, sd 43 / p basis last_year / s c = 0 | quiet ×4 |
+| B7/B10 | B2 with health unusable / health limits without `stock_days_watch_pct` | unknown `rating_not_certified` / `rating_limit_missing` |
+| B8/B9 | sd `off` `G3_negative_stock` / `off` `G3_no_stock_items` | unknown `G3_negative_stock` / quiet |
+| E1–E5 | 1,20,000 vs 1L on 15th / 1,20,001 / 1,25,000 on 9th / on 10th / c −5,000 | quiet / shows `change_pct 20.0` / quiet / shows `25.0` / quiet |
+| U1–U6 | 3,30,000 card quiet / card fires / card unknown `not_certified` / stock vital `not_certified` / 0 / stock Watch, card quiet | shows / quiet / unknown `card_not_certified` / unknown `rating_not_certified` / quiet / shows |
+| G1–G3 | sales 11L / 11,00,001 / no comparison | quiet / shows `10.0` / quiet |
+| M1–M5 | margin 20.5 vs 20 / 20.5001 / 20.8 rated Watch / 20.8 health unusable / `pending` | quiet / shows `{20.5, 0.5}` / quiet / unknown `rating_not_certified` / unknown `pending` |
+| D1–D4 | debtor days 51 vs 60 / 50.999 / 0 / collections `not_applicable` | quiet / shows `down_pct 15.0` / quiet / quiet |
+| K1–K3 | stock days 40 vs 50 / 39 / 39 with stock vital `being_checked` `stale` | quiet / shows `22.0` / unknown `stale` |
+| F1 | `plan_seed.psql` case 1 + supplier 72.9512/58.04, top3 40/41, purchases 90L/90L, expenses 1L/1L | only `supplier_share` shows; then `stock_unsold_90d` = 1,28,000 → `unsold_stock` shows |
+| F2 | F1 non-sample; cert revoked; health cert revoked | all unknown `not_certified`; same; rows 3, 5, 7, 8, 9 `rating_not_certified` |
+
+## Rows for architecture.md (06c holds both locks since 2026-12-25)
+- Core entities, L3, after Actions: "**Insights (06c):** `insight_method`, `insight_certification` (versioned, from `packages/metrics/r1-insights.yaml`); nothing stored. Read only through `metrics.insights` (owner and accountant, open consent), worked out at each read by `insight_answer` from `metric_answer`, `vital_answer` and `action_answer`; good-news and stock limits are the current health method's own."
+- Decision log: "2026-12-2x · 06c: insights are judged at each read by versioned, certified rules; good news only for a Healthy vital with the health method's own limit; an item never repeats a card that applies · One set of limits, no contradiction, no new figure · Cost: nothing to rebuild a past page; about 2× the read time of `actions`."

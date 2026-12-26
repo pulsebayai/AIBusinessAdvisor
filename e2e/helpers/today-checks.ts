@@ -15,6 +15,8 @@ export const HEADER_RPC = '**/rest/v1/rpc/today_header';
 export const CHECKS_RPC = '**/rest/v1/rpc/today_checks';
 /** 05b: the health section's two calls (helpers/health.ts answers them with rated rows). */
 export const HEALTH_RPCS = ['**/rest/v1/rpc/health_vitals', '**/rest/v1/rpc/health_score'] as const;
+/** 06b: the action cards; answered with no rows beside the health calls (no card on a stubbed Today). */
+export const ACTIONS_RPC = '**/rest/v1/rpc/actions';
 export const NEXA_ID = 'b0000000-0000-4000-8000-000000000001'; // fixtures/nexa/seed.sql
 export const OTHER_BUSINESS_ID = 'b0000000-0000-4000-8000-0000000000ff'; // synthetic, never seeded
 export const NBSP = '\u00a0';
@@ -52,12 +54,13 @@ export type TodayRoutes = {
 const CORS = { 'access-control-allow-origin': '*' };
 
 /**
- * 05b: answers `health_vitals` and `health_score` with no rows (nothing rated: Today as before), so a spec that stubs
+ * 05b: answers `health_vitals` and `health_score` (and, from 06b, `actions`) with no rows (nothing rated, no card:
+ * Today as before), so a spec that stubs
  * a fresh or stale header never reaches real, rated data on hosted dev. Playwright tries the most recently registered
  * route first, so `routeHealth` (helpers/health.ts), which registers its own after this, wins.
  */
 export async function routeNoHealth(page: Page) {
-  for (const rpc of HEALTH_RPCS) {
+  for (const rpc of [...HEALTH_RPCS, ACTIONS_RPC]) {
     await page.route(rpc, (route) =>
       route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 200, headers: CORS, json: [] }),
     );

@@ -16,7 +16,7 @@ end $$;
 create function pg_temp.app(p_user text, p_sql text) returns text language plpgsql as $$
 declare r text;
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'amr', json_build_array(json_build_object('method', 'otp', 'timestamp', floor(extract(epoch from clock_timestamp())))))::text, true);
   set local role authenticated;
   execute p_sql into r;
   reset role;

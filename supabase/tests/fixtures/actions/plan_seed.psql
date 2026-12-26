@@ -1,0 +1,94 @@
+-- 06a plan steps 4, 5 and 7: one synthetic business per case, with 04a's published state and the 12 figures the five
+-- card rules read, seeded as metrics.refresh_link would leave them (no calculation). Included by
+-- 09_action_plan_test.sql, 09_action_access_test.sql and 09_action_perf_test.sql, inside their rolled-back transaction.
+-- Every rule fires with the default figures (hand-worked, method v1 and health v1 limits):
+--   cash Act now (cash 5,00,000 < bills 10,00,000) -> supplier_bills 8,00,000 + due soon 2,00,000, High, rank 10,00,000
+--   collections Act now (overdue 60% of ageing)    -> overdue_collections 30,00,000, High, rank 30,00,000
+--   stock Watch (unsold 15% of stock)              -> unsold_stock 6,00,000, High, rank 6,00,000
+--   margin Watch (20% against 21%)                 -> margin_fall 1 point x 90,00,000 / 3 = 30,000.00, Medium, rank 18,000
+--   sales 90,00,000 against 1,05,00,000 (-14.3%)   -> sales_fall 15,00,000 / 3 x 20% = 1,00,000.00, Medium, rank 60,000
+--   order: overdue_collections, supplier_bills, unsold_stock, sales_fall, margin_fall; 1% of sales = 90,000.
+-- Ids: business b9a0…NNN, link d9a0…NNN, company 5c9a…NNN (not a stub company: nothing is pulled), NNN = case.
+-- Users (Nexa fixture, no new auth rows): owner a…01; access cases add accountant a…02 and sales_staff a…03; a…04 none.
+-- Options: 'not_sample' (is_sample false), 'revoked' (consent withdrawn), 'too_old' (Tally sync 49 h ago).
+-- Bodies are checked when called, so without the 06a objects a file fails at its first assertion that needs them.
+set local check_function_bodies = off;
+create function pg_temp.ab(p_n int) returns uuid language sql immutable as $$
+  select ('b9a00000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid $$;
+create function pg_temp.al(p_n int) returns uuid language sql immutable as $$
+  select ('d9a00000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid $$;
+
+create temp table act_fig0 (code text primary key, value numeric, cmp numeric, basis text) on commit drop;
+insert into act_fig0 values
+  ('cash_bank_balance', 500000, null, 'none'), ('payables_overdue', 800000, null, 'none'), ('payables_due_7d', 200000, null, 'none'),
+  ('payables_unmatched', 0, null, 'none'), ('overdue_receivables', 3000000, null, 'none'), ('receivables_ageing', 5000000, null, 'none'),
+  ('debtor_days', 60, 60, 'prev_3m'), ('stock_unsold_90d', 600000, null, 'none'), ('stock_value', 4000000, null, 'none'),
+  ('stock_days', 50, 50, 'prev_3m'), ('gross_margin_pct_90d', 20, 21, 'prev_3m'), ('net_sales_90d', 9000000, 10500000, 'prev_3m');
+
+-- Seeds case p_n; returns its 04a run id. Raises on any error (a setup fault must stop the file, not pass quietly).
+create function pg_temp.act_seed(p_n int, p_opts text[] default '{}') returns bigint language plpgsql as $$
+declare b uuid := pg_temp.ab(p_n); l uuid := pg_temp.al(p_n); run bigint;
+  mas timestamptz := now() - case when 'too_old' = any (p_opts) then interval '49 hours' else interval '1 hour' end;
+begin
+  insert into app.business (id, name, sector, business_type, state_code, is_sample)
+    values (b, format('Action Case %s (test)', lpad(p_n::text, 3, '0')), 'electronics', 'retailer', 'KA', not ('not_sample' = any (p_opts)));
+  insert into app.membership (business_id, user_id, role) values (b, 'a0000000-0000-4000-8000-000000000001', 'owner');
+  insert into app.source_link (id, business_id, source_system, source_company_id, sector, linked_at)
+    values (l, b, 'tally', ('5c9a0000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid, 'electronics', now() - interval '10 days');
+  insert into app.source_consent (business_id, source_system, consent_text_version, granted_at, revoked_at)
+    values (b, 'tally', 'test-v1', now() - interval '10 days', case when 'revoked' = any (p_opts) then now() end);
+  insert into app.replica_state (link_id, business_id, last_run_id, last_attempt_at, last_status, source_last_sync_at, last_trusted_at, trusted_as_of)
+    values (l, b, 601, now() - interval '1 minute', 'trusted', mas, now() - interval '2 minutes', mas);
+  insert into app.mapping_state (link_id, business_id, seen_replica_run_id, last_run_id, last_attempt_at, last_status,
+                                 src_fingerprint, published_run_id, published_version, published_at, mapped_replica_run_id, mapped_as_of)
+    values (l, b, 601, 701, now() - interval '30 seconds', 'mapped', '{}'::jsonb, 701, app.cdm_mapping_version(), now() - interval '30 seconds', 601, mas);
+  insert into app.area_result (link_id, business_id, area, passed, reason, issue_count, run_id, published_at)
+    select l, b, a, true, null, 0, 701, now() - interval '30 seconds'
+      from unnest(array['sales', 'purchases', 'party_balances', 'bills', 'cash_bank', 'stock', 'other']) a;
+  insert into metrics.metric_run (business_id, link_id, mapping_run_id, source_as_of, as_of_date, status, started_at)
+    values (b, l, 701, mas, (mas at time zone 'Asia/Kolkata')::date, 'ok', now() - interval '20 seconds') returning id into run;
+  insert into metrics.metric_snapshot (business_id, code, version, as_of_date, value, comparison_value, comparison_basis, inputs, sources, source_as_of, run_id)
+    select b, d.code, d.version, (mas at time zone 'Asia/Kolkata')::date, f.value, f.cmp, f.basis, '{}'::jsonb, d.areas, mas, run
+      from metrics.metric_definition d join pg_temp.act_fig0 f on f.code = d.code where d.is_current;
+  insert into metrics.data_gate_status (business_id, gate, state, reason, measures, run_id) values
+    (b, 'G1', 'pass', 'ok', '{}', run),
+    (b, 'G2', 'pass', 'ok', '{"pct_untracked_suppliers": 0, "pct_without_due_date": 0}', run),
+    (b, 'G3', 'pass', 'ok', '{}', run), (b, 'G4', 'pass', 'ok', '{}', run);
+  return run;
+end $$;
+
+-- Sets one figure of case p_n (value, comparison; basis prev_3m when a comparison is given). Returns the code.
+create function pg_temp.fig(p_n int, p_code text, p_value numeric, p_cmp numeric default null) returns text language plpgsql as $$
+begin
+  update metrics.metric_snapshot set value = p_value, comparison_value = p_cmp,
+         comparison_basis = case when p_cmp is null then 'none' else 'prev_3m' end
+   where business_id = pg_temp.ab(p_n) and code = p_code and subject_kind = 'business';
+  if not found then raise exception 'fig: no snapshot % for case %', p_code, p_n; end if;
+  return p_code;
+end $$;
+
+-- The case's current 04a run (the latest).
+create function pg_temp.arun(p_n int) returns bigint language sql stable as $$
+  select max(id) from metrics.metric_run where link_id = pg_temp.al(p_n) $$;
+
+-- A new 04a run of the same mapping and date (new figures arrive): later run id, snapshots moved to it.
+create function pg_temp.new_run(p_n int) returns bigint language plpgsql as $$
+declare run bigint;
+begin
+  insert into metrics.metric_run (business_id, link_id, mapping_run_id, source_as_of, as_of_date, status, started_at)
+    select business_id, link_id, mapping_run_id, source_as_of, as_of_date, 'ok', now() from metrics.metric_run where id = pg_temp.arun(p_n)
+    returning id into run;
+  update metrics.metric_snapshot set run_id = run where business_id = pg_temp.ab(p_n);
+  update metrics.data_gate_status set run_id = run where business_id = pg_temp.ab(p_n);
+  return run;
+end $$;
+
+-- One action of case p_n by rule (null if none live or closed).
+create function pg_temp.aid(p_n int, p_rule text) returns uuid language sql stable as $$
+  select id from metrics.action where link_id = pg_temp.al(p_n) and rule::text = p_rule order by (state = 'closed'), first_on desc limit 1 $$;
+
+-- Rows written so far in this transaction to the seven action tables (inserted + updated + deleted).
+create function pg_temp.act_writes() returns bigint language sql volatile as $$
+  select sum(pg_stat_get_xact_tuples_inserted(c.oid) + pg_stat_get_xact_tuples_updated(c.oid) + pg_stat_get_xact_tuples_deleted(c.oid))::bigint
+    from pg_class c where c.relnamespace = 'metrics'::regnamespace and c.relkind = 'r'
+     and c.relname in ('action_method', 'action_certification', 'action', 'action_event', 'action_record', 'action_driver', 'action_plan_state') $$;

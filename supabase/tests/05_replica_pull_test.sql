@@ -28,7 +28,8 @@
 --       every X row unchanged (no partial write), Y `trusted` in the same run, run `partial`, X's
 --       replica_state keeps last_trusted_at, and no dblink connection is left open.
 -- AC-15 (data) master `data` keys ⊆ data_keys(master_type), voucher keys ⊆ data_keys('voucher'); exact
---       data_keys lists per spec; exact landed `data` for one master of each kind; GSTIN only as the
+--       data_keys lists per spec (03c: ledger gains BILLALLOCATIONS.LIST; opening_bill pinned, 03c R1/D1); exact landed
+--       `data` for one master of each kind; GSTIN only as the
 --       2-character PARTYGSTIN_STATE; bill allocations always arrays (a non-array object is wrapped) with keys
 --       ⊆ data_keys('bill_allocation'); no leak marker of the stub (excluded keys and columns, .test contacts,
 --       placeholder GSTINs, user/connection ids) in any src_tally row.
@@ -39,7 +40,7 @@
 -- run_pull, Vault, source_dsn or the stub.
 -- Helpers return the first value as text or 'ERROR <sqlstate>' (never a message: libpq messages name hosts).
 begin;
-select plan(105);
+select plan(106);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -201,7 +202,8 @@ select has_function('src_tally', 'data_keys', array['text'], 'src_tally.data_key
 
 -- AC-15: the allow-lists (spec §Data key allow-list). Landed key names: PARTYGSTIN lands as PARTYGSTIN_STATE.
 select is(pg_temp.as_role('replica_writer', $$select array_to_string(array(select unnest(src_tally.data_keys('ledger')) k order by k), ',')$$),
-  'BILLCREDITPERIOD,CLOSINGBALANCE,ISBILLWISEON,OPENINGBALANCE,PARENT,PARTYGSTIN_STATE', 'data_keys(''ledger'')');
+  'BILLALLOCATIONS.LIST,BILLCREDITPERIOD,CLOSINGBALANCE,ISBILLWISEON,OPENINGBALANCE,PARENT,PARTYGSTIN_STATE',
+  'data_keys(''ledger'') (03c R1: BILLALLOCATIONS.LIST added)');
 select is(pg_temp.as_role('replica_writer', $$select array_to_string(array(select unnest(src_tally.data_keys('group')) k order by k), ',')$$),
   '@RESERVEDNAME,AFFECTSSTOCK,ISDEEMEDPOSITIVE,PARENT', 'data_keys(''group'')');
 select is(pg_temp.as_role('replica_writer', $$select array_to_string(array(select unnest(src_tally.data_keys('stock_item')) k order by k), ',')$$),
@@ -216,6 +218,8 @@ select is(pg_temp.as_role('replica_writer', $$select array_to_string(src_tally.d
   'BASEVOUCHERTYPE', 'data_keys(''voucher'')');
 select is(pg_temp.as_role('replica_writer', $$select array_to_string(array(select unnest(src_tally.data_keys('bill_allocation')) k order by k), ',')$$),
   'AMOUNT,BILLCREDITPERIOD,BILLDATE,BILLTYPE,NAME', 'data_keys(''bill_allocation'')');
+select is(pg_temp.as_role('replica_writer', $$select array_to_string(array(select unnest(src_tally.data_keys('opening_bill')) k order by k), ',')$$),
+  'BILLCREDITPERIOD,BILLDATE,BILLTYPE,ISADVANCE,NAME,OPENINGBALANCE', 'data_keys(''opening_bill'') (03c R1, D1: the 6 inner keys of an opening bill)');
 
 -- ============================================================================================================
 -- Setup (local)

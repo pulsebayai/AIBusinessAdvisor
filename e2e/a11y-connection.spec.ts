@@ -47,6 +47,31 @@ for (const width of [320, 1280]) {
     });
   }
 
+  test(`A2: the code step at ${width} px: no serious axe finding, works by keyboard`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await routeConnection(page, connection(NO_CONSENT));
+    const headers = { 'access-control-allow-origin': '*' };
+    await page.route('**/rest/v1/rpc/give_consent', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 400, headers, json: { code: 'AIB56', message: 'fresh_code_needed' } })
+        : route.fallback(),
+    );
+    // No email leaves from here, on any target.
+    await page.route('**/auth/v1/otp*', (route) =>
+      route.request().method() === 'POST' ? route.fulfill({ status: 200, headers, json: {} }) : route.fallback(),
+    );
+    await page.goto('/consent');
+    await page.getByRole('button', { name: 'I agree, start copying', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Confirm it is you', exact: true })).toBeFocused();
+    expect(await seriousAxe(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel('6-digit code')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Confirm and agree', exact: true })).toBeFocused();
+  });
+
   test(`AC-13: the withdraw question at ${width} px: focus starts on "Keep my data", stays inside, Escape keeps`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     const { posts } = await routeConnection(page, withProblem());

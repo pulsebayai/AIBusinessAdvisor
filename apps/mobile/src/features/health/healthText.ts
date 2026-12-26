@@ -1,4 +1,15 @@
-import { formatFigureDate, formatRupees, type Health, type HealthBasis, type Vital, type VitalKey, type Why } from '@aiba/shared';
+import {
+  formatFigureDate,
+  formatRupees,
+  type Health,
+  type HealthBasis,
+  type Limit,
+  type SectorRange,
+  type Vital,
+  type VitalDetail,
+  type VitalKey,
+  type Why,
+} from '@aiba/shared';
 
 import { copy } from '../../copy';
 
@@ -6,6 +17,12 @@ const text = copy.health;
 const MINUS = '\u2212';
 
 const rupees = (value: number) => formatRupees(value).short;
+/** Two amounts that read the same short form would look equal (e.g. enough cash): then both are written exactly. */
+function twoRupees(a: number, b: number): [string, string] {
+  const [x, y] = [formatRupees(a), formatRupees(b)];
+  return x.short === y.short ? [x.exact, y.exact] : [x.short, y.short];
+}
+
 const whole = (percent: number) => Math.round(percent);
 const oneDecimal = (points: number) => points.toFixed(1).replace('-', MINUS);
 const on = (basis: HealthBasis) => (basis === 'none' ? null : text.basis[basis]);
@@ -34,13 +51,8 @@ export function whyText(why: Why): string {
   switch (why.code) {
     case 'no_cash':
       return text.why.noCash;
-    case 'short_of_bills': {
-      // Two amounts that read the same short form would look like enough cash: then both are written exactly.
-      const [cash, due] = [formatRupees(why.cash), formatRupees(why.due)];
-      return cash.short === due.short
-        ? text.why.shortOfBills(cash.exact, due.exact)
-        : text.why.shortOfBills(cash.short, due.short);
-    }
+    case 'short_of_bills':
+      return text.why.shortOfBills(...twoRupees(why.cash, why.due));
     case 'close_to_bills':
       return text.why.closeToBills(rupees(why.due));
     case 'cash_ok':
@@ -117,4 +129,90 @@ export function scoreLine(health: Health): string | null {
   if (change > 0) return text.up(change, date);
   if (change < 0) return text.down(-change, date);
   return text.same(date);
+}
+
+// ------------------------------------------------------------------ vital page (PR-C)
+
+const page = text.page;
+
+/** A number as written in a sentence: at most 2 places, no trailing zeros. */
+const plain = (x: number) => String(Math.round(x * 100) / 100).replace('-', MINUS);
+
+/** `x` to `places` decimals, with a real minus sign. */
+const fixed = (x: number, places: number) => x.toFixed(places).replace('-', MINUS);
+
+/**
+ * Where the business stands against a limit, to `places` decimals, with its unit; one more decimal when rounding
+ * would show the limit itself (30.3% is never written as the 30% limit it is above). When even that still reads as
+ * the limit: "just over 25%" / "just under 25%", never "25.00%"; exactly on the limit it is the limit (fix E).
+ */
+function near(you: number, limit: number, places: number, unit: string, limitShown: string): string {
+  if (you === limit) return `${limitShown}${unit}`;
+  const shown = fixed(you, places);
+  if (Number(you.toFixed(places)) !== limit) return `${shown}${unit}`;
+  if (Number(you.toFixed(places + 1)) !== limit) return `${fixed(you, places + 1)}${unit}`;
+  return you > limit ? page.justOver(`${limitShown}${unit}`) : page.justUnder(`${limitShown}${unit}`);
+}
+
+/**
+ * "up 8%", "down 10%", "no change"; `rise` = +1 when a positive `you` is a rise, −1 a fall (the margin's fall in
+ * points), so the word always follows the direction (fix J).
+ */
+function change(you: number, limit: number, places: number, unit: string, limitShown: string, rise: 1 | -1): string {
+  const size = Math.abs(you);
+  if (Number(size.toFixed(places)) === 0) return page.noChange;
+  const shown = near(size, limit, places, unit, limitShown);
+  return you * rise > 0 ? page.up(shown) : page.down(shown);
+}
+
+/** One "What would change it" line, e.g. "Watch: more than 25% overdue. You: 30%." */
+export function limitText(l: Limit): string {
+  const rating = text.ratings[l.rating];
+  const w = page.limits;
+  switch (l.test) {
+    case 'no_cash':
+      return page.limit(rating, w.noCash, rupees(l.you));
+    case 'no_margin':
+      return page.limit(rating, w.noMargin, near(l.you, l.limit, 1, '%', plain(l.limit)));
+    case 'short_of_bills': {
+      const [limit, you] = twoRupees(l.limit, l.you);
+      return page.limit(rating, w.shortOfBills(limit), you);
+    }
+    case 'close_to_bills': {
+      const [limit, you] = twoRupees(l.limit, l.you);
+      return page.limit(rating, w.closeToBills(limit, plain(l.ratio ?? 0)), you);
+    }
+    case 'margin_down': {
+      const points = oneDecimal(l.limit);
+      return page.limit(rating, w.marginDown(points), change(l.you, l.limit, 1, page.pointsUnit, points, -1));
+    }
+    case 'overdue_share':
+      return page.limit(rating, w.overdueShare(plain(l.limit)), near(l.you, l.limit, 0, '%', plain(l.limit)));
+    case 'unsold_share':
+      return page.limit(rating, w.unsoldShare(plain(l.limit)), near(l.you, l.limit, 0, '%', plain(l.limit)));
+    case 'debtor_days_up':
+      return page.limit(rating, w.debtorDaysUp(plain(l.limit)), change(l.you, l.limit, 0, '%', plain(l.limit), 1));
+    default:
+      return page.limit(rating, w.stockDaysUp(plain(l.limit)), change(l.you, l.limit, 0, '%', plain(l.limit), 1));
+  }
+}
+
+/** "Distributors: 38 to 53 days", "Retailers: 14 to 17%". */
+export function rangeText(range: SectorRange, type: 'distributor' | 'retailer'): string {
+  const high = range.unit === 'days' ? text.days(range.high) : `${plain(range.high)}%`;
+  return page.rangeLine(page.rangeWho[type], plain(range.low), high);
+}
+
+export type HistoryItem = { key: string; label: string; value: number; shown: string; spoken: string; latest: boolean };
+
+/** One item per history value, labelled by its date; the as-of date reads "latest". */
+export function historyItems(detail: VitalDetail): HistoryItem[] {
+  const kind = detail.vital.figure?.kind ?? 'days';
+  return detail.history.flatMap(({ date, value }) => {
+    const day = formatFigureDate(date)?.day;
+    const figure = figureText({ kind, value });
+    if (!day || !figure) return [];
+    const latest = date === detail.asOf;
+    return [{ key: date, label: latest ? page.latest(day) : day, value, shown: figure.shown, spoken: figure.spoken, latest }];
+  });
 }

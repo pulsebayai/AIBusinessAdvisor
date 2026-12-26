@@ -309,13 +309,13 @@ select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
                        from app.area_result where link_id = 'd6200000-0000-4000-8000-000000000006'$$),
           'bills:null:true:true:true cash_bank:null:true:true:true other:null:true:true:true party_balances:null:true:true:true '
           'purchases:null:true:true:true sales:null:true:true:true stock:'
-          || case when app.cdm_mapping_version() like '03b.%' then 't,null,0' else 'f,not_built,0' end || ':true:true:true',
+          || case when app.cdm_mapping_version() ~ '^03[bc]\.' then 't,null,0' else 'f,not_built,0' end || ':true:true:true',
           'first publish: 7 area_result rows; stock not_built (passed false, 0 issues), the six ledger areas carry no reason; run_id = this run') end;
 select case when pg_temp.hosted() then skip('hosted: never runs the mapping', 1)
   else is(pg_temp.q($$select string_agg(reason, ',' order by area) filter (where area = 'stock') || ' '
                          || count(*) filter (where reason = 'not_yet_mapped')
                        from app.area_status('b6200000-0000-4000-8000-000000000006')$$),
-          case when app.cdm_mapping_version() like '03b.%' then 'ok 0' else 'not_built 0' end, 'AC-12(d): once mapped, no area says not_yet_mapped; stock says not_built') end;
+          case when app.cdm_mapping_version() ~ '^03[bc]\.' then 'ok 0' else 'not_built 0' end, 'AC-12(d): once mapped, no area says not_yet_mapped; stock says not_built') end;
 
 -- ============================================================================================================
 -- STEP 6 AC-3 idle; AC-12(b) unchanged pull; AC-12(c) sync time only

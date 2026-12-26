@@ -10,6 +10,8 @@ Built on 04a (merged) and 05a's approved design. If 05a changes `metrics.vital_a
 - **C4 "Undo" works until the end of the same week.** After that the card returns by itself.
 - **C5 A card that closes and comes back within 14 days is the same card.** Otherwise a rating moving around its limit would create a new action each time.
 - **C6 A "Figure looks wrong" card stays away until someone records that it was checked.** In R1 that is a function run by hand. The alert that one was tapped comes with the screen in 06b.
+- **C7 Taps from another state** (settled in PR-B): "undo" on a card that is not answered changes nothing; "done" or "dismiss" on an answered card is refused (`AIB62`), so changing a reason means undo first; "undo" on a closed card is refused (`AIB61`). A rules version without a holiday list is refused.
+- **C8 Ties** keep the order of the rules table below.
 
 ## Acceptance criteria
 - **AC-1 Rules** For each rule there is a case on each side of its limit, and the state and amount equal the tester's hand-worked answer. Exactly on the minimum amount shows a card; exactly 10% below in sales does not.
@@ -31,7 +33,7 @@ Built on 04a (merged) and 05a's approved design. If 05a changes `metrics.vital_a
 - **AC-17 Trace** Each as-of date stores the figures, their versions and the method version. Judging again from the stored figures gives the stored amount.
 - **AC-18 Isolation** Owner and accountant read their own business only. Sales staff, non-members and `anon` get no rows or `42501`. API roles have no privilege on the seven new tables or the internal functions.
 - **AC-19 Consent** Given consent is withdrawn, then nothing is readable at the next read, and step 3's purge removes the actions, their history and figures. Other businesses keep theirs.
-- **AC-20 History** Every find, showing, hold, tap and closing is one event with its day, due day and amount, so "done by due day" and "looks wrong ÷ shown" can be counted.
+- **AC-20 History** Every find, showing, hold, tap and closing is one event with its day. A find, a showing, "done" and "dismissed" also carry the amount, and a showing its due day, so "done by due day" and "looks wrong ÷ shown" can be counted.
 - **AC-21 Definitions** Given the rules file changes without a new version, then the unit tests fail. The seeded method equals the file.
 - **AC-22 Speed** `actions` < 100 ms server-side p95. One business is planned in ≤ 10 s at Nexa ×20, and within 2 minutes of 04a's run on dev.
 - **AC-23 Failure** Given one business's plan fails, then the others are planned, its own actions are unchanged, and the log holds the SQLSTATE only.
@@ -83,7 +85,7 @@ Run on Postgres 16 with all merged migrations, 05a's design and 04a's company M.
 - **Accessibility:** no user interface in 06a.
 
 ## Existing code affected
-New: 2 migrations and rollbacks, `r1-actions.yaml`, a generator, tests, regenerated types. No existing table or function changes. Two tests that list allowed names each gain this step's names (`aiba-action-plan`, `actions.hosted.ts`), under the standing approval Raja gave on 25 Dec; both stay as strict as before.
+New: 2 migrations and rollbacks, `r1-actions.yaml`, a generator, tests, regenerated types. No existing table or function changes. Three tests that list allowed names each gain this step's names (`aiba-action-plan` in `06_cdm_shape_test.sql`, `actions.hosted.ts` in `hosted-config.test.ts`, ten foreign keys in `07_metrics_access_test.sql`), under the standing approval Raja gave on 25 Dec; all stay as strict as before.
 
 ## Test strategy
 | AC | Level · file |

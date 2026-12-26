@@ -8,6 +8,7 @@
  *   session, …) are replaced whole, at any depth in the same places.
  * - URL query strings are removed (request.url, breadcrumb data.url/to/from), except the
  *   dev canary nonce `sentry_canary=<16 hex>`.
+ * - Breadcrumbs of category `ui.*` or `touch` are dropped by `scrubBreadcrumb` (06b AC-18).
  * - event.user is deleted; request.data and request.cookies are dropped.
  * A6: `message` (string), `logentry.message`/`formatted` and exception values are pattern-scrubbed; an
  *   object `message` gets the logentry treatment; any other `message`/`logentry` type is deleted.
@@ -172,8 +173,13 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent | null {
   }
 }
 
+/** 06b AC-18: click and touch trails quote what was tapped (a name, an amount), so they are dropped whole. */
+const isTapTrail = (category: unknown) =>
+  typeof category === 'string' && (category.startsWith('ui.') || category === 'touch');
+
 export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   try {
+    if (isTapTrail(breadcrumb.category)) return null;
     return scrubBreadcrumbInPlace(breadcrumb);
   } catch {
     return null;

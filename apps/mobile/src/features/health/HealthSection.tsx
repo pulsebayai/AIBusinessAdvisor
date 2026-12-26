@@ -1,4 +1,4 @@
-import type { Health, HealthBand } from '@aiba/shared';
+import type { Health, HealthBand, VitalKey } from '@aiba/shared';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
@@ -14,10 +14,14 @@ const BAND_CHIP: Record<HealthBand, ChipVariant> = { healthy: 'good', fair: 'wat
 /** Narrowest tile at 100% text; two tiles fit side by side on a 360 dp phone, one at 320 or with large text. */
 const TILE_MIN_WIDTH = 140;
 
-export type HealthSectionProps = { health: Health };
+export type HealthSectionProps = {
+  health: Health;
+  /** 06b D4: a line for each vital with an open card ("On your list, due Thu"). */
+  listLines?: Partial<Record<VitalKey, string>>;
+};
 
 /** The health section on Today (05b): the score or why there is none, four vitals, and how the score is worked out. */
-export function HealthSection({ health }: HealthSectionProps) {
+export function HealthSection({ health, listLines }: HealthSectionProps) {
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const { fontScale } = useWindowDimensions();
@@ -58,7 +62,12 @@ export function HealthSection({ health }: HealthSectionProps) {
 
       <View style={styles.tiles}>
         {health.vitals.map((v) => (
-          <VitalTile key={v.key} vital={v} minWidth={TILE_MIN_WIDTH * Math.max(1, fontScale)} />
+          <VitalTile
+            key={v.key}
+            vital={v}
+            minWidth={TILE_MIN_WIDTH * Math.max(1, fontScale)}
+            listLine={listLines?.[v.key]}
+          />
         ))}
       </View>
 

@@ -210,6 +210,35 @@ describe('scrubBreadcrumb (AC-26)', () => {
   });
 });
 
+/**
+ * 06b AC-18, reviewer I1 (settled change 1): click and touch trails quote the text of what was tapped (a card's
+ * customer name, an amount), so `scrubBreadcrumb` drops every breadcrumb whose category starts with `ui.` or is
+ * exactly `touch`; Sentry then never stores them, so no error report carries them. Other categories are kept.
+ * (Tester's reading: `ui.*` = the prefix `ui.`; a bare `ui` category is kept, as pinned by the test above.)
+ */
+describe('scrubBreadcrumb: click and touch trails are dropped (06b AC-18)', () => {
+  const tapped = 'Largest: Sharma Traders (test) ₹18.2L';
+  test.each([
+    ['ui.click', { message: `div > button "${tapped}"` }],
+    ['ui.input', { message: 'input[name="search"]' }],
+    ['ui.keypress', { message: 'body' }],
+    ['touch', { message: 'Touch event within element: Pressable', data: { path: [{ name: 'Pressable', label: tapped }] } }],
+    ['touch', {}],
+  ])('%s → null', (category, rest) => {
+    expect(scrubBreadcrumb({ category, ...rest } as unknown as Bc)).toBeNull();
+  });
+
+  test.each(['console', 'fetch', 'xhr', 'navigation', 'sentry.event', 'ui'])('%s is kept', (category) => {
+    const out = scrubBreadcrumb({ category, message: 'TypeError: x is undefined' } as unknown as Bc);
+    expect(out).not.toBeNull();
+    expect(out?.message).toBe('TypeError: x is undefined');
+  });
+
+  test('a breadcrumb with no category is kept', () => {
+    expect(scrubBreadcrumb({ message: 'TypeError: x is undefined' } as unknown as Bc)?.message).toBe('TypeError: x is undefined');
+  });
+});
+
 describe('internal error → null, never throws (AC-26)', () => {
   const throwing = (field: string) => {
     const o: Record<string, unknown> = {};
