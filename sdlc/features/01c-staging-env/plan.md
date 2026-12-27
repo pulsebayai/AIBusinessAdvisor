@@ -114,3 +114,7 @@ None.
 #### reviewer · step 6c · 2026-12-26
 - Verdict: no leak found; the approvals and the digest hold. Fixed: the branch limit must be exactly `main` (I2); an agent could have approved a waiting deployment through the API, now blocked in the production gate with fixtures (I1); architecture.md (I3); the ref is in the digest, the summary is redacted, a cancelled `apply` warns, no checkout keeps its token (N1, N2, N3, N4, N5, N6).
 - Left on purpose: re-runs stay allowed, because a re-run waits for a new approval; "admins may bypass" is not checked, because the only admin path is Raja's own click.
+
+#### orchestrator · production setup with the sample company · 2026-12-27
+- Done: the GitHub release, its approvals and the hosted project worked on the first real use (run 52052215765, 32 migrations). Nexa's 35 figures equal dev's; prod smoke 13 of 13 (run 52104589728). Record: `sdlc/releases/2026-12-27-production-setup/`.
+- Open: a required reviewer on the `prod` environment (the smoke run asked for none), sign-in email in production, staging (step 7).
