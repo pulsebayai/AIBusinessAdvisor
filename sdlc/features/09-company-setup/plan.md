@@ -17,8 +17,8 @@ Spec: ./spec.md · Status: approved (Raja, 2026-12-28, decision card: "Approve a
 M1 `_company_setup.sql` (PR-B), numbered above the highest on main: extension `http` in private schema `notice_http`, role `access_admin`, the 4 tables, the functions and job `aiba-access`. The architect writes its exact text to `design/` before step 5; the builder copies it.
 
 ## Steps
-- [ ] 1. **Spike, no commit to source:** send one signed SES request from local Postgres with `http` to a stub address and check the signature against Amazon's published example. Stop and ask Raja if it fails.
-- [ ] 2. Tally side: tests, then the scripts (AC-1 to 6). **Review, open PR-A.**
+- [x] 1. **Spike, no commit to source:** send one signed SES request from local Postgres with `http` to a stub address and check the signature against Amazon's published example. Stop and ask Raja if it fails.
+- [x] 2. Tally side: tests, then the scripts (AC-1 to 6). **Review, open PR-A.**
 - [ ] 3. Architect: M1 text and rollback in `design/`, tried on a scratch database.
 - [ ] 4. Tests for role, checks, invitations, claim (AC-7 to 15, 19), seen failing.
 - [ ] 5. M1 tables and functions until step 4 passes.
@@ -37,6 +37,9 @@ M1 `_company_setup.sql` (PR-B), numbered above the highest on main: extension `h
 Every AC maps to a test in the spec and is green; one green regression run on dev after PR-C; the production trial recorded.
 
 ## Deviations from plan
+- Step 2 also changes `scripts/source/tally-reader.sql`. Its check for production companies read the ids from the production policies, which no longer name any after `company-access.sql`; dev could then have been given a real company unnoticed. It now reads the table too, closed companies included.
+- Step 2: `tally-reader-prod.down.sql` refuses as well while the list exists.
+- The scripts moved from `design/` to `scripts/source/` instead of being copied, so there is one version.
 
 ## Session log
 #### planner, architect, designer, tester (main session) · intent, spec, plan drafted · 2026-12-27
@@ -44,3 +47,8 @@ Every AC maps to a test in the spec and is green; one green regression run on de
 - Produced: these files and `design/company-access.sql` with its rollback.
 - Checked: the draft script and rollback on local Postgres 16 with the stub schema and the real reader scripts (F3). Not tried: Supabase, the `http` extension, SES.
 - State: draft. Next: Raja's approval, then the roadmap row and both locks, then step 1.
+#### architect, tester, builder (main session) · steps 1 and 2 · 2026-12-28
+- Step 1 PASS on the local stack: the signature equals Amazon's published example, a signed `http` call with a Hindi name was accepted by a stub that recomputes the signature with Amazon's own library, a wrong key was refused, and a dead address gave up after 3 s (`CURLOPT_TIMEOUT_MS`). A timeout raises, so the sender needs an exception block. Not tried: a call to Amazon itself.
+- Step 2: `13_company_access_test.sql` seen failing (69 of 82) without the scripts, then 82 of 82.
+- Raja, 2026-12-28: a delegate (such as a CFO) may add people, see and act; only the owner consents. That is feature 10. Here, invitations and the log store the role from the start.
+- Next: step 3, M1. Its timestamp must be later than 20261228000100 (certification migration in another branch).
