@@ -1,5 +1,5 @@
 # Spec: Company setup by a platform admin (09)
-Intent: ./intent.md · Status: draft · Date: 2026-12-27 · Needs the schema lock and the architecture lock
+Intent: ./intent.md · Status: approved (Raja, 2026-12-28, decision card: "Approve as recommended") · Date: 2026-12-27 · Needs the schema lock and the architecture lock
 
 ## Findings that shaped it
 - **F1 The ownership check can be enforced by the server.** The sync app stores a run with trigger `manual` when someone presses "sync now", `schedule` for its own runs and `initial` for a first sync. The row is written when the run starts, so the admin sees it within seconds. [Certain, from the sync app's code: `src/main/scheduler.ts`, `src/main/engine.ts`]

@@ -1,5 +1,5 @@
 # Plan: Company setup by a platform admin (09)
-Spec: ./spec.md · Status: draft · Branch: `claude/project-thread-q1uvla` for every PR, restarted from main after each merge
+Spec: ./spec.md · Status: approved (Raja, 2026-12-28, decision card: "Approve as recommended") · Branch: `claude/project-thread-q1uvla` for every PR, restarted from main after each merge
 
 | Part | Needs | Size |
 |---|---|---|

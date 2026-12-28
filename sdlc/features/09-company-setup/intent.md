@@ -1,5 +1,5 @@
 # Intent: Company setup by a platform admin (09)
-Author: Claude (planner role) for Raja · Status: draft · Date: 2026-12-27
+Author: Claude (planner role) for Raja · Status: approved (Raja, 2026-12-28, decision card: "Approve as recommended") · Date: 2026-12-27
 Roadmap item: 09-company-setup (new) · Release: R1 · Moves product metric: Trust
 Decided by Raja on 2026-12-27: build it once Nexa works in production; Tally access opens automatically; a person at platform level gives owners access; two admins from the start; the sync app has "sync now".
 
