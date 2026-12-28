@@ -5,7 +5,7 @@
 -- made here: C1 is the one being set up, T is C1's twin (same Tally company under another row).
 -- Hosted (`app.test_target = 'hosted'`): everything is skipped.
 begin;
-select plan(82);
+select plan(92);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
   select coalesce(current_setting('app.test_target', true), '') = 'hosted' $$;
@@ -124,18 +124,25 @@ select set_config('t13.seen', $s$
 -- Setup ------------------------------------------------------------------------------------------------------
 select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 1)
   else is(pg_temp.src('admin', $$select 'reset' from stub_admin.reset()$$), 'reset', 'stub reset at the start') end;
+-- company-access.sql ends with a read-only list after its commit; that part is checked on its own (t13.list).
 select set_config('t13.' || k, coalesce(pg_temp.src('admin', format('select body from stub_admin.reader_script where name = %L', f)), ''), true)
   from (values ('up', 'company-access.sql'), ('down', 'company-access.down.sql'), ('prod', 'tally-reader-prod.sql'),
                ('prod_down', 'tally-reader-prod.down.sql'), ('dev', 'tally-reader.sql')) v(k, f)
  where not pg_temp.hosted();
+select set_config('t13.list', substring(current_setting('t13.up') from '\ncommit;\n(.*)$'), true),
+       set_config('t13.up', substring(current_setting('t13.up') from '^(.*\ncommit;)\n'), true)
+ where not pg_temp.hosted();
 create function pg_temp.reader(p_which text, p_ids text, p_sample text default '__SAMPLE_COMPANY_ID__') returns text language sql as $$
   select pg_temp.try(replace(replace(pg_temp.body(p_which), '__SAMPLE_COMPANY_ID__', p_sample), '__COMPANY_IDS__', p_ids), true) $$;
 
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 12)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 13)
   else collect_tap(
     is(pg_temp.open('t13_adm') || pg_temp.src('t13_adm', 'begin', true), 'OKBEGIN', 'admin: remote transaction begun (rolled back at the end)'),
     ok(pg_temp.body('up') <> '' and pg_temp.body('down') <> '' and current_setting('t13.up') ~* 'lock_timeout\s*=\s*''5s'''
          and current_setting('t13.down') ~* 'lock_timeout\s*=\s*''5s''', 'both scripts are stored and wait at most 5 seconds for a lock'),
+    is((select count(*) from unnest(array['up', 'down']) k where current_setting('t13.' || k) ~* 'in access exclusive mode nowait;'
+         and position('lock table' in current_setting('t13.' || k)) < position('polic' in regexp_replace(current_setting('t13.' || k), '--[^\n]*', '', 'g')))::int, 2,
+       'both take every table lock first and without waiting, so a running sync is never cancelled'),
     ok(pg_temp.try(pg_temp.body('up'), true) ~ '^ERROR', 'AC-1 refused while there is no production reader'),
     is(pg_temp.src('t13_adm', $$insert into public.tally_companies (id, name, tally_guid, books_from, last_synced_at)
          select ('5c000000-0000-4000-8000-0000000000' || v.i)::uuid, v.n, v.g, date '2026-04-01', now() - interval '3 hours'
@@ -160,7 +167,7 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
   ) end;
 
 -- AC-1, AC-2 --------------------------------------------------------------------------------------------------
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 15)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 17)
   else collect_tap(
     is(pg_temp.as_role('aiba_tally_reader_prod', current_setting('t13.companies')), '01,02', 'AC-1 the production reader still sees A and B only'),
     is(pg_temp.as_role('aiba_tally_reader_prod', current_setting('t13.seen')), current_setting('t13.before'), 'AC-1 exactly the same rows in all 6 tables'),
@@ -179,6 +186,13 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
          join pg_roles r on r.oid = a.grantee where r.rolname = 'aiba_company_access'$$), '0', 'AC-2 the new login has no right on any table'),
     is(pg_temp.src('t13_adm', $$select concat_ws('|', rolcanlogin, rolsuper, rolinherit, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication, rolconnlimit)
          from pg_roles where rolname = 'aiba_company_access'$$), 't|f|f|f|f|f|f|3', 'AC-2 a plain login, at most 3 connections'),
+    is(pg_temp.src('t13_adm', format('select coalesce(string_agg("schema" || ''.'' || "function", '','' order by "function"), ''none'') from (%s) x', rtrim(current_setting('t13.list'), E';\n '))),
+       pg_temp.src('t13_adm', $$select coalesce(string_agg('public.' || proname, ',' order by proname), 'none') from pg_proc where pronamespace = 'public'::regnamespace and prosecdef
+         and has_function_privilege('aiba_company_access', oid, 'EXECUTE')$$), 'AC-2 the script lists the other functions the login could run'),
+    is(pg_temp.src('t13_adm', 'create function public.t13_open() returns int language sql security definer as ''select 1''', true) || '|'
+       || (pg_temp.src('t13_adm', format('select string_agg("function", '','') from (%s) x', rtrim(current_setting('t13.list'), E';\n '))) ~ 't13_open')::text
+       || '|' || pg_temp.src('t13_adm', 'drop function public.t13_open()', true),
+       'CREATE FUNCTION|true|DROP FUNCTION', 'AC-2 a function left open to everyone is on that list'),
     ok(pg_temp.access('select name from public.tally_companies') ~ '^ERROR 42501', 'AC-2 it cannot read the companies'),
     ok(pg_temp.access('select count(*)::text from aiba_access.company') ~ '^ERROR 42501', 'AC-2 it cannot read the list'),
     ok(pg_temp.access('select count(*)::text from aiba_access.log') ~ '^ERROR 42501', 'AC-2 it cannot read the log'),
@@ -202,7 +216,7 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
   ) end;
 
 -- AC-3 --------------------------------------------------------------------------------------------------------
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 12)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 16)
   else collect_tap(
     is(pg_temp.verify(pg_temp.id('c1')), 'false', 'AC-3 no run: not verified'),
     is(pg_temp.sync(pg_temp.id('c1'), 'manual', '5 minutes') || pg_temp.verify(pg_temp.id('c1')), 'INSERT 0 1false', 'AC-3 a manual run before the check does not count'),
@@ -216,14 +230,22 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
     ok(pg_temp.access($$select aiba_access.verify('5c000000-0000-4000-8000-0000000000c1', null)::text$$) ~ '^ERROR 22023 .*check_expired', 'AC-3 a check without a start is refused'),
     ok(pg_temp.sync('5c000000-0000-4000-8000-000000000003', 'manual', '10 seconds') || pg_temp.verify('5c000000-0000-4000-8000-000000000003') ~ 'ERROR 42501 .*dev_company',
        'AC-4 a company on dev''s list cannot be verified'),
-    is(pg_temp.as_role('aiba_tally_reader_prod', current_setting('t13.companies')), '01,02', 'AC-3 verifying opens nothing')
+    is(pg_temp.as_role('aiba_tally_reader_prod', current_setting('t13.companies')), '01,02', 'AC-3 verifying opens nothing'),
+    is(pg_temp.src('t13_adm', $$select count(*)::text from aiba_access.log where action = 'checked' and company_id = '5c000000-0000-4000-8000-0000000000c1'$$), '1',
+       'AC-5 repeated checks of one company are logged once an hour, passed or not'),
+    is(pg_temp.src('t13_adm', $$insert into aiba_access.log (company_id, action) select gen_random_uuid(), 'checked' from generate_series(1, 10)$$, true), 'INSERT 0 10', 'setup: ten other companies checked today'),
+    ok(pg_temp.verify(pg_temp.id('c1')) ~ '^ERROR 54000 .*daily_limit', 'AC-3 an eleventh company in 24 hours cannot be checked'),
+    is(pg_temp.src('t13_adm', $$delete from aiba_access.log where company_id not in (select id from public.tally_companies)$$, true), 'DELETE 10', 'setup: undone')
   ) end;
 
 -- AC-4, AC-5 --------------------------------------------------------------------------------------------------
-select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 23)
+select case when pg_temp.hosted() then skip('hosted: never touches the source stub', 26)
   else collect_tap(
     ok(pg_temp.open_co(pg_temp.id('c3')) ~ '^ERROR 42501 .*not_verified', 'AC-4 a company that was never verified cannot be opened'),
-    ok(pg_temp.open_co('5c000000-0000-4000-8000-000000000003') ~ '^ERROR 42501 .*not_verified', 'AC-4 nor one on dev''s list'),
+    ok(pg_temp.open_co('5c000000-0000-4000-8000-000000000003') ~ '^ERROR 42501 .*dev_company', 'AC-4 nor one on dev''s list'),
+    is(pg_temp.src('t13_adm', $$insert into aiba_access.company (company_id, verified_at) values ('5c000000-0000-4000-8000-000000000003', now())$$, true), 'INSERT 0 1', 'setup: a dev company marked verified'),
+    ok(pg_temp.open_co('5c000000-0000-4000-8000-000000000003') ~ '^ERROR 42501 .*dev_company', 'AC-4 even then a company on dev''s list does not open'),
+    is(pg_temp.src('t13_adm', $$delete from aiba_access.company where company_id = '5c000000-0000-4000-8000-000000000003'$$, true), 'DELETE 1', 'setup: undone'),
     is(pg_temp.open_co(pg_temp.id('c1')), 'done', 'AC-4 a verified company opens'),
     is(pg_temp.as_role('aiba_tally_reader_prod', current_setting('t13.companies')), '01,02,c1', 'AC-4 the reader sees it at once'),
     is(pg_temp.as_role('aiba_tally_reader_prod', $$select count(*)::text || (select count(*)::text from public.tally_voucher_ledger_entries where voucher_id = v.id)
@@ -245,10 +267,10 @@ select case when pg_temp.hosted() then skip('hosted: never touches the source st
     ok(pg_temp.open_co(pg_temp.id('c6')) ~ '^ERROR 54000 .*daily_limit', 'AC-4 the sixth in 24 hours is refused'),
     is(pg_temp.src('t13_adm', $$update aiba_access.log set at = at - interval '25 hours' where action = 'opened'$$, true) || pg_temp.open_co(pg_temp.id('c6')), 'UPDATE 5done', 'AC-4 a day later it opens'),
     is(pg_temp.src('t13_adm', $$select string_agg(action, ',' order by id) from aiba_access.log where company_id = '5c000000-0000-4000-8000-0000000000c1'$$),
-       'verified,opened,closed,opened,closed,verified', 'AC-5 every verification, opening and closing is logged once'),
+       'checked,verified,opened,closed,opened,closed,forgotten,verified', 'AC-5 every verification, opening and closing is logged once'),
     is(pg_temp.close_co('5c000000-0000-4000-8000-000000000001', false) || pg_temp.open_co('5c000000-0000-4000-8000-000000000001'), 'donedone', 'AC-4 the taken-over sample company can close and reopen'),
     is(pg_temp.src('t13_adm', $$delete from public.tally_companies where id = '5c000000-0000-4000-8000-0000000000c6'$$, true)
-       || pg_temp.src('t13_adm', $$select count(*)::text from aiba_access.log where company_id = '5c000000-0000-4000-8000-0000000000c6'$$), 'DELETE 12', 'AC-5 the log outlives the company')
+       || pg_temp.src('t13_adm', $$select count(*)::text from aiba_access.log where company_id = '5c000000-0000-4000-8000-0000000000c6'$$), 'DELETE 13', 'AC-5 the log outlives the company')
   ) end;
 
 -- AC-6 and the rollback ----------------------------------------------------------------------------------------
