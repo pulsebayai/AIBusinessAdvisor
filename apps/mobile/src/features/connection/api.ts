@@ -18,16 +18,7 @@ import type { DataProblem } from './problems';
 import type { ConnectionChecks, ConnectionGate, ConnectionMetric } from './rows';
 
 type Functions = Database['metrics']['Functions'];
-type Name =
-  | 'today_header'
-  | 'today_checks'
-  | 'data_connection'
-  | 'business_metrics'
-  | 'data_checks'
-  | 'data_problems'
-  | 'consent_text'
-  | 'give_consent'
-  | 'withdraw_consent';
+type Name = keyof Functions;
 
 /** Carries only the server's error code: a message could name something. */
 export class RpcError extends Error {
@@ -36,7 +27,7 @@ export class RpcError extends Error {
   }
 }
 
-async function call<N extends Name>(name: N, args?: Functions[N]['Args']): Promise<unknown> {
+export async function call<N extends Name>(name: N, args?: Functions[N]['Args']): Promise<unknown> {
   const { data, error } = await withTimeout(
     Promise.resolve(args ? supabase.rpc(name, args) : supabase.rpc(name)),
   );
@@ -45,7 +36,7 @@ async function call<N extends Name>(name: N, args?: Functions[N]['Args']): Promi
 }
 
 /** `T` = the hand-written row: the generator cannot express nullability. */
-async function rows<T>(name: Name, args?: Functions[Name]['Args']): Promise<T[]> {
+export async function rows<T>(name: Name, args?: Functions[Name]['Args']): Promise<T[]> {
   const data = await call(name, args);
   if (!Array.isArray(data)) throw new RpcError(undefined);
   return data as T[];
