@@ -3,7 +3,7 @@ import type { Database } from './database.types';
 /** Freshness of a business's data (spec M3). 01a only returns `not_synced`. */
 export type FreshnessStatus = 'not_synced' | 'fresh' | 'stale' | 'being_checked';
 
-export type MemberRole = 'owner' | 'accountant' | 'sales_staff';
+export type MemberRole = 'owner' | 'delegate' | 'accountant' | 'sales_staff';
 
 /** The Today header, as the app uses it (camelCase). */
 export type TodayHeader = {

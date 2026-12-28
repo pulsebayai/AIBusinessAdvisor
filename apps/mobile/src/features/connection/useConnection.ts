@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { maySeeFigures } from '../../lib/roles';
 import { loadBusiness, loadFigures, type Business, type Figures } from './api';
 
 /** Same cadence as Today. */
@@ -18,7 +19,7 @@ async function load(): Promise<ConnectionResult> {
   try {
     const business = await loadBusiness();
     if (!business) return { state: 'none' };
-    const may = business.role === 'owner' || business.role === 'accountant';
+    const may = maySeeFigures(business.role);
     const given = business.connection.linked && business.connection.consentState === 'given';
     return { state: 'ready', business, figures: may && given ? await loadFigures(business.id) : null };
   } catch {

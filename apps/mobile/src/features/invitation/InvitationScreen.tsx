@@ -6,7 +6,7 @@ import { copy } from '../../copy';
 import { lastBusiness } from '../../lib/lastBusiness';
 import { useSession } from '../../lib/session';
 import { BrandMark, Button, EmptyState, InlineAlert, ScreenContainer, Text, TextField } from '../../ui';
-import { call, RpcError } from '../connection/api';
+import { call, loadBusiness, RpcError } from '../connection/api';
 import { isAdmin } from '../platform/api';
 import { focusTitle, StepTitle } from '../platform/StepTitle';
 import { NoBusinessScreen } from '../today/NoBusinessScreen';
@@ -111,7 +111,10 @@ function CodeForm({ userId, onRefused, onBusiness }: CodeFormProps) {
       if (typeof businessId === 'string') {
         // The one Today expects from now on: a business lost earlier would read as "no access".
         if (userId) await lastBusiness.set(userId, businessId).catch(() => undefined);
-        router.replace('/consent');
+        // Consent is the owner's; a delegate starts on Today.
+        const role = await loadBusiness().then((b) => b?.role, () => undefined);
+        if (role === 'delegate') onBusiness();
+        else router.replace('/consent');
         return;
       }
       // Every refusal looks the same; whether the invitation still waits says what to show.

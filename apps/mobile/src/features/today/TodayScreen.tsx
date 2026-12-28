@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
+import { mayAct, maySeePeople } from '../../lib/roles';
 import { useSession } from '../../lib/session';
-import { MENU_PAGES, menuItems, PLATFORM_PAGE } from '../../navigation/menuItems';
+import { MENU_PAGES, menuItems, PEOPLE_PAGE, PLATFORM_PAGE } from '../../navigation/menuItems';
 import {
   AppHeader,
   AppMenu,
@@ -99,7 +100,7 @@ export function TodayScreen() {
         actions={actions}
         largest={cards.largest}
         today={cards.today}
-        canAct={ready?.role === 'owner'}
+        canAct={mayAct(ready?.role)}
         onTap={(id, tap, reason) => void cards.tap(id, tap, reason)}
         saving={cards.saving}
         failed={cards.failed}
@@ -194,7 +195,7 @@ export function TodayScreen() {
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
         items={menuItems(
-          admin ? [...MENU_PAGES, PLATFORM_PAGE] : MENU_PAGES,
+          [...MENU_PAGES, ...(maySeePeople(ready?.role) ? [PEOPLE_PAGE] : []), ...(admin ? [PLATFORM_PAGE] : [])],
           openPage,
           {
             label: copy.buttons.signOutEverywhere,

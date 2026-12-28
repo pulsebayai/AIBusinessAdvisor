@@ -18,6 +18,14 @@ export const MENU_PAGES: MenuPage[] = [
   },
 ];
 
+/** 10: listed for the owner and delegates only. */
+export const PEOPLE_PAGE: MenuPage = {
+  key: 'people',
+  label: copy.people.title,
+  helper: copy.people.menuHelper,
+  href: '/people',
+};
+
 /** 09: listed after the others, for a platform admin only. */
 export const PLATFORM_PAGE: MenuPage = {
   key: 'platform',

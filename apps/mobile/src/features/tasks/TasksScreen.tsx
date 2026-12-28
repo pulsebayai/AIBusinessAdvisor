@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
+import { maySeeFigures } from '../../lib/roles';
 import { useBackToToday } from '../../navigation/useBackToToday';
 import { Button, InlineAlert, PageHeader, ScreenContainer, Text, colors, focusRing, radii, space, TOUCH_TARGET } from '../../ui';
 import { amountLines, dayText, hiddenText, resultText, titleOf, weekdayText } from '../actions/actionText';
@@ -72,7 +73,7 @@ export function TasksScreen() {
   const today = useTodayHeader();
   const { header } = today;
   const role = today.state === 'ready' && header ? header.role : null;
-  const mayRead = role === 'owner' || role === 'accountant';
+  const mayRead = maySeeFigures(role);
   const cards = useActions(mayRead && header ? header.businessId : null, today.lastSuccessAt, { names: false });
   const goBack = useBackToToday();
   const titleRef = useRef<TextInstance>(null);
