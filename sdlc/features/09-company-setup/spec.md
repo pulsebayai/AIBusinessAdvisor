@@ -19,9 +19,9 @@ Intent: ./intent.md · Status: approved (Raja, 2026-12-28, decision card: "Appro
 **Tally side**
 - **AC-1** The script takes over the production reader's current companies without typed ids. The reader sees exactly the same rows before and after.
 - **AC-2** The new login can run only `find`, `verify`, `open` and `close`. It reads no table. The reader cannot change the list.
-- **AC-3** `verify` is true only for a `manual` run started at or after the check began. Older, scheduled, initial and other companies' runs do not count. A check older than 15 minutes is refused.
-- **AC-4** `open` refuses a company that was never verified, is on dev's list, or is the sixth in 24 hours. A company closed by a withdrawal can reopen without a new check; an unlinked one cannot.
-- **AC-5** Every take-over, verification, opening and closing is logged with its time.
+- **AC-3** `verify` is true only for a `manual` run started at or after the check began. Older, scheduled, initial and other companies' runs do not count. A check older than 15 minutes is refused. At most 10 different companies can be checked in 24 hours.
+- **AC-4** `open` refuses a company that was never verified, is on dev's list (unless production already had it, as the sample company), or is the sixth in 24 hours. A company closed by a withdrawal can reopen without a new check; an unlinked one cannot.
+- **AC-5** Every take-over, check (once an hour per company), verification, opening, closing and unlinking is logged with its time.
 - **AC-6** After the change, `tally-reader-prod.sql` refuses to run while the list exists.
 
 **Admin role**
@@ -88,7 +88,7 @@ Errors carry a fixed word and name no one. Codes `AIB81` to `AIB89`.
 |---|---|---|
 | Admin's email account is stolen | Authenticator code for everything | Both stolen together |
 | An admin gives a friend access | Manual sync on the real computer; notice to Raja before use; log | Someone helped by a person at that computer |
-| Production database is taken over | `open` needs a real manual sync seen by the Tally side; 5 a day | Companies already verified, and all company names |
+| Production database is taken over | `open` needs a real manual sync seen by the Tally side; 10 companies checked and 5 opened a day, all logged there | Whoever controls it can read company names, reopen companies verified or withdrawn earlier, and open one whose owner happens to press "sync now" while it is being checked |
 | Email typed wrongly | Code read out on the phone; five tries | None known |
 | Accountant with the Tally computer poses as the owner | Call a number already trusted | Not provable by software |
 

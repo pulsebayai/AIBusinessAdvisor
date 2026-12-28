@@ -52,3 +52,7 @@ Every AC maps to a test in the spec and is green; one green regression run on de
 - Step 2: `13_company_access_test.sql` seen failing (69 of 82) without the scripts, then 82 of 82.
 - Raja, 2026-12-28: a delegate (such as a CFO) may add people, see and act; only the owner consents. That is feature 10. Here, invitations and the log store the role from the start.
 - Next: step 3, M1. Its timestamp must be later than 20261228000100 (certification migration in another branch).
+#### reviewer (separate agent), then architect, tester, builder · PR-A · 2026-12-28
+- No privilege escalation found. Changed after review: at most 10 companies checked a day and checks logged; `open` also checks dev's list; unlinking is logged; every table lock is taken first and without waiting; the script ends by listing the functions of the sync app that any login can run, for Raja to send before setting the password.
+- Kept as is: a company closed by a withdrawal can reopen without a time limit, because an owner may agree again months later. The spec's security table now says so.
+- State: 92 of 92 in `13_company_access_test.sql`.
