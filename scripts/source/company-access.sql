@@ -1,12 +1,14 @@
--- 09 DRAFT (design, not a deployed script): the production reader's company list as a table, on the SOURCE (Tally sync
+-- 09 (AC-1 to AC-6): the production reader's company list as a table, on the SOURCE (Tally sync
 -- DB). Run once by Raja in the Supabase SQL editor, after tally-reader-prod.sql. It takes over the companies on that
 -- reader's current list, so no id is typed. One transaction: everything changes or nothing does.
 -- Afterwards set the new login's password in a separate query that you do not save:
 --   alter role aiba_company_access password '<long random>';
--- From then on tally-reader-prod.sql must not be run again: it would put a fixed list back (the build makes it refuse).
+-- From then on tally-reader-prod.sql refuses to run, and tally-reader.sql refuses any company on this list.
 begin;
 set local lock_timeout = '5s';
-lock table public.tally_companies in share row exclusive mode;
+-- All the locks at once and without waiting: a sync writing at this moment is never held up or cancelled; run it again.
+lock table public.tally_companies, public.tally_masters, public.tally_vouchers, public.sync_runs,
+           public.tally_voucher_ledger_entries, public.tally_voucher_inventory_entries in access exclusive mode nowait;
 
 create schema aiba_access;
 revoke all on schema aiba_access from public;
@@ -21,7 +23,7 @@ create table aiba_access.log (
   id bigint generated always as identity primary key,
   at timestamptz not null default clock_timestamp(),
   company_id uuid not null,             -- no foreign key: the log outlives the company
-  action text not null check (action in ('taken_over', 'verified', 'opened', 'closed')));
+  action text not null check (action in ('taken_over', 'checked', 'verified', 'opened', 'closed', 'forgotten')));
 alter table aiba_access.company enable row level security;
 alter table aiba_access.log enable row level security;
 
@@ -87,7 +89,8 @@ end $$;
 
 -- True when someone pressed "sync now" in the sync app at or after p_since (at most 15 minutes ago); then the company
 -- is marked verified. The sync app stores such a run with trigger 'manual' when it starts. A first sync is stored as
--- 'initial' and does not count: anyone installing the app causes one.
+-- 'initial' and does not count: anyone installing the app causes one. At most 10 different companies a day can be checked,
+-- and each check is logged once an hour, so nobody holding this login can quietly wait for any company's next manual sync.
 create function aiba_access.verify(p_company uuid, p_since timestamptz) returns boolean
 language plpgsql volatile security definer set search_path = '' as $$
 begin
@@ -96,6 +99,15 @@ begin
   end if;
   if aiba_access.on_dev_list(p_company) then
     raise exception using errcode = '42501', message = 'dev_company';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('aiba_access.verify', 0));
+  if (select count(distinct l.company_id) from aiba_access.log l
+       where l.action = 'checked' and l.company_id <> p_company and l.at > clock_timestamp() - interval '1 day') >= 10 then
+    raise exception using errcode = '54000', message = 'daily_limit';
+  end if;
+  if not exists (select from aiba_access.log l
+                  where l.action = 'checked' and l.company_id = p_company and l.at > clock_timestamp() - interval '1 hour') then
+    insert into aiba_access.log (company_id, action) select c.id, 'checked' from public.tally_companies c where c.id = p_company;
   end if;
   if not exists (select from public.sync_runs r where r.company_id = p_company and r.trigger = 'manual'
                    and r.started_at >= p_since and r.started_at <= clock_timestamp() + interval '1 minute') then
@@ -108,7 +120,8 @@ begin
 end $$;
 
 -- Opens a company verified in the last 15 days (an invitation lasts 14), or opened before and closed by a withdrawal, so
--- that an owner can agree again (04b AC-6). At most 5 a day. Already open: no change.
+-- that an owner can agree again (04b AC-6). At most 5 a day. Already open: no change. A company on dev's list opens only
+-- if production had it before this script ran (the shared sample company).
 create function aiba_access.open(p_company uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 declare v aiba_access.company;
@@ -117,6 +130,10 @@ begin
   select * into v from aiba_access.company c where c.company_id = p_company for update;
   if found and v.opened_at is not null and v.closed_at is null then
     return;
+  end if;
+  if aiba_access.on_dev_list(p_company)
+     and not exists (select from aiba_access.log l where l.company_id = p_company and l.action = 'taken_over') then
+    raise exception using errcode = '42501', message = 'dev_company';
   end if;
   if v.opened_at is null and (v.verified_at is null or v.verified_at < clock_timestamp() - interval '15 days') then
     raise exception using errcode = '42501', message = 'not_verified';
@@ -139,6 +156,9 @@ begin
   end if;
   if p_forget then
     delete from aiba_access.company where company_id = p_company;
+    if found then
+      insert into aiba_access.log (company_id, action) values (p_company, 'forgotten');
+    end if;
   end if;
 end $$;
 
@@ -153,3 +173,12 @@ grant usage on schema aiba_access to aiba_company_access;
 grant execute on function aiba_access.find(text), aiba_access.verify(uuid, timestamptz), aiba_access.open(uuid),
   aiba_access.close(uuid, boolean) to aiba_company_access;
 commit;
+
+-- Shows what else the new login could run: Postgres lets every login run a function unless that was taken away. Each row
+-- must be harmless for a login that is nobody in the sync app (no signed-in user). Send the list to the project before
+-- setting the password.
+select n.nspname as "schema", p.proname as "function", pg_get_function_identity_arguments(p.oid) as "arguments"
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where p.prosecdef and n.nspname not in ('aiba_access', 'pg_catalog', 'information_schema')
+   and has_schema_privilege('aiba_company_access', n.oid, 'USAGE') and has_function_privilege('aiba_company_access', p.oid, 'EXECUTE')
+ order by 1, 2, 3;

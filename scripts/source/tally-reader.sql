@@ -5,6 +5,8 @@
 -- 01c: refuses (and changes nothing) if any id is on the production reader's list (tally-reader-prod.sql); the
 -- message names no id. This reader serves dev and staging (synthetic companies only). An id already on this reader's
 -- own list is not refused, because the sample company may be on both (AC-22).
+-- 09 (AC-6): once company-access.sql has run, the production list is its table; a closed company still counts, because
+-- its owner can agree again.
 begin;
 set local lock_timeout = '5s';
 -- one reader script at a time: the other one waits here, then sees this one's list
@@ -21,6 +23,9 @@ begin
     from pg_policies p
     cross join lateral regexp_matches(coalesce(p.qual, ''), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', 'g') m
    where p.schemaname = 'public' and p.tablename = 'tally_companies' and p.policyname like 'aiba\_prod\_reader\_%';
+  if to_regclass('aiba_access.company') is not null then
+    execute 'select $1 || array_agg(company_id) from aiba_access.company' into prod_ids using coalesce(prod_ids, '{}');
+  end if;
   select array_agg(m[1]::uuid) into own_ids
     from pg_policies p
     cross join lateral regexp_matches(coalesce(p.qual, ''), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', 'g') m

@@ -1,7 +1,11 @@
--- 09 DRAFT: undoes company-access.sql on the SOURCE. The production reader then sees nothing (its policies go too), so
+-- 09: run on the SOURCE by Raja only. Undoes company-access.sql there. The production reader then sees nothing (its policies go too), so
 -- run tally-reader-prod.sql again at once with the company ids that must stay readable. The log is lost: copy it first.
 begin;
 set local lock_timeout = '5s';
+-- All the locks at once and without waiting: a sync writing at this moment is never held up or cancelled; run it again.
+lock table public.tally_companies, public.tally_masters, public.tally_vouchers, public.sync_runs,
+           public.tally_voucher_ledger_entries, public.tally_voucher_inventory_entries in access exclusive mode nowait;
+select pg_terminate_backend(pid) from pg_stat_activity where usename = 'aiba_company_access';
 do $$
 declare t text;
 begin
