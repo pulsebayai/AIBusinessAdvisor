@@ -76,7 +76,7 @@ select is((select string_agg(pg_temp.as(1, sql), ';' order by n) from fn where f
 select is((select count(*)::int from pg_proc p cross join lateral aclexplode(p.proacl) a left join pg_roles r on r.oid = a.grantee
             where p.pronamespace in ('metrics'::regnamespace, 'app'::regnamespace) and p.proowner = 'access_admin'::regrole and coalesce(r.rolname, 'anon') in ('anon', 'service_role')), 0, 'signed-out callers and the service key can run none of them');
 select is((select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.proowner = 'access_admin'::regrole and has_function_privilege('authenticated', p.oid, 'EXECUTE')),
-  'admin_access,admin_cancel,admin_check,admin_find,admin_invite,admin_remove_owner,admin_start_check,admin_state,claim_invitation,consent_company,my_invitation,reject_company', 'signed-in users can run exactly these');
+  'admin_access,admin_cancel,admin_check,admin_find,admin_invite,admin_remove_owner,admin_start_check,admin_state,cancel_person_invite,claim_invitation,consent_company,invite_person,my_invitation,people,reject_company,remove_person', 'signed-in users can run exactly these');
 select is((select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.proname in ('access_secret', 'user_email', 'user_by_email', 'run_access', 'send_notice', 'notice_post', 'tally_call', 'note_access')
             and p.pronamespace = 'app'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')), null, 'and none that reads a secret, an email address or the network');
 select is(pg_temp.as(3, 'select metrics.admin_state()::text', 'aal1', 5, 'otp') || pg_temp.as(1, 'select metrics.admin_state()::text') || pg_temp.as(1, 'select metrics.admin_state()::text', 'aal2', 700),

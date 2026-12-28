@@ -445,6 +445,9 @@ isOneToOne: false
               "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
             }[]
                            },
+"cancel_person_invite":
+{ Args: { "p_invite_id": string }; Returns: string
+                           },
 "claim_invitation":
 { Args: { "p_code": string }; Returns: string
                            },
@@ -517,6 +520,9 @@ isOneToOne: false
               "as_of_date": string,"code": string,"figures": Json,"hidden_reason": string,"kind": string,"method_version": number,"provisional": boolean,"rank": number,"source_as_of": string,"state": string
             }[]
                            },
+"invite_person":
+{ Args: { "p_business_id": string,"p_email": string }; Returns: Json
+                           },
 "is_working_day":
 { Args: { "p_day": string,"p_def": Json }; Returns: boolean
                            },
@@ -540,6 +546,9 @@ isOneToOne: false
                            },
 "my_invitation":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"people":
+{ Args: { "p_business_id": string }; Returns: Json
                            },
 "plan_actions":
 { Args: { "p_link_id": string,"p_run_id": number,"p_today": string }; Returns: undefined
@@ -565,6 +574,9 @@ isOneToOne: false
                            },
 "reject_company":
 { Args: { "p_business_id": string }; Returns: string
+                           },
+"remove_person":
+{ Args: { "p_business_id": string,"p_user_id": string }; Returns: string
                            },
 "run_actions":
 { Args: Record<PropertyKey, never>; Returns: number
