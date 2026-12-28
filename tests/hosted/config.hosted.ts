@@ -28,6 +28,14 @@ describe('dev auth config (AC-15)', () => {
   });
 });
 
+describe('dev authenticator apps (09)', () => {
+  test('can be set up and used, because platform admins must have one', async () => {
+    const body = (await management('/config/auth')) as Record<string, unknown>;
+    expect(body.mfa_totp_enroll_enabled).toBe(true);
+    expect(body.mfa_totp_verify_enabled).toBe(true);
+  });
+});
+
 describe('dev Data API exposure (AC-16)', () => {
   test('db_schema is exactly "metrics"', async () => {
     const body = (await management('/postgrest')) as { db_schema?: unknown };

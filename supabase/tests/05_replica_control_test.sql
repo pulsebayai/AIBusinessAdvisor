@@ -137,8 +137,8 @@ select is(pg_temp.q($$
     from pg_namespace n cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
     left join pg_roles r on r.oid = a.grantee
    where n.nspname = 'replica_dblink'$$),
-  'postgres:CREATE,postgres:USAGE,replica_writer:USAGE',
-  'schema replica_dblink ACL is exactly postgres USAGE+CREATE and replica_writer USAGE (no PUBLIC, no API role)');
+  'access_admin:USAGE,postgres:CREATE,postgres:USAGE,replica_writer:USAGE',
+  'schema replica_dblink ACL is exactly postgres USAGE+CREATE and USAGE for replica_writer and access_admin (09) (no PUBLIC, no API role)');
 select is(pg_temp.as_role('replica_writer', $$select 'ok' from (select replica_dblink.dblink_get_connections()) s$$),
   'ok', 'replica_writer can call replica_dblink.dblink_get_connections()');
 select is(pg_temp.q($$select has_function_privilege('replica_writer',
