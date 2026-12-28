@@ -150,7 +150,9 @@ Measures are counts and percentages only, never rupees or ids: **G1** `credit_sa
 `packages/metrics/r1-metrics.yaml`, Apache Ossie **0.1.1**, the only released version on 24 Dec 2026. The 0.3.0 draft renames keys and says not to use it in production. Ossie expressions describe aggregates and cannot fully express running average cost or first-in-first-out ageing. The YAML therefore holds the reviewed plain-language formula plus an expression where one is possible, and SQL is what runs. AC-1 and AC-2 tie the two together. [Certain on versions; Likely on expressiveness]
 
 ## Certification
-A certification is a row added by a migration, so each one is a pull request that Raja approves. It stores a reference such as `CA-1`, never a name, because the repo is public. A changed formula is a new version and needs a new certification. **An accountant is still to be found; without one, no real business can see a figure.**
+A certification is a row added by a migration, so each one is a pull request that Raja approves. It stores a reference such as `CA-1`, never a name, because the repo is public. A changed formula is a new version and needs a new certification. 
+
+**Recorded 2026-12-28 (CA-1, migration `20261228000100_r1_certification`):** version 1 of the 35 figures, the health ratings, the action cards and the insights. The accountant answered "Keep as it is" to all 12 questions of the review document and approved every rule, as reported by Raja; no change to any rule. The migration stops unless the stored text has the reviewed hash. **Still to come: the signed copy, needed on file before a real company joins.** It is kept in the project files, not in this public repo. A real business still sees a figure only when its own data checks pass and the shipped-figure gate is met.
 
 ## Non-functional requirements
 - **Security:** figures leave the database only through the two app functions. No service-role access.
