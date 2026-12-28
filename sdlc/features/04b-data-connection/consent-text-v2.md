@@ -27,7 +27,7 @@ Until you withdraw. You can withdraw at any time in ☰ → Data connection. All
 The connector on your computer sends Tally data to a separate database first. That copy holds more than this app does. It has every detail stored in each voucher, including narration, and your customers' and suppliers' full GST numbers. It can include addresses, phone numbers and bank details. The TallySync web portal uses it to show your books and prepare alerts. Withdrawing here does not stop the connector or delete that copy. Write to {contact} and we will do both within 7 days.
 
 **What we keep afterwards**
-Your sign-in email and business name, a record that you agreed and withdrew, with the times, and a log of each copy run, without customer or supplier names or amounts.
+Your sign-in email and business name, a record that you agreed and withdrew, with the times, a log of who was given access to your business and when, with an email notice to our own team, and a log of each copy run, without customer or supplier names or amounts.
 
 **Questions or complaints:** {contact}
 
@@ -37,6 +37,7 @@ Button: **I agree, start copying** · Second button: **Not now**
 ## Before this is published
 1. The lawyer has approved this text, not only the draft of 25 December.
 2. Raja has confirmed the open facts: the connector's database and web portal, who can open the data, the Claude account, the backup setting and who handles a deletion request.
-3. Raja has agreed that the contact address may stand in this public repository.
+3. The lawyer has seen what company setup (09) keeps, and said whether its access logs need an end date.
+4. Raja has agreed that the contact address may stand in this public repository.
 
 Publishing and marking as reviewed are two migrations. The first offers the text to the sample business only. The second sets `reviewed_by_ref` and `reviewed_on`, which lets a real business agree.
