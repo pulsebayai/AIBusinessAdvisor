@@ -21,6 +21,7 @@
 --   hosted has) - B also runs on hosted; C and D skip.
 -- Ids: hand-set cases business b6b0…NNN, link 16b0…NNN, company c6b0…NNN; fixture companies b6a0…001/002.
 begin;
+\ir fixtures/provisional_only.psql
 select plan(92);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$

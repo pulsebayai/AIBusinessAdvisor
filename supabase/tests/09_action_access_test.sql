@@ -21,6 +21,7 @@
 -- Helpers return text or 'ERROR <sqlstate>', so a missing object fails its own named assertion.
 -- Hosted dev (`app.test_target = 'hosted'`): the structure runs there; every case that writes rows skips.
 begin;
+\ir fixtures/provisional_only.psql
 select plan(63);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$

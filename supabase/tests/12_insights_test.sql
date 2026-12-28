@@ -24,6 +24,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): parts A and B run (B only reads the seed); C writes rows and skips.
 -- Ids: fixture businesses b9a0…NNN (cases 1-12), links d9a0…NNN; users from the Nexa fixture.
 begin;
+\ir fixtures/provisional_only.psql
 select plan(205);
 -- Bodies are checked when called, so before the migration each assertion fails on its own missing object.
 set local check_function_bodies = off;

@@ -15,6 +15,7 @@
 -- AC-3, AC-4) include 0 by the spec's own words, so 0 is Act now there and the case just past is 0.01.
 -- Hosted dev (`app.test_target = 'hosted'`): pure functions and the seed check run; the method-refusal inserts skip.
 begin;
+\ir fixtures/provisional_only.psql
 select plan(43);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$
