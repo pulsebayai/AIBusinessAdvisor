@@ -3,11 +3,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { useSession } from '../../lib/session';
+import { lastBusiness } from '../../lib/lastBusiness';
 import { supabase } from '../../lib/supabase';
 import { InvitationScreen } from './InvitationScreen';
 
 jest.mock('../../lib/supabase', () => ({ supabase: { rpc: jest.fn() } }));
 jest.mock('../../lib/session', () => ({ useSession: jest.fn() }));
+jest.mock('../../lib/lastBusiness', () => ({ lastBusiness: { set: jest.fn(async () => undefined) } }));
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), push: jest.fn() } }));
 
 const rpc = supabase.rpc as unknown as jest.Mock;
@@ -61,6 +63,7 @@ it('the right code opens the consent page', async () => {
   await press('Open my business');
   expect(claims()).toEqual([{ p_code: '12345678' }]);
   expect(nav.replace.mock.calls).toEqual([['/consent']]);
+  expect((lastBusiness.set as jest.Mock).mock.calls).toEqual([['u1', 'b1']]);
 });
 
 it('a wrong code says so; when it was the last try, the invitation has ended', async () => {
@@ -107,4 +110,18 @@ it('no connection: an error with "Try again", never "No business linked yet"', a
   answers.my_invitation = ok('ready');
   await press('Try again');
   expect(screen.getByLabelText(LABEL)).toBeOnTheScreen();
+});
+
+it('while waiting, the page looks again by itself', async () => {
+  jest.useFakeTimers();
+  try {
+    answers.my_invitation = ok('waiting');
+    await render(<InvitationScreen onBusiness={onBusiness} />);
+    await act(async () => void (await jest.advanceTimersByTimeAsync(0)));
+    answers.my_invitation = ok('ready');
+    await act(async () => void (await jest.advanceTimersByTimeAsync(30_000)));
+    expect(screen.getByLabelText(LABEL)).toBeOnTheScreen();
+  } finally {
+    jest.useRealTimers();
+  }
 });

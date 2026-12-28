@@ -216,6 +216,18 @@ describe('giving an owner access', () => {
     expect(screen.getByLabelText('Company name in Tally')).toBeOnTheScreen();
   });
 
+  it('a session that lost its authenticator step during the check asks for the code and goes on', async () => {
+    await open();
+    await search();
+    answers.admin_check = fail('AIB82');
+    await press('Choose: Asha Traders (test)');
+    await settle(4000);
+    answers.admin_check = ok('passed');
+    await type('Authenticator code', '123456');
+    await press('Continue');
+    expect(screen.getByLabelText("Owner's email")).toBeOnTheScreen();
+  });
+
   it('refusals are explained, and what was typed stays', async () => {
     await open();
     await toDetails();

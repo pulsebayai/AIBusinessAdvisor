@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { useSession } from '../../lib/session';
+import { lastBusiness } from '../../lib/lastBusiness';
 import { supabase } from '../../lib/supabase';
 import { TodayScreen } from './TodayScreen';
 
@@ -37,4 +38,18 @@ it.each([
   await settle();
   expect(screen.queryAllByRole('button', { name: /^Platform access/ })).toHaveLength(entries);
   expect(screen.getAllByRole('button', { name: /^Data connection/ })).toHaveLength(1);
+});
+
+it.each([
+  ['ready', 1],
+  ['ended', 0],
+  ['none', 0],
+])('someone who lost a business and has an invitation (%s) gets the code page, else "no access"', async (invitation, fields) => {
+  (lastBusiness.get as jest.Mock).mockResolvedValueOnce('b0000000-0000-4000-8000-000000000009');
+  rpc.mockImplementation((fn: string) => Promise.resolve(ok(fn === 'my_invitation' ? invitation : [])));
+  await render(<TodayScreen />);
+  await settle();
+  await settle();
+  expect(screen.queryAllByLabelText('8-digit access code')).toHaveLength(fields);
+  expect(screen.queryAllByText(/^You don't have access to this business any more/)).toHaveLength(1 - fields);
 });

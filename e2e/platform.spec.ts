@@ -125,7 +125,7 @@ test('@local-only an admin sets up an authenticator and invites; the owner enter
   await button(admin, 'Yes, remove').click();
   await expect(admin.getByText('The owner is removed.')).toBeVisible();
   await owner.goto('/');
-  await expect(title(owner, `Invited ${tag}`)).toHaveCount(0);
+  await expect(owner.getByText(/^You don't have access to this business any more\./)).toBeVisible();
   await admin.context().close();
   await owner.context().close();
 });
