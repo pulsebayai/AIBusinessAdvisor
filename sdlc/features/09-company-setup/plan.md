@@ -23,8 +23,8 @@ M1 `_company_setup.sql` (PR-B), numbered above the highest on main: extension `h
 - [x] 4. Tests for role, checks, invitations, claim (AC-7 to 15, 19), seen failing.
 - [x] 5. M1 tables and functions until step 4 passes.
 - [x] 6. Notice and job (AC-16, 18, 20). Rollback and re-apply give the same schema. **Review, open PR-B.**
-- [ ] 7. Authenticator set-up and the admin page (AC-21, 22).
-- [ ] 8. Code entry and the company card on the consent page (AC-13, 17). **Review, open PR-C.**
+- [x] 7. Authenticator set-up and the admin page (AC-21, 22).
+- [x] 8. Code entry and the company card on the consent page (AC-13, 17). **Review, open PR-C.**
 - [ ] 9. Regression run on dev; phone check with TalkBack.
 - [ ] 10. After release: Raja's one-time steps, then the trial with a test Tally company.
 
@@ -48,6 +48,9 @@ Every AC maps to a test in the spec and is green; one green regression run on de
 - PR-B: the authenticator is set up on its own page, `/authenticator`, open to anyone signed in, because someone must have one before the script can make them an admin (AC-9, AC-21).
 - PR-B test files: `13_access_admin` (also the job), `13_invitation`, `13_invitation_race`, `13_notice`, `13_platform_admin`. The email call is replaced by a function in the test, not by a stub address.
 - Two existing tests gained one entry each: `05_replica_control_test` (role `access_admin` may use dblink) and `06_cdm_shape_test` (job `aiba-access`). Both lists stay exact. Raja asked on 2026-12-28 to go ahead on recommendations; shown line by line in the pull request.
+- PR-C: no existing test changed. The company question is its own page in front of the consent page (`CompanyCheck.tsx`, used by `app/(app)/consent.tsx`) and the access code its own screen (`features/invitation/`), so `ConsentScreen.tsx` and `NoBusinessScreen.tsx` stay as they were. Also new or changed: `app/(app)/authenticator.tsx`, `connection/api.ts` (its call helper is shared), `lib/scrub.ts` (hides 8-digit codes and authenticator addresses), `TodayPlatform.test.tsx`, `scrubAccess.test.ts`, `e2e/helpers/{platform,connection}.ts`. `e2e/claim.spec.ts` is part of `platform.spec.ts`: one test walks the whole path.
+- PR-C adds migration `20261228000902_invite_new_people.sql` (AC-12): an email that belongs to any business, not only an owner of a real one, cannot be invited. The app shows one business per person, so such a person would never see the code page.
+- PR-C: the admin page offers electronics only (R1), and the menu asks who is an admin only when it is opened.
 
 ## Session log
 #### planner, architect, designer, tester (main session) · intent, spec, plan drafted · 2026-12-27
@@ -70,3 +73,8 @@ Every AC maps to a test in the spec and is green; one green regression run on de
 - Before Raja runs the Tally script in production: compare the companies it takes over with the linked ones that have a consent; one that is in neither place must be closed by hand.
 - Open: a company check lasts 15 days on the Tally side. An owner who consents later needs a new check; the admin page must say so (`tally_problem` = `check_needed:not_verified`).
 - Next: steps 7 and 8, the screens.
+#### tester, builder (main session), reviewer (separate agent) · steps 7 and 8 · 2026-12-28
+- Built the admin page, authenticator page, access code screen and company question. The browser test uses a real authenticator code and a real invitation; the Tally search and the live check are answered for it, because no Tally list exists outside production.
+- Review: 4 important findings, all fixed: a removed owner who is invited again saw "no access"; a member of the sample business could be invited but never enter the code; TalkBack was not taken to a new title; this file lacked the deviations. The smaller findings are fixed too.
+- Until a lawyer has reviewed the consent wording, an invited owner of a real business can claim and confirm the company but not agree (04b rule).
+- Next: step 9.
