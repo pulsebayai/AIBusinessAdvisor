@@ -202,3 +202,9 @@ Every AC maps to a test in spec §Test strategy, with company M in place of the 
 - Full regression on dev: run 51746236261, green, on `76af035`.
 - Still needed before a real company sees a figure: the accountant's certification, and opening bill details from Tally (spec §Risks). If Nexa's Tally sync is over 48 h old, its figures are hidden and the job waits.
 - Locks go to 05 (health score). 04b has no plan yet.
+#### orchestrator · accountant's certification (CA-1) · 2026-12-28
+- Raja reported the accountant's sign-off of 28 Dec: "Keep as it is" for all 12 questions, every rule approved. The rule files on main equal the reviewed ones. Open: the signed copy, before a real company joins.
+- Produced: tests first (`12_certification_test`, `certification.test.ts`; seen failing because no certified row or migration existed), then migration `20261228000100_r1_certification` and its rollback. Tests and code were written in one context, in separate commits.
+- Existing tests edited, for Raja to approve: 7 pgTAP files include `fixtures/provisional_only.psql` as their first line, which removes the certified rows inside their own rolled-back transaction. No assertion changed. Without it 22 checks fail, because they test what a provisional rule may show.
+- Schema lock: held by 09 from PR #74. This migration only adds rows to the four certification tables; it needs Raja's exception.
+- Next: Raja's approval and merge, dev deploy, then a docs PR for the roadmap.

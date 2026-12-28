@@ -24,6 +24,7 @@
 -- Step 5 (M3 seed) assertions come last: one current version for each of the 35 codes, all provisional OWNER-1.
 -- Ids: business be70…NNN, link de70…NNN, company 5ce7…NNN (not a stub company: nothing is pulled), NNN = case.
 begin;
+\ir fixtures/provisional_only.psql
 select plan(65);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$

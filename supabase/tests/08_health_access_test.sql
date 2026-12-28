@@ -18,6 +18,7 @@
 -- Hosted dev (`app.test_target = 'hosted'`): structure, privileges, API-role denials and the seeded ranges run there;
 -- every case that writes rows skips with the reason.
 begin;
+\ir fixtures/provisional_only.psql
 select plan(82);
 
 create function pg_temp.hosted() returns boolean language sql stable as $$

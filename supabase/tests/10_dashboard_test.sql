@@ -9,6 +9,7 @@
 -- Users (fixture): owner a…01, accountant a…02, sales_staff a…03, no member a…04.
 -- Hosted dev (`app.test_target = 'hosted'`): the function's shape and the API-role denials run; the rest writes rows and skips.
 begin;
+\ir fixtures/provisional_only.psql
 select plan(24);
 
 create function pg_temp.q(p_sql text) returns text language plpgsql as $$

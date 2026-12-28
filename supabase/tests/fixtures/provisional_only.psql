@@ -1,0 +1,8 @@
+-- The state before the accountant's certification (migration r1_certification), for files that test what a provisional rule
+-- may and may not show. Included right after `begin;`: the rows are removed inside the file's own transaction, which is
+-- rolled back (on hosted dev too, where these files write nothing else). Only CA-1's version 1 rows go, so a later version
+-- that is certified without a provisional row shows up in these files. The certified state itself is tested in 12_certification_test.sql.
+delete from metrics.metric_certification where level = 'certified' and approved_by_ref = 'CA-1' and version = 1;
+delete from metrics.health_certification where level = 'certified' and approved_by_ref = 'CA-1' and version = 1;
+delete from metrics.action_certification where level = 'certified' and approved_by_ref = 'CA-1' and version = 1;
+delete from metrics.insight_certification where level = 'certified' and approved_by_ref = 'CA-1' and version = 1;
