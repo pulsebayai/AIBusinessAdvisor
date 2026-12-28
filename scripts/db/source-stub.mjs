@@ -139,6 +139,8 @@ alter role ${STUB_ADMIN} login createrole createdb password ${sqlLiteral(STUB_PA
     redact,
     input: `drop database if exists ${STUB_DB} with (force);
 drop role if exists ${READER};
+drop role if exists aiba_tally_reader_prod;  -- 09: only left behind when 13_access_admin_test was interrupted
+drop role if exists aiba_company_access;
 create database ${STUB_DB};
 `,
   });
