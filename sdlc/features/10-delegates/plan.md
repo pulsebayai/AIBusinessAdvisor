@@ -15,7 +15,7 @@ The two above. The new role is alone in the first, because a new enum value cann
 - [x] 2. Migrations and rollback until step 1 passes; rolled back and applied again: same schema.
 - [x] 3. People page and what a delegate sees (AC-12, 14).
 - [x] 4a. Review and its fixes.
-- [ ] 4b. Raja's yes to the change of an existing test. Then a docs pull request with the roadmap row and both locks (now with 09), then merge this one to dev.
+- [x] 4b. Raja's yes to the change of an existing test (decision card, 2026-12-28). Merge to dev; the roadmap row and both locks (now with 09) follow in a docs pull request, as for 02.
 - [ ] 5. Raja's sign-off on the four decisions; then the consent wording for the lawyer.
 - [ ] 6. Full regression on dev; TalkBack check on a phone.
 
@@ -36,8 +36,8 @@ The two above. The new role is alone in the first, because a new enum value cann
 ## Deviations from plan
 - The migration was written before its tests, not after. The tests were not seen failing first.
 - One pull request instead of two: the pull request before it was still in its checks, so both parts were ready together.
-- Built before the roadmap row and the locks were moved to 10, because `roadmap.md` is not changed on a feature branch. Nothing merges before that. No other open feature had these files; certification (PR #76) has an earlier migration number.
-- One existing test must change: `13_access_admin_test` lists exactly which of `access_admin`'s functions a signed-in person can run, and gains the four new ones. Asked Raja on 2026-12-28.
+- Built before the roadmap row and the locks were moved to 10, because `roadmap.md` is not changed on a feature branch. No other open feature had these files; certification (PR #76) has an earlier migration number.
+- One existing test must change: `13_access_admin_test` lists exactly which of `access_admin`'s functions a signed-in person can run, and gains the four new ones. Raja allowed it on 2026-12-28 ("Yes, add the four names").
 
 ## Session log
 #### architect, tester, builder (main session) · steps 1 to 3 · 2026-12-28
