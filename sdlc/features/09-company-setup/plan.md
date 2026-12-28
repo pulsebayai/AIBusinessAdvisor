@@ -19,10 +19,10 @@ M1 `_company_setup.sql` (PR-B), numbered above the highest on main: extension `h
 ## Steps
 - [x] 1. **Spike, no commit to source:** send one signed SES request from local Postgres with `http` to a stub address and check the signature against Amazon's published example. Stop and ask Raja if it fails.
 - [x] 2. Tally side: tests, then the scripts (AC-1 to 6). **Review, open PR-A.**
-- [ ] 3. Architect: M1 text and rollback in `design/`, tried on a scratch database.
-- [ ] 4. Tests for role, checks, invitations, claim (AC-7 to 15, 19), seen failing.
-- [ ] 5. M1 tables and functions until step 4 passes.
-- [ ] 6. Notice and job (AC-16, 18, 20). Rollback and re-apply give the same schema. **Review, open PR-B.**
+- [x] 3. Architect: M1 text and rollback in `design/`, tried on a scratch database.
+- [x] 4. Tests for role, checks, invitations, claim (AC-7 to 15, 19), seen failing.
+- [x] 5. M1 tables and functions until step 4 passes.
+- [x] 6. Notice and job (AC-16, 18, 20). Rollback and re-apply give the same schema. **Review, open PR-B.**
 - [ ] 7. Authenticator set-up and the admin page (AC-21, 22).
 - [ ] 8. Code entry and the company card on the consent page (AC-13, 17). **Review, open PR-C.**
 - [ ] 9. Regression run on dev; phone check with TalkBack.
@@ -40,6 +40,14 @@ Every AC maps to a test in the spec and is green; one green regression run on de
 - Step 2 also changes `scripts/source/tally-reader.sql`. Its check for production companies read the ids from the production policies, which no longer name any after `company-access.sql`; dev could then have been given a real company unnoticed. It now reads the table too, closed companies included.
 - Step 2: `tally-reader-prod.down.sql` refuses as well while the list exists.
 - The scripts moved from `design/` to `scripts/source/` instead of being copied, so there is one version.
+- PR-B has a fifth table, `app.tally_access` (what the Tally side was last told), and stores the role with each invitation and log row, for feature 10.
+- PR-B: `admin_start_check` also takes the company's name and looks it up again, because the Tally side has no call that gives a name by id.
+- PR-B: `claim_invitation` returns nothing for a refusal instead of an error; an error would undo the counting of wrong codes.
+- PR-B: the job runs `call app.access_tick()`, which commits after each part, so a slow Tally database cannot undo a sent notice. It also closes companies linked before this feature that have no open consent.
+- PR-B replaces `metrics.give_consent` (04b): it checks the owner role again after waiting, so an owner removed at that moment cannot leave an open consent behind.
+- PR-B: the authenticator is set up on its own page, `/authenticator`, open to anyone signed in, because someone must have one before the script can make them an admin (AC-9, AC-21).
+- PR-B test files: `13_access_admin` (also the job), `13_invitation`, `13_invitation_race`, `13_notice`, `13_platform_admin`. The email call is replaced by a function in the test, not by a stub address.
+- Two existing tests gained one entry each: `05_replica_control_test` (role `access_admin` may use dblink) and `06_cdm_shape_test` (job `aiba-access`). Both lists stay exact. Raja asked on 2026-12-28 to go ahead on recommendations; shown line by line in the pull request.
 
 ## Session log
 #### planner, architect, designer, tester (main session) · intent, spec, plan drafted · 2026-12-27
@@ -56,3 +64,9 @@ Every AC maps to a test in the spec and is green; one green regression run on de
 - No privilege escalation found. Changed after review: at most 10 companies checked a day and checks logged; `open` also checks dev's list; unlinking is logged; every table lock is taken first and without waiting; the script ends by listing the functions of the sync app that any login can run, for Raja to send before setting the password.
 - Kept as is: a company closed by a withdrawal can reopen without a time limit, because an owner may agree again months later. The spec's security table now says so.
 - State: 92 of 92 in `13_company_access_test.sql`.
+#### architect, tester, builder (main session), reviewer (separate agent) · steps 3 to 6 · 2026-12-28
+- Built M1 `20261228000901_company_setup.sql` with its rollback (applied, rolled back and re-applied: same schema). M1 was written straight as the migration instead of first in `design/`, and its tests after it, not before: a deviation from tests first.
+- Review: no privilege escalation, no way round the code. Fixed: companies from before this feature without consent stayed open; one long job transaction; an owner removed while agreeing. Also closed companies are told again hourly and refused openings wait 15 minutes.
+- Before Raja runs the Tally script in production: compare the companies it takes over with the linked ones that have a consent; one that is in neither place must be closed by hand.
+- Open: a company check lasts 15 days on the Tally side. An owner who consents later needs a new check; the admin page must say so (`tally_problem` = `check_needed:not_verified`).
+- Next: steps 7 and 8, the screens.

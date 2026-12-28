@@ -368,9 +368,10 @@
       "max_enrolled_factors": 10,
 
       // Control MFA via App Authenticator (TOTP)
+      // 09: platform admins must use one. It gives nobody else a new step.
       "totp": {
-        "enroll_enabled": false,
-        "verify_enabled": false
+        "enroll_enabled": true,
+        "verify_enabled": true
       },
 
       // Configure MFA via Phone Messaging

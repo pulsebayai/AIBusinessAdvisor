@@ -56,3 +56,15 @@ describe('admin scripts in 09_admin_scripts_test.sql', () => {
     expect(read('scripts', 'admin', 'setup-business.sql')).not.toMatch(/into\s+app\.source_consent/i);
   });
 });
+
+describe('platform-admin.sql in 13_platform_admin_test.sql (09 AC-9)', () => {
+  const script = read('scripts', 'admin', 'platform-admin.sql');
+  const body = script.slice(script.indexOf('do $$')).trim();
+  const blocks = [...read('supabase', 'tests', '13_platform_admin_test.sql').matchAll(/\$script\$\n(.*?)\n\$script\$/gs)].map((m) => m[1]);
+
+  it('is tested exactly as it is, with its placeholders filled in', () => {
+    const escaped = body.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'__[A-Z_]+__'/g, "'[^'\\n]+'");
+    expect(blocks).toHaveLength(4);
+    for (const block of blocks) expect(block).toMatch(new RegExp(`^${escaped}$`));
+  });
+});
