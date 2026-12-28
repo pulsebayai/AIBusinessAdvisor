@@ -1,5 +1,5 @@
 # Intent: Owners and delegates add people (10)
-Author: Claude (planner role) for Raja · Status: draft · Date: 2026-12-28
+Author: Claude (planner role) for Raja · Status: draft (being built on dev on recommendations; not signed off by Raja) · Date: 2026-12-28
 Roadmap item: 10-delegates (new) · Release: R1 · Moves product metric: Habit
 Decided by Raja on 2026-12-28: the owner and a delegate such as the CFO both add people, see everything and act; only the owner consents; the owner is told of every person a delegate adds and can remove them; only the owner removes a delegate; a delegate never removes or replaces the owner.
 
