@@ -25,7 +25,7 @@ M1 `_company_setup.sql` (PR-B), numbered above the highest on main: extension `h
 - [x] 6. Notice and job (AC-16, 18, 20). Rollback and re-apply give the same schema. **Review, open PR-B.**
 - [x] 7. Authenticator set-up and the admin page (AC-21, 22).
 - [x] 8. Code entry and the company card on the consent page (AC-13, 17). **Review, open PR-C.**
-- [ ] 9. Regression run on dev; phone check with TalkBack.
+- [ ] 9. Regression run on dev (run 52290557203, 2026-12-28: database, browser and speed checks passed; the hosted settings check failed on a rejected Supabase access token, to be run again); phone check with TalkBack; one real notice email through Amazon.
 - [ ] 10. After release: Raja's one-time steps, then the trial with a test Tally company.
 
 ## Risks
