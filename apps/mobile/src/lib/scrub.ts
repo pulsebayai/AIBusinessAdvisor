@@ -3,7 +3,7 @@
  * breadcrumb is dropped (`null`).
  * - Patterns replaced with "[redacted]" in messages, exception values, breadcrumb messages and every
  *   string at any depth under request, extra, contexts, tags and breadcrumbs[].data: email addresses,
- *   JWT-shaped strings, sb_publishable_/sb_secret_ keys, any 6-digit number.
+ *   JWT-shaped strings, sb_publishable_/sb_secret_ keys, any 6-digit or 8-digit number, otpauth:// addresses.
  * - Values of sensitive keys (email, otp, code, token, apikey, authorization, password, cookie,
  *   session, …) are replaced whole, at any depth in the same places.
  * - URL query strings are removed (request.url, breadcrumb data.url/to/from), except the
@@ -26,6 +26,9 @@ const PATTERNS: RegExp[] = [
   /sb_(?:publishable|secret)_[A-Za-z0-9_-]+/g,
   /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
   /\b\d{6}\b/g,
+  // 09: an owner's access code, and the address that holds an authenticator key.
+  /\b\d{8}\b/g,
+  /otpauth:\/\/\S+/gi,
 ];
 const CANARY = /^[a-f0-9]{16}$/;
 const MAX_DEPTH = 20;

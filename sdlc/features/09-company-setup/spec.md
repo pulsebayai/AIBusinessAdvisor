@@ -32,7 +32,7 @@ Intent: ./intent.md · Status: approved (Raja, 2026-12-28, decision card: "Appro
 
 **Invitation**
 - **AC-11** An invitation needs a passed check by the same admin in the last 30 minutes, for that company, used once.
-- **AC-12** It is refused for an admin's own email, any admin's email, an email that already owns a real business, and a company that is linked or has an open invitation.
+- **AC-12** It is refused for an admin's own email, any admin's email, an email that already belongs to any business in the app, the sample included, and a company that is linked or has an open invitation.
 - **AC-13** It can be claimed only by a user whose confirmed email matches, with the right code, before it expires, after the notice was sent. Five wrong codes end it. Every refusal gives the same message.
 - **AC-14** Two simultaneous claims create one business. A failed claim creates nothing.
 - **AC-15** The code is stored only as a hash and appears in no log. An unclaimed invitation's email is deleted 30 days after it ends.
