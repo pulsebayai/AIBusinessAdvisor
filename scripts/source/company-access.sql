@@ -1,9 +1,9 @@
--- 09 DRAFT (design, not a deployed script): the production reader's company list as a table, on the SOURCE (Tally sync
+-- 09 (AC-1 to AC-6): the production reader's company list as a table, on the SOURCE (Tally sync
 -- DB). Run once by Raja in the Supabase SQL editor, after tally-reader-prod.sql. It takes over the companies on that
 -- reader's current list, so no id is typed. One transaction: everything changes or nothing does.
 -- Afterwards set the new login's password in a separate query that you do not save:
 --   alter role aiba_company_access password '<long random>';
--- From then on tally-reader-prod.sql must not be run again: it would put a fixed list back (the build makes it refuse).
+-- From then on tally-reader-prod.sql refuses to run, and tally-reader.sql refuses any company on this list.
 begin;
 set local lock_timeout = '5s';
 lock table public.tally_companies in share row exclusive mode;

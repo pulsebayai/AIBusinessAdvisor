@@ -7,6 +7,7 @@
 -- One exception (AC-22): the made-up sample company, which dev and production may both read. Name its id a second time
 -- in __SAMPLE_COMPANY_ID__; it must be on dev's list already, so a real company cannot be named there. Leave that
 -- placeholder as it is when production has no sample company.
+-- 09 (AC-6): refuses once company-access.sql has run, because it would put a fixed list back in place of the table.
 begin;
 set local lock_timeout = '5s';
 -- one reader script at a time: the other one waits here, then sees this one's list
@@ -18,6 +19,9 @@ declare ids uuid[] := '{__COMPANY_IDS__}'::uuid[];
         dev_ids uuid[];
         lst text;
 begin
+  if to_regnamespace('aiba_access') is not null then
+    raise exception 'tally-reader-prod: company-access.sql holds the list now; run company-access.down.sql first' using errcode = '55000';
+  end if;
   if cardinality(ids) is null or cardinality(ids) = 0 then raise exception 'company_ids is empty'; end if;
   -- dev's list = every uuid named in dev's reader policies on tally_companies
   select array_agg(m[1]::uuid) into dev_ids
