@@ -18,7 +18,7 @@ To check that our figures match Tally, and to show you figures, a health score a
 We never change anything in Tally, and we never contact your customers.
 
 **Where it is kept, and who can see it**
-In a database in Mumbai, India. You see it, and so does anyone you add to your business. Our own staff can open it, only to run and repair the service. For the same work we use Claude, an AI tool made by Anthropic. It can also open your data, and what it reads is sent to Anthropic and may be handled outside India.
+In a database in Mumbai, India. You see it, and so do people you add to your business, and people added by someone you have given that right. Our own staff can open it, only to run and repair the service. For the same work we use Claude, an AI tool made by Anthropic. It can also open your data, and what it reads is sent to Anthropic and may be handled outside India.
 
 **How long**
 Until you withdraw. You can withdraw at any time in ☰ → Data connection. All figures disappear from the app at once. We then delete our copy, usually within 10 minutes and always within a day. Backups are kept for 7 days and then deleted.
