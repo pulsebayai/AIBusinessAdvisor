@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
@@ -20,7 +20,7 @@ import { weekdayText } from '../actions/actionText';
 import { useActions } from '../actions/useActions';
 import { HealthSection } from '../health/HealthSection';
 import { useHealth } from '../health/useHealth';
-import { InvitationScreen } from '../invitation/InvitationScreen';
+import { InvitationScreen, loadInvitation } from '../invitation/InvitationScreen';
 import { isAdmin } from '../platform/api';
 import { freshnessLine, sectorLabel } from './labels';
 import { useTodayHeader } from './useTodayHeader';
@@ -49,7 +49,22 @@ export function TodayScreen() {
   // 06b: the action cards are asked for exactly when the health section is, after it.
   const cards = useActions(asksHealth && ready ? ready.businessId : null, lastSuccessAt);
 
-  if (state === 'none') return <InvitationScreen onBusiness={retry} />;
+  // 09: someone who lost a business may have been invited to another one.
+  const [invited, setInvited] = useState(false);
+  const denied = state === 'denied';
+  useEffect(() => {
+    if (!denied) return;
+    let alive = true;
+    void loadInvitation().then(
+      (now) => alive && setInvited(now === 'ready' || now === 'waiting'),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [denied]);
+
+  if (state === 'none' || (denied && invited)) return <InvitationScreen onBusiness={retry} />;
 
   const doSignOut = () => {
     setSigningOut(true);

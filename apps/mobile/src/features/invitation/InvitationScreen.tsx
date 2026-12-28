@@ -3,21 +3,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
+import { lastBusiness } from '../../lib/lastBusiness';
 import { useSession } from '../../lib/session';
 import { BrandMark, Button, EmptyState, InlineAlert, ScreenContainer, Text, TextField } from '../../ui';
 import { call, RpcError } from '../connection/api';
 import { isAdmin } from '../platform/api';
-import { StepTitle } from '../platform/StepTitle';
+import { focusTitle, StepTitle } from '../platform/StepTitle';
 import { NoBusinessScreen } from '../today/NoBusinessScreen';
 
 const c = copy.invitation;
 const CODE_LENGTH = 8;
+const LOOK_AGAIN_MS = 30_000;
 
 /** The server's answer for this person's own email; it names no company. */
 type Invitation = 'none' | 'waiting' | 'ready' | 'ended';
 type State = Invitation | 'loading' | 'error';
 
-async function loadInvitation(): Promise<Invitation> {
+export async function loadInvitation(): Promise<Invitation> {
   const answer = await call('my_invitation');
   // Anything but a word is "nothing waiting": the server answers with one of four.
   return answer === 'waiting' || answer === 'ready' || answer === 'ended' ? answer : 'none';
@@ -45,7 +47,13 @@ export function InvitationScreen({ onBusiness }: { onBusiness: () => void }) {
     };
   }, [load]);
   // The page changes under the reader here, so a screen reader is taken to the new title.
-  useEffect(() => titleRef.current?.focus(), [state]);
+  useEffect(() => focusTitle(titleRef), [state]);
+  // The notice is sent by a job every minute; the owner need not press anything.
+  useEffect(() => {
+    if (state !== 'waiting') return;
+    const timer = setInterval(() => void loadInvitation().then((now) => alive.current && setState(now), () => undefined), LOOK_AGAIN_MS);
+    return () => clearInterval(timer);
+  }, [state]);
 
   if (state === 'none' && !admin) return <NoBusinessScreen />;
   const out = { label: copy.buttons.signOut, onPress: () => void signOut() };
@@ -77,7 +85,7 @@ export function InvitationScreen({ onBusiness }: { onBusiness: () => void }) {
         <>
           <StepTitle focus>{c.title}</StepTitle>
           <Text>{c.body(session?.user.email ?? '')}</Text>
-          <CodeForm onRefused={setState} onBusiness={onBusiness} />
+          <CodeForm userId={session?.user.id} onRefused={setState} onBusiness={onBusiness} />
           <Button variant="ghost" {...out} />
         </>
       ) : null}
@@ -85,7 +93,9 @@ export function InvitationScreen({ onBusiness }: { onBusiness: () => void }) {
   );
 }
 
-function CodeForm({ onRefused, onBusiness }: { onRefused: (now: Invitation) => void; onBusiness: () => void }) {
+type CodeFormProps = { userId: string | undefined; onRefused: (now: Invitation) => void; onBusiness: () => void };
+
+function CodeForm({ userId, onRefused, onBusiness }: CodeFormProps) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -97,7 +107,10 @@ function CodeForm({ onRefused, onBusiness }: { onRefused: (now: Invitation) => v
     setBusy(true);
     setProblem(null);
     try {
-      if (await call('claim_invitation', { p_code: code })) {
+      const businessId = await call('claim_invitation', { p_code: code });
+      if (typeof businessId === 'string') {
+        // The one Today expects from now on: a business lost earlier would read as "no access".
+        if (userId) await lastBusiness.set(userId, businessId).catch(() => undefined);
         router.replace('/consent');
         return;
       }

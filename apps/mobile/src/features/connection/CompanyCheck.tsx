@@ -4,6 +4,7 @@ import { StyleSheet, type TextInstance } from 'react-native';
 import { copy } from '../../copy';
 import { useBackToToday } from '../../navigation/useBackToToday';
 import { Button, Card, InlineAlert, PageHeader, ScreenContainer, Text, space } from '../../ui';
+import { focusTitle } from '../platform/StepTitle';
 import { call, loadBusiness } from './api';
 import { ConsentScreen } from './ConsentScreen';
 
@@ -23,7 +24,8 @@ async function load(): Promise<State> {
     if (!linked || !canManage || consentState === 'given') return { name: 'consent' };
     const answer = (await call('consent_company', { p_business_id: business.id })) as { tally_name: string; rejected: boolean } | null;
     if (!answer) return { name: 'consent' };
-    return { name: answer.rejected ? 'rejected' : 'ask', businessId: business.id, businessName: business.name, tallyName: answer.tally_name };
+    // An owner who agreed after all and withdrew later is asked again.
+    return { name: answer.rejected && consentState === 'not_given' ? 'rejected' : 'ask', businessId: business.id, businessName: business.name, tallyName: answer.tally_name };
   } catch {
     return { name: 'error' };
   }
@@ -53,7 +55,7 @@ export function CompanyCheck() {
   // The page changes under the reader here, so a screen reader is taken to the new title.
   const rejected = state.name === 'rejected';
   useEffect(() => {
-    if (rejected) titleRef.current?.focus();
+    if (rejected) focusTitle(titleRef);
   }, [rejected]);
 
   if (state.name === 'consent') return <ConsentScreen />;

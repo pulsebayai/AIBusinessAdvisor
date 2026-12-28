@@ -12,7 +12,8 @@ import { StepTitle } from './StepTitle';
 const c = copy.platform;
 /** How often the page looks for the owner's "sync now". */
 const LOOK_EVERY_MS = 4000;
-const SECTORS = ['electronics', 'liquor', 'edible_oil'];
+/** R1 serves electronics only (product.md). */
+const SECTOR = 'electronics';
 const EMAIL = /^[^\s@<>"(),;:\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 type Step =
@@ -35,6 +36,7 @@ export function InviteFlow({ guard, onChanged }: InviteFlowProps) {
         <Check
           company={step.company}
           checkId={step.checkId}
+          guard={guard}
           onPassed={() => {
             setStep({ ...step, name: step.company.state === 'linked' ? 'recheckDone' : 'details' });
             onChanged();
@@ -158,14 +160,14 @@ function Search({ guard, onStarted }: { guard: Guard; onStarted: (company: Compa
   );
 }
 
-type CheckProps = { company: Company; checkId: string; onPassed: () => void; onRestart: () => void };
+type CheckProps = { company: Company; checkId: string; guard: Guard; onPassed: () => void; onRestart: () => void };
 
-function Check({ company, checkId, onPassed, onRestart }: CheckProps) {
+function Check({ company, checkId, guard, onPassed, onRestart }: CheckProps) {
   const [stopped, setStopped] = useState<string | null>(null);
   const [trouble, setTrouble] = useState(false);
-  const passed = useRef(onPassed);
+  const latest = useRef({ onPassed, onRestart });
   useEffect(() => {
-    passed.current = onPassed;
+    latest.current = { onPassed, onRestart };
   });
 
   // One look at a time; the next is planned only when an answer has come.
@@ -176,18 +178,19 @@ function Check({ company, checkId, onPassed, onRestart }: CheckProps) {
       let answer = 'waiting';
       let failed = false;
       try {
-        answer = await readCheck(checkId);
+        answer = await guard(() => readCheck(checkId));
       } catch (e) {
-        const code = codeOf(e);
         // The rest may pass by itself: no connection, or the Tally list does not answer.
-        if (code === 'AIB81' || code === 'AIB82' || code === 'AIB88') answer = code;
+        if (e instanceof Cancelled) answer = 'cancelled';
+        else if (codeOf(e) === 'AIB88') answer = 'limit';
         else failed = true;
       }
       if (!alive) return;
       setTrouble(failed);
-      if (answer === 'passed') passed.current();
+      if (answer === 'passed') latest.current.onPassed();
+      else if (answer === 'cancelled') latest.current.onRestart();
       else if (answer === 'expired') setStopped(c.expired);
-      else if (answer !== 'waiting') setStopped(c.problems[answer] ?? c.expired);
+      else if (answer === 'limit') setStopped(c.problems.AIB88);
       else timer = setTimeout(() => void look(), LOOK_EVERY_MS);
     };
     timer = setTimeout(() => void look(), LOOK_EVERY_MS);
@@ -195,7 +198,7 @@ function Check({ company, checkId, onPassed, onRestart }: CheckProps) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [checkId]);
+  }, [checkId, guard]);
 
   return (
     <>
@@ -228,7 +231,6 @@ function OwnerDetails({ company, checkId, guard, onCode, onFailed, onRestart }: 
   const existing = company.state === 'no_owner';
   const [email, setEmail] = useState('');
   const [name, setName] = useState(existing ? '' : company.name.slice(0, 120));
-  const [sector, setSector] = useState(existing ? '' : 'electronics');
   const [type, setType] = useState('');
   const [state, setState] = useState('');
   const [checked, setChecked] = useState(false);
@@ -249,7 +251,7 @@ function OwnerDetails({ company, checkId, guard, onCode, onFailed, onRestart }: 
     setBusy(true);
     setProblem(null);
     try {
-      onCode(cleanEmail, await guard(() => invite(checkId, { email: cleanEmail, name: name.trim(), sector, type, state })));
+      onCode(cleanEmail, await guard(() => invite(checkId, { email: cleanEmail, name: name.trim(), sector: SECTOR, type, state })));
     } catch (e) {
       setProblem(problemText(e));
       setBusy(false);
@@ -278,7 +280,7 @@ function OwnerDetails({ company, checkId, guard, onCode, onFailed, onRestart }: 
       {existing ? null : (
         <>
           <TextField label={c.nameLabel} value={name} onChangeText={setName} error={checked ? errors.name : undefined} autoCorrect={false} />
-          <Choice label={c.sectorLabel} options={SECTORS.map((s) => [s, sectorLabel(s) ?? s])} value={sector} onChange={setSector} />
+          <Text>{c.sector(sectorLabel(SECTOR) ?? SECTOR)}</Text>
           <Choice label={c.typeLabel} options={BUSINESS_TYPES.map((t) => [t, c.types[t]])} value={type} onChange={setType} />
           {checked && errors.type ? <InlineAlert variant="error" message={errors.type} /> : null}
           <TextField
