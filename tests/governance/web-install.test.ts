@@ -64,6 +64,16 @@ describe('A20: installable web app', () => {
     });
   });
 
+  // Expo's host sends X-Frame-Options: DENY as `frame-ancestors 'none'` (seen live on dev, 2027-01-01).
+  test('08 W4: the dev deploy accepts either header that refuses embedding, and nothing weaker', () => {
+    const deploy = readFileSync(path.join(mobile, '..', '..', '.github', 'workflows', 'deploy-dev.yml'), 'utf8');
+    const pattern = /grep -qiE "(\^x-frame-options[^"]+)"/.exec(deploy)?.[1];
+    expect(pattern).toBeDefined();
+    const refuses = new RegExp(pattern!, 'im');
+    for (const h of ['X-Frame-Options: DENY', "content-security-policy: frame-ancestors 'none'", "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'"]) expect(h).toMatch(refuses);
+    for (const h of ['x-frame-options: SAMEORIGIN', "content-security-policy: frame-ancestors 'self'", "content-security-policy: default-src 'none'", 'content-type: text/html']) expect(h).not.toMatch(refuses);
+  });
+
   test('nothing is kept for offline use: no service worker and no Cache Storage', () => {
     const sources = ['public', 'src', 'app'].flatMap((d) => [...files(path.join(mobile, d))]).concat(path.join(mobile, 'index.ts'));
     const hits = sources
