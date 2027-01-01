@@ -267,7 +267,8 @@ jobs:
             done
             if [ "$ok" != "true" ]; then echo "::error::The dev web address does not serve this build at $path."; exit 1; fi
             echo "web: $path serves this build"
-            if ! curl -fsS --max-time 20 -o /dev/null -D - "https://aibusinessadvisor--dev.expo.app$path" | grep -qiE '^x-frame-options: *deny'; then
+            # Expo's host sends X-Frame-Options: DENY as the equivalent frame-ancestors 'none'; either one counts.
+            if ! curl -fsS --max-time 20 -o /dev/null -D - "https://aibusinessadvisor--dev.expo.app$path" | grep -qiE "^x-frame-options: *deny|^content-security-policy:.*frame-ancestors 'none'"; then
               echo "::error::The dev web address can be embedded in another site at $path."; exit 1
             fi
           done
