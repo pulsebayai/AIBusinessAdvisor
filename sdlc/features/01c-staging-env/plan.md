@@ -118,3 +118,7 @@ None.
 #### orchestrator · production setup with the sample company · 2026-12-27
 - Done: the GitHub release, its approvals and the hosted project worked on the first real use (run 52052215765, 32 migrations). Nexa's 35 figures equal dev's; prod smoke 13 of 13 (run 52104589728). Record: `sdlc/releases/2026-12-27-production-setup/`.
 - Open: a required reviewer on the `prod` environment (the smoke run asked for none), sign-in email in production, staging (step 7).
+
+#### orchestrator · PR 73 merged · 2027-01-01
+- Done: app releases and W4 on dev (deploy run 53083764498): migrations, drift, update and the new Android build started. The `web` job published, then failed its own header check: Expo's host sends the no-embedding header in its policy form. Both checks now accept either form.
+- Open: staging project (step 7), and dev's rejected Supabase access token (nightly red since 28 December).

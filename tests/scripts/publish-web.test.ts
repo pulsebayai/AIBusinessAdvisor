@@ -36,7 +36,9 @@ beforeEach(() => {
   writeFileSync(
     path.join(tmp, 'site.cjs'),
     `globalThis.fetch = async (url) => { console.log('GET ' + url);
-      return new Response(process.env.SITE_BODY, { headers: process.env.SITE_FRAME ? { 'x-frame-options': process.env.SITE_FRAME } : {} }); };
+      return new Response(process.env.SITE_BODY, { headers: {
+        ...(process.env.SITE_FRAME ? { 'x-frame-options': process.env.SITE_FRAME } : {}),
+        ...(process.env.SITE_CSP ? { 'content-security-policy': process.env.SITE_CSP } : {}) } }); };
      require('node:timers/promises').setTimeout = async () => {}; require('node:module').syncBuiltinESMExports();`,
   );
   build(STAGING);
@@ -112,10 +114,17 @@ test.each([
   ['the deploy fails', { EAS_EXIT: '1' }, 'failed; stopped'],
   ['the address serves another build', { SITE_BODY: 'old' }, 'does not serve this build'],
   ['the address can be embedded', { SITE_FRAME: '' }, 'can be embedded in another site'],
+  ['its policy lets some sites embed it', { SITE_FRAME: '', SITE_CSP: "frame-ancestors 'self'" }, 'can be embedded in another site'],
+  ['its policy says nothing about embedding', { SITE_FRAME: '', SITE_CSP: "default-src 'none'" }, 'can be embedded in another site'],
 ])('fails when %s', (_label, env, message) => {
   const r = publish(args('staging', STAGING), env);
   expect(r.status).toBe(1);
   expect(r.out).toContain(message);
+});
+
+// Expo's host sends X-Frame-Options: DENY as the equivalent policy (seen live on dev, 2027-01-01).
+test.each(["frame-ancestors 'none'", "default-src 'self'; frame-ancestors 'none'; base-uri 'self'"])('a page that refuses embedding by policy passes: %s', (csp) => {
+  expect(publish(args('staging', STAGING), { SITE_FRAME: '', SITE_CSP: csp }).status).toBe(0);
 });
 
 test('only the manual release workflow calls it (01c AC-20)', () => {

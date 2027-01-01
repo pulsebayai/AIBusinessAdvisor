@@ -41,11 +41,17 @@ function nameFor(manifest, { suffix, shortSuffix }) {
   };
 }
 
+/** Expo's host sends our `X-Frame-Options: DENY` as the equivalent `frame-ancestors 'none'`, so either one counts. */
+function refusesEmbedding(headers) {
+  if (headers.get('x-frame-options')?.toUpperCase() === 'DENY') return true;
+  return /(^|[;,])\s*frame-ancestors\s+'none'\s*($|[;,])/i.test(headers.get('content-security-policy') ?? '');
+}
+
 /** Why the live page is not acceptable, or null when it serves this build and refuses to be embedded. */
 async function problemAt(url, bundle) {
   const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok || !(await res.text()).includes(bundle)) return 'does not serve this build';
-  if (res.headers.get('x-frame-options')?.toUpperCase() !== 'DENY') return 'can be embedded in another site';
+  if (!refusesEmbedding(res.headers)) return 'can be embedded in another site';
   return null;
 }
 
