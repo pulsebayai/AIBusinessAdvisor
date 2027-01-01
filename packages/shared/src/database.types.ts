@@ -381,6 +381,32 @@ isOneToOne: false
               "acted_amount": number,"acted_at": string,"amount": number,"amount_soon": number,"as_of_date": string,"close_reason": string,"closed_on": string,"confidence": string,"cycle": number,"dismiss_reason": string,"due_on": string,"figure_status": string,"figures": Json,"first_on": string,"hidden_reason": string,"id": string,"kind": string,"method_version": number,"overdue": boolean,"rank": number,"rating": string,"returns_on": string,"rule": string,"source_as_of": string,"state": string,"vital": string
             }[]
                            },
+"admin_access":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_cancel":
+{ Args: { "p_invite_id": string }; Returns: string
+                           },
+"admin_check":
+{ Args: { "p_check_id": string }; Returns: string
+                           },
+"admin_find":
+{ Args: { "p_text": string }; Returns: {
+              "books_from": string,"company_id": string,"last_synced_at": string,"name": string,"state": string,"twin": boolean
+            }[]
+                           },
+"admin_invite":
+{ Args: { "p_check_id": string,"p_email": string,"p_name": string,"p_sector": string,"p_state": string,"p_type": string }; Returns: Json
+                           },
+"admin_remove_owner":
+{ Args: { "p_business_id": string,"p_user_id": string }; Returns: string
+                           },
+"admin_start_check":
+{ Args: { "p_company_id": string,"p_name": string }; Returns: string
+                           },
+"admin_state":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "books_start":
 { Args: { "p_link_id": string }; Returns: string
                            },
@@ -419,10 +445,19 @@ isOneToOne: false
               "code": string,"inputs": Json,"subject_id": string,"subject_kind": string,"value": number
             }[]
                            },
+"cancel_person_invite":
+{ Args: { "p_invite_id": string }; Returns: string
+                           },
+"claim_invitation":
+{ Args: { "p_code": string }; Returns: string
+                           },
 "classic_dashboard":
 { Args: { "p_business_id": string }; Returns: {
               "as_of_date": string,"comparison_basis": string,"comparison_value": number,"item": string,"part": string,"reason": string,"source_as_of": string,"status": string,"value": number
             }[]
+                           },
+"consent_company":
+{ Args: { "p_business_id": string }; Returns: Json
                            },
 "consent_text":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -485,6 +520,9 @@ isOneToOne: false
               "as_of_date": string,"code": string,"figures": Json,"hidden_reason": string,"kind": string,"method_version": number,"provisional": boolean,"rank": number,"source_as_of": string,"state": string
             }[]
                            },
+"invite_person":
+{ Args: { "p_business_id": string,"p_email": string }; Returns: Json
+                           },
 "is_working_day":
 { Args: { "p_day": string,"p_def": Json }; Returns: boolean
                            },
@@ -505,6 +543,12 @@ isOneToOne: false
 { Args: { "p_business_id": string }; Returns: {
               "as_of_date": string,"certification": string,"code": string,"comparison_basis": string,"comparison_value": number,"label": string,"reason": string,"source_as_of": string,"status": string,"unit": string,"value": number,"version": number
             }[]
+                           },
+"my_invitation":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"people":
+{ Args: { "p_business_id": string }; Returns: Json
                            },
 "plan_actions":
 { Args: { "p_link_id": string,"p_run_id": number,"p_today": string }; Returns: undefined
@@ -527,6 +571,12 @@ isOneToOne: false
                            },
 "refresh_link":
 { Args: { "p_link_id": string }; Returns: string
+                           },
+"reject_company":
+{ Args: { "p_business_id": string }; Returns: string
+                           },
+"remove_person":
+{ Args: { "p_business_id": string,"p_user_id": string }; Returns: string
                            },
 "run_actions":
 { Args: Record<PropertyKey, never>; Returns: number

@@ -13,7 +13,7 @@
 //      the real scripts/source/tally-reader.sql for the allow-listed companies, set the reader password,
 //      store both reader scripts verbatim in stub_admin.reader_script, plus (01c, 08_release_scripts_test) the
 //      production reader scripts and the release scripts link-business.sql, mark-staging.sql, setup-production-sample.sql
-//      and project-kind.sql;
+//      and project-kind.sql, and (09, 13_company_access_test) company-access.sql with its rollback;
 //   4. as the URL's user: Vault secrets tally_source_dsn_ci (reader), tally_source_admin_dsn_ci (stub
 //      admin), tally_advisor_dsn_ci (second session on the advisor DB, AC-10); delete by name, then create.
 // DSN host = the server's own address (`inet_server_addr()`): dblink runs inside the container, where
@@ -43,6 +43,8 @@ const FILES = {
 const STORED = {
   'tally-reader-prod.sql': path.join(REPO, 'scripts', 'source', 'tally-reader-prod.sql'),
   'tally-reader-prod.down.sql': path.join(REPO, 'scripts', 'source', 'tally-reader-prod.down.sql'),
+  'company-access.sql': path.join(REPO, 'scripts', 'source', 'company-access.sql'),
+  'company-access.down.sql': path.join(REPO, 'scripts', 'source', 'company-access.down.sql'),
   'link-business.sql': path.join(REPO, 'scripts', 'admin', 'link-business.sql'),
   'mark-staging.sql': path.join(REPO, 'scripts', 'admin', 'mark-staging.sql'),
   'setup-production-sample.sql': path.join(REPO, 'scripts', 'admin', 'setup-production-sample.sql'),
@@ -137,6 +139,8 @@ alter role ${STUB_ADMIN} login createrole createdb password ${sqlLiteral(STUB_PA
     redact,
     input: `drop database if exists ${STUB_DB} with (force);
 drop role if exists ${READER};
+drop role if exists aiba_tally_reader_prod;  -- 09: only left behind when 13_access_admin_test was interrupted
+drop role if exists aiba_company_access;
 create database ${STUB_DB};
 `,
   });

@@ -1,10 +1,11 @@
 import { router, type Href } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInstance } from 'react-native';
 
 import { copy } from '../../copy';
+import { mayAct, maySeePeople } from '../../lib/roles';
 import { useSession } from '../../lib/session';
-import { MENU_PAGES, menuItems } from '../../navigation/menuItems';
+import { MENU_PAGES, menuItems, PEOPLE_PAGE, PLATFORM_PAGE } from '../../navigation/menuItems';
 import {
   AppHeader,
   AppMenu,
@@ -20,7 +21,8 @@ import { weekdayText } from '../actions/actionText';
 import { useActions } from '../actions/useActions';
 import { HealthSection } from '../health/HealthSection';
 import { useHealth } from '../health/useHealth';
-import { NoBusinessScreen } from './NoBusinessScreen';
+import { InvitationScreen, loadInvitation } from '../invitation/InvitationScreen';
+import { isAdmin } from '../platform/api';
 import { freshnessLine, sectorLabel } from './labels';
 import { useTodayHeader } from './useTodayHeader';
 
@@ -33,6 +35,7 @@ export function TodayScreen() {
   const { signOut, signOutEverywhere } = useSession();
   const { state, header, checks, retry, couldntRefresh, lastSuccessAt } = useTodayHeader();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [admin, setAdmin] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [everywhereFailed, setEverywhereFailed] = useState(false);
   // A4: the header title (business name, or the brand on loading/E6/E7) gets focus on open.
@@ -47,7 +50,22 @@ export function TodayScreen() {
   // 06b: the action cards are asked for exactly when the health section is, after it.
   const cards = useActions(asksHealth && ready ? ready.businessId : null, lastSuccessAt);
 
-  if (state === 'none') return <NoBusinessScreen />;
+  // 09: someone who lost a business may have been invited to another one.
+  const [invited, setInvited] = useState(false);
+  const denied = state === 'denied';
+  useEffect(() => {
+    if (!denied) return;
+    let alive = true;
+    void loadInvitation().then(
+      (now) => alive && setInvited(now === 'ready' || now === 'waiting'),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [denied]);
+
+  if (state === 'none' || (denied && invited)) return <InvitationScreen onBusiness={retry} />;
 
   const doSignOut = () => {
     setSigningOut(true);
@@ -82,7 +100,7 @@ export function TodayScreen() {
         actions={actions}
         largest={cards.largest}
         today={cards.today}
-        canAct={ready?.role === 'owner'}
+        canAct={mayAct(ready?.role)}
         onTap={(id, tap, reason) => void cards.tap(id, tap, reason)}
         saving={cards.saving}
         failed={cards.failed}
@@ -118,7 +136,11 @@ export function TodayScreen() {
               })
             : undefined
         }
-        onMenu={() => setMenuOpen(true)}
+        onMenu={() => {
+          setMenuOpen(true);
+          // 09: asked only when the menu opens, so Today makes no request for it.
+          void isAdmin().then(setAdmin);
+        }}
       />
       <View testID="today-body" style={styles.body}>
         {everywhereFailed ? (
@@ -173,7 +195,7 @@ export function TodayScreen() {
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
         items={menuItems(
-          MENU_PAGES,
+          [...MENU_PAGES, ...(maySeePeople(ready?.role) ? [PEOPLE_PAGE] : []), ...(admin ? [PLATFORM_PAGE] : [])],
           openPage,
           {
             label: copy.buttons.signOutEverywhere,

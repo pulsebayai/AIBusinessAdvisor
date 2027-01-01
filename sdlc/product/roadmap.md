@@ -1,5 +1,5 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-26 · Architecture lock: none · Schema lock: none
+Updated: 2026-12-28 · Architecture lock: 10 · Schema lock: 10
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -19,12 +19,14 @@ Updated: 2026-12-26 · Architecture lock: none · Schema lock: none
 | 06c | insights-and-tasks | All insights (watch items, good news) and All tasks | Habit | 06a, 04b | All insights, All tasks | yes | — | R1 | in-progress (merged and live on dev, PRs #66, #68; green dev regression run 51791744791; open: TalkBack check; only the sample company sees insights until an accountant certifies the rules) |
 | 07 | classic-dashboard | Classic dashboard (FR-170); All tasks moved to 06c | Trust | 04a | Classic | no | — | R1 | in-progress (merged and live on dev, PRs #39, #47, #53; one green dev regression, run 51760622286; open: phone check with TalkBack) |
 | 08 | web-app | The app in the browser as a second channel: content policy, sign-in limits, sign out everywhere; dev only until Raja approves it for real businesses | Habit | 01b | app shell, session, web build, deploy | yes | — | R1 | in-progress (W1, W2, W3, W5 merged, PR #44; W4 and W6 in draft PR #49, waiting for the production app settings after 1 January) |
+| 09 | company-setup | A platform admin finds a Tally company, confirms the owner by a live sync and gives access; the owner enters a code and consents; Tally access opens and closes by itself | Trust | 01c, 02, 04b | Tally reader list, new admin role, invitations, access job, admin page, consent page | yes | — | R1 | in-progress (merged and live on dev, PRs #77, #78, #79; dev regression run 52290557203: only the hosted settings check failed, on a rejected Supabase access token; open: a real notice email through Amazon, TalkBack check, the Tally script in production, a trial with a test company) |
+| 10 | delegates | The owner and delegates such as the CFO add people; a delegate sees and acts, only the owner consents and removes people; the owner is emailed first when a delegate adds someone | Habit | 09 | membership role, invitations, People page, notice | yes | — | R1 | in-progress (merged on dev, PR #80, on recommendations; open: Raja's sign-off on the four decisions, consent wording, dev regression, TalkBack check) |
 
 Later: R2 engagement (notifications with cap/buttons/snooze, Impact scorecard, assign, Ask AI with eval set, accountant invite) · R3 X1 reminders, X2 GSTR-2B upload, X3 compliance calendar, X4 credit-limit risk, cash forecast (G2) · then P1/P2 per PRD §17.
 
 ## Releases
 Every release passes the Release & regression policy (architecture.md). Records and evidence live in sdlc/releases/.
-- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–08 · Status: in-progress (01a, 01b, 02, 03a, 03b, 04a, 05a shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
+- R1 — Advisor core (electronics): 01a, 01b, 01c, 02–10 · Status: in-progress (01a, 01b, 02, 03a, 03b, 04a, 05a shipped) · Exit: shipped-figure gate on the Nexa sample org and ≥ 1 real electronics business
 - R2 — Engagement · Status: planned
 - R3 — Pilot expansion (X1–X4, cash forecast) · Status: planned
 

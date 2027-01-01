@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { copy } from '../../copy';
+import { mayAct, maySeeFigures } from '../../lib/roles';
 import { useBackToToday } from '../../navigation/useBackToToday';
 import { Button, Card, InlineAlert, PageHeader, ScreenContainer, Text, colors, focusRing, radii, space, TOUCH_TARGET } from '../../ui';
 import { freshnessLine } from '../today/labels';
@@ -50,8 +51,8 @@ export function ActionScreen({ slug }: { slug: string }) {
   const today = useTodayHeader();
   const { header } = today;
   const role = today.state === 'ready' && header ? header.role : null;
-  const mayRead = role === 'owner' || role === 'accountant';
-  const canAct = role === 'owner';
+  const mayRead = maySeeFigures(role);
+  const canAct = mayAct(role);
   // The page never asks for Today's largest names.
   const cards = useActions(type && mayRead && header ? header.businessId : null, today.lastSuccessAt, { names: false });
   const goBack = useBackToToday();

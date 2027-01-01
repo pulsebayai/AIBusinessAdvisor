@@ -69,7 +69,8 @@ create table if not exists stub_admin.reader_script (
   -- 01c: also the production reader scripts and the release admin scripts (08_release_scripts_test)
   name text primary key check (name in ('tally-reader.sql', 'tally-reader.down.sql', 'tally-reader-prod.sql',
                                         'tally-reader-prod.down.sql', 'link-business.sql', 'mark-staging.sql', 'project-kind.sql',
-                                        'setup-production-sample.sql')),
+                                        'setup-production-sample.sql',
+                                        'company-access.sql', 'company-access.down.sql')),  -- 09 (13_company_access_test)
   body text not null
 );
 

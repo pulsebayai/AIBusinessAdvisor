@@ -13,7 +13,7 @@ import { BUSINESS, createUser, isLocalSupabase } from './users';
  */
 
 /** Runs SQL on the local stack only; `vars` reach it as psql variables. */
-function localSql(what: string, input: string, vars: Record<string, string>): void {
+export function localSql(what: string, input: string, vars: Record<string, string>): void {
   const db = process.env.DB_URL ?? '';
   if (!isLocalSupabase() || !['127.0.0.1', 'localhost'].includes(db && new URL(db).hostname)) {
     throw new Error(`${what} needs the local stack: export \`supabase status -o env\` (DB_URL).`);
