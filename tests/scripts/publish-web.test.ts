@@ -59,7 +59,7 @@ test('staging: deploys to the staging alias only, names the app, and checks both
   const r = publish(args('staging', STAGING));
   expect({ status: r.status, out: r.out }).toMatchObject({ status: 0 });
   expect(readFileSync(easLog(), 'utf8').trim()).toBe(
-    `deploy --dev-domain aibusinessadvisor --alias staging --export-dir ${dist} --non-interactive`,
+    `deploy --dev-domain aibusinessadvisor --alias staging --export-dir ${path.relative(path.join(repoRoot, 'apps/mobile'), dist)} --non-interactive`,
   );
   const manifest = JSON.parse(readFileSync(path.join(dist, 'manifest.json'), 'utf8')) as { name: string; short_name: string };
   expect(manifest.name).toBe('AI Business Advisor (staging)');
@@ -73,7 +73,7 @@ test('prod: deploys to the free production address, without an environment in th
   build(PROD);
   const r = publish(args('prod', PROD));
   expect({ status: r.status, out: r.out }).toMatchObject({ status: 0 });
-  expect(readFileSync(easLog(), 'utf8').trim()).toBe(`deploy --dev-domain aibusinessadvisor --prod --export-dir ${dist} --non-interactive`);
+  expect(readFileSync(easLog(), 'utf8').trim()).toBe(`deploy --dev-domain aibusinessadvisor --prod --export-dir ${path.relative(path.join(repoRoot, 'apps/mobile'), dist)} --non-interactive`);
   const manifest = JSON.parse(readFileSync(path.join(dist, 'manifest.json'), 'utf8')) as { name: string; short_name: string };
   expect(manifest.name).toBe('AI Business Advisor');
   expect(manifest.short_name).not.toMatch(/dev|staging/);
@@ -130,4 +130,11 @@ test.each(["frame-ancestors 'none'", "default-src 'self'; frame-ancestors 'none'
 test('only the manual release workflow calls it (01c AC-20)', () => {
   const dir = path.join(repoRoot, '.github', 'workflows');
   expect(readdirSync(dir).filter((f) => readFileSync(path.join(dir, f), 'utf8').includes('publish-web.mjs'))).toEqual(['release-app.yml']);
+});
+
+// eas-cli 28.5.0 joins --export-dir to the app folder even when it is absolute (first staging release, 2027-01-02).
+test('the folder given to Expo is the web build when read from the app folder', () => {
+  expect(publish(args('staging', STAGING)).status).toBe(0);
+  const exportDir = /--export-dir (\S+)/.exec(readFileSync(easLog(), 'utf8'))?.[1] ?? '';
+  expect(path.join(repoRoot, 'apps/mobile', exportDir)).toBe(dist);
 });
