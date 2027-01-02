@@ -324,7 +324,7 @@ select is(pg_temp.q($$select has_function_privilege('authenticated', 'src_tally.
 -- AC-14: cron (also on hosted)
 select is(pg_temp.q($$select concat_ws('|', schedule, command, active, username, database = current_database()) from cron.job
                      where jobname = 'aiba-tally-replica-pull'$$),
-  '*/5 * * * *|select src_tally.run_pull()|t|postgres|t', 'cron aiba-tally-replica-pull: every 5 min, exact command, active');
+  '2-59/5 * * * *|select src_tally.run_pull()|t|postgres|t', 'cron aiba-tally-replica-pull: every 5 min from minute 2, exact command, active');
 select is(pg_temp.q($$select concat_ws('|', schedule, command, active, username, database = current_database()) from cron.job
                      where jobname = 'aiba-tally-replica-maintain'$$),
   '17 20 * * *|select src_tally.maintain()|t|postgres|t', 'cron aiba-tally-replica-maintain: 20:17 UTC daily, exact command, active');

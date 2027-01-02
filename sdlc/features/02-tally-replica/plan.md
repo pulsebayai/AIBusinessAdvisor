@@ -256,3 +256,8 @@ Full suite green on the last code commit (6 commands + `ci-gate`), plus spec §T
 - Dev regression 51617857671 on `7ccce44`: all jobs green; hosted Jest checks 10 passed, 0 skipped, so AC-1 hosted lag ran with data for the first time.
 - Deviation: this full run was dispatched, not the scheduled nightly that step 12 names. It is the same workflow and suite. Raja accepts this by merging the close-out PR.
 - 02 shipped; schema and architecture locks pass to 03 on merge.
+
+#### orchestrator · copy moved by two minutes · 2027-01-02
+- Why: AC-6 (p95 2,010 ms on dev, 2,114 ms on staging, limit 2,000 ms, unchanged). Over 5 days the copies at minutes 5, 15, 25 and so on took a median of about 1,300 ms, the others about 400 ms, so another job on the Tally sync DB runs then [Likely; that DB was not looked at].
+- Done: migration `20270102000100` runs the copy at minutes 2, 7, 12 and so on. Raja approved it and the changed schedule in `05_replica_control_test.sql`. Schema lock taken for this and released with the merge (10 had finished its migrations).
+- Next: after a day on dev, compare the copy times by minute; then the nightly's AC-6.
