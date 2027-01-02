@@ -1,5 +1,5 @@
 # Roadmap: AI Business Advisor
-Updated: 2026-12-28 · Architecture lock: 10 · Schema lock: 10
+Updated: 2027-01-02 · Architecture lock: 10 · Schema lock: none
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
