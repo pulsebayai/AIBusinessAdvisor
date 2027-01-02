@@ -122,3 +122,7 @@ None.
 #### orchestrator · PR 73 merged · 2027-01-01
 - Done: app releases and W4 on dev (deploy run 53083764498): migrations, drift, update and the new Android build started. The `web` job published, then failed its own header check: Expo's host sends the no-embedding header in its policy form. Both checks now accept either form.
 - Open: staging project (step 7), and dev's rejected Supabase access token (nightly red since 28 December).
+
+### 2027-01-02
+- Done: staging set up by Raja; deploy and full regression green; Nexa linked there, 35 of 35 figures equal to dev. First web release to staging failed: eas-cli joins `--export-dir` to the app folder even when it is absolute, so it looked in a folder that does not exist. `publish-web.mjs` now passes the path from the app folder. Raja approved correcting the two existing assertions that held the absolute path.
+- Next step: Raja releases web and Android to staging from the new commit, then the phone checklist.
