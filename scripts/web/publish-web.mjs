@@ -95,11 +95,9 @@ async function main() {
   const manifest = path.join(dist, 'manifest.json');
   writeFileSync(manifest, JSON.stringify(nameFor(JSON.parse(readFileSync(manifest, 'utf8')), settings), null, 2));
 
-  run(
-    'eas',
-    ['deploy', '--dev-domain', DOMAIN, ...settings.deploy, '--export-dir', dist, '--non-interactive'],
-    path.join(here, '..', '..', 'apps', 'mobile'),
-  );
+  // eas joins --export-dir to the app folder, even an absolute path, so it gets the path from there.
+  const app = path.join(here, '..', '..', 'apps', 'mobile');
+  run('eas', ['deploy', '--dev-domain', DOMAIN, ...settings.deploy, '--export-dir', path.relative(app, dist), '--non-interactive'], app);
   await checkLive(settings.origin, bundle);
 }
 
