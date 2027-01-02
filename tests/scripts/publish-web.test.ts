@@ -131,3 +131,10 @@ test('only the manual release workflow calls it (01c AC-20)', () => {
   const dir = path.join(repoRoot, '.github', 'workflows');
   expect(readdirSync(dir).filter((f) => readFileSync(path.join(dir, f), 'utf8').includes('publish-web.mjs'))).toEqual(['release-app.yml']);
 });
+
+// eas-cli 28.5.0 joins --export-dir to the app folder even when it is absolute (first staging release, 2027-01-02).
+test('the folder given to Expo is the web build when read from the app folder', () => {
+  expect(publish(args('staging', STAGING)).status).toBe(0);
+  const exportDir = /--export-dir (\S+)/.exec(readFileSync(easLog(), 'utf8'))?.[1] ?? '';
+  expect(path.join(repoRoot, 'apps/mobile', exportDir)).toBe(dist);
+});
